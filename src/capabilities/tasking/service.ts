@@ -14,6 +14,7 @@ import {
   type UtcInstant,
   UtcInstantError,
 } from "../../foundation/time/utc-instant.js";
+import { testPackagePromptCapacityBlockers } from "../../governance/delivery/delivery-prompt-capacity.js";
 import type { DemandAppendBinding } from "../../governance/demand/demand-append.js";
 import type { DemandEventSourcingCommand } from "../../governance/demand/event-sourcing/demand-event-sourcing-decider.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
@@ -545,6 +546,11 @@ async function buildTestPackage(
     mapPackageError(error);
   }
   if (taskPackage.workType !== "test") fail("unexpected", "work-type", "$request");
+  // 永远投递不出去的包在冻结之前被拒（L09 D2）：量法与 prepare 渲染同一组行。
+  const capacityBlockers = testPackagePromptCapacityBlockers(taskPackage);
+  if (capacityBlockers.length > 0) {
+    rejectWith(capacityBlockers, "$request.taskPackage.testContract.steps");
+  }
   return taskPackage;
 }
 

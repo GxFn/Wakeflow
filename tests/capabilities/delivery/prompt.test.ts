@@ -9,6 +9,7 @@ import {
 } from "../../../src/capabilities/delivery/prompt.js";
 import type { WakeflowPresentationLanguage } from "../../../src/configuration/wakeflow-config.js";
 import { parsePortableResourcePath } from "../../../src/foundation/filesystem/portable-resource-path.js";
+import { DELIVERY_PROMPT_EARLIER_SESSION } from "../../../src/governance/delivery/delivery-prompt-capacity.js";
 import type { ResolvedDemandAuthorityReference } from "../../../src/governance/demand/model/demand-authority.js";
 import { createTaskPackage } from "../../../src/governance/tasking/task-package.js";
 import {
@@ -101,6 +102,7 @@ test("交付路径以明确的执行目录为基准，不依赖项目聊天的�
 function render(
   order: DeliveryPromptReadingOrder,
   language: WakeflowPresentationLanguage = "en",
+  earlierSession = false,
 ): string {
   return renderDeliveryPortablePrompt({
     language,
@@ -123,6 +125,7 @@ function render(
     rework: null,
     productDefectRemediation: null,
     testContract: null,
+    earlierSession,
   });
 }
 
@@ -134,6 +137,23 @@ function readingSection(prompt: string, header: string): readonly string[] {
   const end = lines.indexOf("", start);
   return lines.slice(start + 1, end === -1 ? undefined : end);
 }
+
+test("换绑之后的新信封在关键边界之后多一节先前的会话：标题与一行、两种语言、不带标识；别的信封没有它（1.4.12 E1a 的改正轮）", () => {
+  for (const language of ["en", "zh-Hans"] as const) {
+    const [title, line] = DELIVERY_PROMPT_EARLIER_SESSION[language];
+    const plain = render(readingOrder(), language);
+    const replaced = render(readingOrder(), language, true);
+    deepEqual(readingSection(replaced, `${title}:`), [line]);
+    equal(plain.includes(`${title}:`), false);
+    equal(/[a-z]+_[0-9a-f]{8}-/u.test(line), false);
+    // 只多这一节，放在关键边界那一节之后；其余每个字节不变。
+    const boundaryEnd = plain.indexOf("\n\n", plain.indexOf("- boundary"));
+    equal(
+      replaced,
+      `${plain.slice(0, boundaryEnd)}\n\n${title}:\n${line}${plain.slice(boundaryEnd)}`,
+    );
+  }
+});
 
 test("阅读顺序里的需求文档跟任务包选定的成员走：选了并入的 supplement 包的成员就列它们，带 supplement 记录自己的章节；没选时仍是源需求的全部成员（1.3.0 终验）", () => {
   const SOURCE_DIGEST = `sha256:${"a".repeat(64)}`;
@@ -322,6 +342,7 @@ test("验收锚点超过上限时点明其余条数，不静默略去（§13.134
       rework: null,
       productDefectRemediation: null,
       testContract: null,
+      earlierSession: false,
     });
   deepEqual(readingSection(prompt("en"), "Acceptance anchors:"), [
     "- anchor-1: claim 1",
@@ -375,6 +396,7 @@ test("工作集不是整份合同时测试合同点明范围，工作集是整�
         stopConditions: [],
         runOnlyStepIds,
       },
+      earlierSession: false,
     });
   const rerun = readingSection(withContract(["ts-5"]), "Test contract:");
   equal(rerun[2], "- attempt: 2 of 2");
@@ -414,6 +436,7 @@ test("禁止边界超过上限时同样点明其余条数，不再只渲染第�
       rework: null,
       productDefectRemediation: null,
       testContract: null,
+      earlierSession: false,
     });
   deepEqual(readingSection(prompt("en"), "Critical boundary:"), [
     "- boundary",

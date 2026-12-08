@@ -176,7 +176,7 @@ function checkAdmission(
   workType: "implementation" | "test",
   phase: string,
   rule: Readonly<{
-    readonly prepare: "yes" | "after-rearm-exhausted" | "no";
+    readonly prepare: "yes" | "after-rearm-exhausted" | "after-binding-replaced" | "no";
     readonly rearm: boolean;
   }>,
 ): void {
@@ -196,11 +196,28 @@ function checkAdmission(
       deepEqual(withinLimit, ["rearm-available:1"], `${workType}/${phase} within the limit`);
       deepEqual(exhausted, [], `${workType}/${phase} after the limit`);
       break;
+    case "after-binding-replaced":
+      deepEqual(
+        [fresh, withinLimit, exhausted],
+        [[`target-phase:${phase}`], [`target-phase:${phase}`], [`target-phase:${phase}`]],
+        `${workType}/${phase} on the same binding`,
+      );
+      deepEqual(
+        derivePrepareBlockers({ workType, phase, generation: 1, bindingReplaced: true }),
+        [],
+        `${workType}/${phase} after the window was bound anew`,
+      );
+      break;
     case "no":
       deepEqual(
         [fresh, withinLimit, exhausted],
         [[`target-phase:${phase}`], [`target-phase:${phase}`], [`target-phase:${phase}`]],
         `${workType}/${phase}`,
+      );
+      deepEqual(
+        derivePrepareBlockers({ workType, phase, generation: 1, bindingReplaced: true }),
+        [`target-phase:${phase}`],
+        `${workType}/${phase} after the window was bound anew`,
       );
       break;
   }

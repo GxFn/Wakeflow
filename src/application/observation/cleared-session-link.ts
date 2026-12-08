@@ -211,25 +211,37 @@ interface ProcessIdMark {
 }
 
 /**
- * 从 `from` 沿清空链往回走，走不走得到 `target`。不设步数上限（1.4.11 B6 的评审 S1）：观察器为每个会话写结束之后，
- * 每清空一次链就长一步，八步的上限会让一个窗口里九次没认下的清空丢掉接续。正常的记录里每一步都严格往前（前一个
- * 会话的清空结束早于这一个的清空开始），走得到头；异常的记录（同一个会话在不同时候被清空开始与结束）可能绕回来，
- * 所以走过的会话不再走第二次——走的步数因此不超过会话数，会话数本身由聚合的上限管着。
+ * 从 `from` 沿清空链往回走到 `target`：走得到时是走过的会话（`from` 在首位、`target` 在末位），走不到为 null。不设
+ * 步数上限（1.4.11 B6 的评审 S1）：观察器为每个会话写结束之后，每清空一次链就长一步，八步的上限会让一个窗口里九次
+ * 没认下的清空丢掉接续。正常的记录里每一步都严格往前（前一个会话的清空结束早于这一个的清空开始），走得到头；异常
+ * 的记录（同一个会话在不同时候被清空开始与结束）可能绕回来，所以走过的会话不再走第二次——走的步数因此不超过会话
+ * 数，会话数本身由聚合的上限管着。接续的判断与完成记录的读取（`cleared-session-chain-read`，1.4.12 E1a）都走它。
  */
+export function clearChainBackTo(
+  predecessorOf: (sessionId: string) => string | null,
+  from: string,
+  target: string,
+): readonly string[] | null {
+  const path = [from];
+  const visited = new Set<string>(path);
+  let current = from;
+  for (;;) {
+    const predecessor = predecessorOf(current);
+    if (predecessor === null || visited.has(predecessor)) return null;
+    path.push(predecessor);
+    if (predecessor === target) return Object.freeze(path);
+    visited.add(predecessor);
+    current = predecessor;
+  }
+}
+
+/** 从 `from` 沿清空链往回走不走得到 `target`（tmux 与桌面助手的 `clearChainReaches` 是同一条）。 */
 function clearChainReaches(
   predecessorOf: (sessionId: string) => string | null,
   from: string,
   target: string,
 ): boolean {
-  const visited = new Set<string>([from]);
-  let current = from;
-  for (;;) {
-    const predecessor = predecessorOf(current);
-    if (predecessor === null || visited.has(predecessor)) return false;
-    if (predecessor === target) return true;
-    visited.add(predecessor);
-    current = predecessor;
-  }
+  return clearChainBackTo(predecessorOf, from, target) !== null;
 }
 
 function successorIn(

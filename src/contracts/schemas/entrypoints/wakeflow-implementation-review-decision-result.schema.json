@@ -65,7 +65,8 @@
           "enum": ["landed", "unlanded"]
         },
         "targetCompletion": {
-          "enum": ["confirmed", "pending"]
+          "description": "The target completion status this decision was recorded under, as the inspection derived it: confirmed, pending, or session-replaced (the window runs another session, so the completion record cannot arrive). Only a confirmed record is stored, so a replay of the same idempotency key reports confirmed or pending.",
+          "enum": ["confirmed", "pending", "session-replaced"]
         }
       }
     },

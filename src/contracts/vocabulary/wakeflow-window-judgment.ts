@@ -38,6 +38,8 @@ export type WakeflowWindowAction = (typeof WAKEFLOW_WINDOW_ACTIONS)[number];
  * 原来的对话（1.4.10，X37）。`stale-holding-work`：窗口在旧插件下运行、持有一份已落地而结果没导入的投递（它自己的旧服务
  * 拒绝那次导入），而这种传输上助手不能原地重启它，旧进程还活着时一句继续的话只落进旧服务——由使用者决定让那个会话
  * 换到当前插件上（桌面：同意归档它，之后的 inspect 恢复它并带上继续的那一句；Codex：重启 app）（1.4.11，V2 L02 D1）。
+ * `nudges-exhausted`：投递落地之后已经推过三次继续的话，它又停下了——再推一次也是同样的结果，由使用者看那个窗口
+ * 决定下一步（1.4.12 E1a，L07 GP3）。
  */
 export const WAKEFLOW_WINDOW_ASK_REASONS = Object.freeze([
   "observation-unavailable",
@@ -45,6 +47,7 @@ export const WAKEFLOW_WINDOW_ASK_REASONS = Object.freeze([
   "session-switched",
   "cleared-holding-work",
   "stale-holding-work",
+  "nudges-exhausted",
   "dialog",
   "menu",
   "input-not-empty",

@@ -8,6 +8,7 @@ import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { computeDeliveryPromptDigest } from "../../../src/governance/delivery/delivery-envelope.js";
+import { DELIVERY_PROMPT_EARLIER_SESSION } from "../../../src/governance/delivery/delivery-prompt-capacity.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { inspectWorkClaim } from "../../../src/governance/delivery/work-claims.js";
@@ -418,6 +419,13 @@ async function exhaustRearms(
   return rejected;
 }
 
+/** "先前的会话"那一节只在 `after-binding-replaced` 时出现（E1a S4）：两种语言的标题都不在。 */
+function lacksEarlierSession(prompt: string): void {
+  for (const [title] of Object.values(DELIVERY_PROMPT_EARLIER_SESSION)) {
+    equal(prompt.includes(`\n\n${title}:\n`), false);
+  }
+}
+
 test("rearm 用尽的返工投递换新信封：前沿回到准备，新信封原样带上被拒信封的返工依据", async () => {
   const fixture = await createControllerImplementationReviewDecisionServiceFixture();
   try {
@@ -429,6 +437,7 @@ test("rearm 用尽的返工投递换新信封：前沿回到准备，新信封�
       idempotencyKey: "fixture-prepare-rework",
       expectedStreamRevision: rework.event.streamRevision,
     });
+    lacksEarlierSession(prepared.permit.prompt);
     const rejected = await exhaustRearms(fixture, prepared, "fixture-rework");
     equal(rejected.target.phase, "host-effect-rejected");
     equal(rejected.next.frontier, "implementation-delivery-planning");
@@ -437,6 +446,7 @@ test("rearm 用尽的返工投递换新信封：前沿回到准备，新信封�
       expectedStreamRevision: rejected.event.streamRevision,
     });
     equal(reprepared.status, "committed");
+    lacksEarlierSession(reprepared.permit.prompt);
     const before = await loadFixtureDeliveryEnvelope(fixture, prepared.delivery.deliveryId);
     const after = await loadFixtureDeliveryEnvelope(fixture, reprepared.delivery.deliveryId);
     if (before.workType !== "implementation" || after.workType !== "implementation") {
@@ -531,6 +541,7 @@ test("发送前被拒的测试投递在窗口被替换之后换新信封：不�
     equal(reprepared.status, "committed");
     equal(reprepared.delivery.phase, "test-delivery-prepared");
     equal(reprepared.permit.hostAction.bindingId, replaced.bindingId);
+    lacksEarlierSession(reprepared.permit.prompt);
     const before = await loadFixtureDeliveryEnvelope(fixture, prepared.delivery.deliveryId);
     const after = await loadFixtureDeliveryEnvelope(fixture, reprepared.delivery.deliveryId);
     if (before.workType !== "test" || after.workType !== "test") {

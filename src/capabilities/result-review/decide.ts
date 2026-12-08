@@ -263,8 +263,12 @@ export interface SessionRecordView {
   readonly recordedAt: UtcInstant;
 }
 
+/**
+ * `session-replaced` 每次读时推出、从不存下（1.4.12 E1a 的改正轮）：没有完成记录，而窗口已换成一个不接着报告那个
+ * 会话的会话，记录再也来不了；出路是返工。接受被拒的方式与 `pending` 相同。
+ */
 export type TargetCompletionView =
-  | Readonly<{ readonly status: "pending" }>
+  | Readonly<{ readonly status: "pending" | "session-replaced" }>
   | Readonly<{
       readonly status: "confirmed";
       readonly recordId: string;
@@ -276,6 +280,7 @@ export type TargetCompletionView =
 export function deriveTargetCompletion(
   records: readonly Readonly<SessionRecordView>[],
   reportedAt: UtcInstant,
+  sessionReplaced = false,
 ): TargetCompletionView {
   const reported = Date.parse(reportedAt);
   const record = [...records]
@@ -285,7 +290,9 @@ export function deriveTargetCompletion(
         Date.parse(entry.recordedAt) >= reported,
     )
     .sort((left, right) => Date.parse(left.recordedAt) - Date.parse(right.recordedAt))[0];
-  if (record === undefined) return Object.freeze({ status: "pending" as const });
+  if (record === undefined) {
+    return Object.freeze({ status: sessionReplaced ? "session-replaced" : "pending" } as const);
+  }
   return Object.freeze({
     status: "confirmed" as const,
     recordId: record.recordId,
@@ -450,6 +457,18 @@ function deriveAnchorEvidenceBlockers(
   for (const anchorId of view.acceptanceAnchorIds) {
     if (!claimed.has(anchorId)) blockers.push(`anchor-evidence:uncovered:${anchorId}`);
   }
+  return [...blockers, ...unknownBindingBlockers(view, anchorEvidence)];
+}
+
+/**
+ * 绑定里点名的锚点与证据都得存在：不是任务包验收锚点的锚点、不是本 Demand 已登记的托管证据的 id。completed 的
+ * 结果不要求绑定，带了绑定也照样核对（L08 D2：悬空的 id 不进记录）。
+ */
+function unknownBindingBlockers(
+  view: Readonly<ImplementationAdmissionView>,
+  anchorEvidence: readonly ImplementationAnchorEvidenceClaim[],
+): readonly string[] {
+  const blockers: string[] = [];
   const known = new Set(view.managedEvidenceIds);
   for (const entry of anchorEvidence) {
     if (!view.acceptanceAnchorIds.includes(entry.anchorId)) {
@@ -460,6 +479,18 @@ function deriveAnchorEvidenceBlockers(
     }
   }
   return blockers;
+}
+
+/** accept 的依据：completed 的结果（带了绑定也核对它点名的 id），或 needs-review 加上 Controller 的绑定。 */
+function acceptGroundingBlockers(
+  view: Readonly<ImplementationAdmissionView>,
+  anchorEvidence: readonly ImplementationAnchorEvidenceClaim[] | null | undefined,
+): readonly string[] {
+  if (view.outcome === "needs-review") return deriveAnchorEvidenceBlockers(view, anchorEvidence);
+  if (view.outcome !== "completed") return [`outcome:${view.outcome}`];
+  return anchorEvidence === undefined || anchorEvidence === null
+    ? []
+    : unknownBindingBlockers(view, anchorEvidence);
 }
 
 /**
@@ -482,11 +513,7 @@ export function deriveImplementationDecisionBlockers(
 ): readonly string[] {
   const blockers: string[] = [];
   if (decision === "accept") {
-    if (view.outcome === "needs-review") {
-      blockers.push(...deriveAnchorEvidenceBlockers(view, anchorEvidence));
-    } else if (view.outcome !== "completed") {
-      blockers.push(`outcome:${view.outcome}`);
-    }
+    blockers.push(...acceptGroundingBlockers(view, anchorEvidence));
     if (view.targetCompletion.status !== "confirmed") blockers.push("target-completion-pending");
   }
   if (decision === "rework") {

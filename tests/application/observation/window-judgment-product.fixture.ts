@@ -1,4 +1,5 @@
 import {
+  WINDOW_NUDGE_LIMIT,
   WINDOW_STALL_QUIET_MILLISECONDS,
   type WindowDeliveryFacts,
   type WindowFacts,
@@ -37,13 +38,18 @@ const DELIVERIES: readonly (Readonly<WindowDeliveryFacts> | null)[] = [
   ...[null, { recordId: "landing", recordedAt: "2026-12-07T08:00:00.000Z" }].flatMap((landing) =>
     [false, true].flatMap((resultImported) =>
       [0, 1].flatMap((outsidePromptsSinceLanding) =>
-        [WINDOW_STALL_QUIET_MILLISECONDS - 1, WINDOW_STALL_QUIET_MILLISECONDS].map(
-          (quietMilliseconds) => ({
-            landing,
-            resultImported,
-            outsidePromptsSinceLanding,
-            quietMilliseconds,
-          }),
+        [WINDOW_STALL_QUIET_MILLISECONDS - 1, WINDOW_STALL_QUIET_MILLISECONDS].flatMap(
+          (quietMilliseconds) =>
+            // 推的次数只在落地之后才有：上限两侧各一个（1.4.12 E1a）。
+            (landing === null ? [0] : [WINDOW_NUDGE_LIMIT - 1, WINDOW_NUDGE_LIMIT]).map(
+              (nudgesSinceLanding) => ({
+                landing,
+                resultImported,
+                outsidePromptsSinceLanding,
+                nudgesSinceLanding,
+                quietMilliseconds,
+              }),
+            ),
         ),
       ),
     ),

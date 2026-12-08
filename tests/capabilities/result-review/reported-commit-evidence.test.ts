@@ -9,7 +9,9 @@ import {
   IMPORT_TARGET_RESULT_TOOL,
 } from "../../../src/capabilities/result-review/tool.js";
 import { renderToolUsageLine } from "../../../src/entrypoints/wakeflow-tool-usage-record.js";
+import { ManagedEvidencePublicationApplicationService } from "../../../src/governance/evidence-publication/managed-evidence-publication-application-service.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
+import { isWorkspaceLockHeld } from "../../../src/kernel/workspace-locks.js";
 import type { DeliveredTarget } from "../../governance/delivery/delivery-workspace.fixture.js";
 import {
   cleanupDeliveryWorkspaceFixture,
@@ -41,7 +43,7 @@ useDisposableDurability();
  * 之后各记成一条受管证据，评审单元把它们列成已核实，Controller 直接引用它们接受。仓库不可观察（夹具
  * 默认的普通目录）时导入照旧通过，那个提交在单元里显示为未核实。导入结果的 `commitRecording`（1.4.12）数出每个
  * 上报的提交落到了哪一类：新记下、重放时早已记下、拿不到观察、超出每次导入八条的上限而没有去记、记的时候出错
- * （出错就停下，后面的计作没有去记）；用量行的 `commits` 由真的记录器从这份结果抄出。
+ * （出错的每个都算，出错不停下，后面的照样去记：L08 D1）；用量行的 `commits` 由真的记录器从这份结果抄出。
  *
  * 投递夹具的任务包固定 leave-uncommitted，completed 的结果不能带提交；这里的报告用 needs-review，
  * 它不受提交期望约束，接受时由 Controller 按锚点绑定证据。
@@ -249,6 +251,52 @@ test("真实仓库里上报的提交：不存在的提交让导入被拒；真�
   }
 });
 
+test("导入记提交证据（L08 D1）：每一条都在证据锁里记，recover 进不来；一条没记下不让后面的提交也不记", async (t) => {
+  const fixture = await createDeliveryWorkspaceFixture();
+  try {
+    await registerFixtureControllerWindow(fixture);
+    const delivered = await deliverFixtureTarget(fixture);
+    const { git, commit } = productGit(fixture);
+    git("init", "--quiet", "--initial-branch=main");
+    const first = commit("first.txt", "first\n");
+    const second = commit("second.txt", "second\n");
+    // 导入的每一次记录在落盘之前问一次证据锁是否被独占持有（证据工具的 apply 与 recover 拿同一把）；第一次记录
+    // 当作丢了（写不成），第二次照常。
+    const held: boolean[] = [];
+    const service = ManagedEvidencePublicationApplicationService.prototype;
+    const apply = service.apply;
+    t.mock.method(
+      service,
+      "apply",
+      async function (
+        this: ManagedEvidencePublicationApplicationService,
+        ...args: Parameters<typeof apply>
+      ) {
+        held.push(await isWorkspaceLockHeld(fixture.workspaceRoot, "evidence-publication"));
+        if (held.length === 1) throw new Error("the first record is lost");
+        return apply.apply(this, args);
+      },
+    );
+    const content = await committedContent(fixture, delivered, [first, second]);
+    const imported = await importReport(fixture, delivered, content, "fixture-import-locked");
+    equal(imported.status, "committed");
+    deepEqual(held, [true, true]);
+    const inspection = await inspectFixtureReview(fixture, fixture.targetTaskId);
+    deepEqual(
+      (plain(inspection.reviewUnit.reportedCommits) ?? []).map((entry) => [
+        entry.commitOid,
+        entry.verified,
+      ]),
+      [
+        [first, false],
+        [second, true],
+      ],
+    );
+  } finally {
+    await cleanupDeliveryWorkspaceFixture(fixture);
+  }
+});
+
 test("仓库不可观察时不拦导入：产品目录不是 Git 仓库，上报的提交在评审单元里显示为未核实；没有上报提交时单元里没有这一项", async () => {
   const fixture = await createDeliveryWorkspaceFixture();
   try {
@@ -296,7 +344,7 @@ test("仓库不可观察时不拦导入：产品目录不是 Git 仓库，上报
   }
 });
 
-test("每次导入至多记八个提交，其余计作没有去记；记的时候出错就停下，出错的那个计一次，后面的计作没有去记，结果照样落账", async () => {
+test("每次导入至多记八个提交，其余计作没有去记；记的时候出错不停下，出错的那个计一次，后面的照样记下，结果照样落账", async () => {
   const fixture = await createDeliveryWorkspaceFixture();
   try {
     await registerFixtureControllerWindow(fixture);
@@ -343,8 +391,8 @@ test("每次导入至多记八个提交，其余计作没有去记；记的时�
       "fixture-import-recording-fails",
     );
     equal(imported.status, "committed");
-    deepEqual(plain(imported.commitRecording), recording({ failed: 1, skipped: 2 }));
-    equal(usageCommits(imported), "failed=1,skipped=2");
+    deepEqual(plain(imported.commitRecording), recording({ recorded: 2, failed: 1 }));
+    equal(usageCommits(imported), "recorded=2,failed=1");
   } finally {
     await cleanupDeliveryWorkspaceFixture(failing);
   }

@@ -2,6 +2,7 @@ import { equal, rejects } from "node:assert/strict";
 import { test } from "node:test";
 
 import { IMPORT_TARGET_RESULT_TOOL } from "../../../src/capabilities/result-review/tool.js";
+import { createWakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
   cleanupDeliveryWorkspaceFixture,
@@ -143,6 +144,47 @@ test("评审决定的 waitingOn 写在 blocked 之外、或等使用者却没带
       }),
       refusedAs("invalid-request", "review-decision", "$request/waitingOn/question", "text"),
     );
+  } finally {
+    await cleanupControllerImplementationReviewDecisionServiceFixture(fixture);
+  }
+});
+
+test("completed 结果的 accept 带着本 Demand 没有的证据 id、或任务包没有的锚点：被拒并点名那个 id，什么都没记（L08 D2）", async () => {
+  const fixture = await createControllerImplementationReviewDecisionServiceFixture();
+  try {
+    const [anchor] = fixture.inspection.reviewUnit.taskPackage.acceptanceAnchors;
+    if (anchor === undefined) throw new Error("Expected an acceptance anchor.");
+    const bogus = createWakeflowDurableId("evidence");
+    const revision = await currentFixtureStreamRevision(fixture);
+    await rejects(
+      decideFixtureImplementation(fixture, {
+        idempotencyKey: "d2-completed-bogus-evidence",
+        anchorEvidence: [{ anchorId: anchor.anchorId, evidenceIds: [bogus] }],
+      }),
+      (error: unknown) => {
+        if (!isWakeflowError(error)) return false;
+        const blocker = String(error.toPublicDetails().details?.blocker);
+        equal(
+          `${error.code}/${error.reason}/${blocker}`,
+          `precondition-failed/anchor-evidence/anchor-evidence:unknown-evidence:${bogus}`,
+        );
+        return true;
+      },
+    );
+    // 证据是本 Demand 的，锚点却不是任务包的：同样被拒并点名那个锚点（1.4.12 E1a 的改正轮）。
+    await rejects(
+      decideFixtureImplementation(fixture, {
+        idempotencyKey: "d2-completed-unknown-anchor",
+        anchorEvidence: [
+          { anchorId: "no-such-anchor", evidenceIds: [fixture.evidence.evidenceId] },
+        ],
+      }),
+      (error: unknown) =>
+        isWakeflowError(error) &&
+        `${error.code}/${error.reason}/${String(error.toPublicDetails().details?.blocker)}` ===
+          "precondition-failed/anchor-evidence/anchor-evidence:unknown-anchor:no-such-anchor",
+    );
+    equal(await currentFixtureStreamRevision(fixture), revision);
   } finally {
     await cleanupControllerImplementationReviewDecisionServiceFixture(fixture);
   }

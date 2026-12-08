@@ -6,6 +6,13 @@ import type {
   TargetDeliveryProductDefectRemediationContext,
   TargetDeliveryReworkContext,
 } from "../../governance/delivery/delivery-envelope.js";
+import {
+  DELIVERY_PROMPT_EARLIER_SESSION,
+  DELIVERY_PROMPT_LISTED_ENTRIES,
+  type DeliveryTestContractSection,
+  deliveryPromptPackageLines,
+  testContractPromptLines,
+} from "../../governance/delivery/delivery-prompt-capacity.js";
 import type { RequirementSection } from "../../governance/ledger/ledger-authority-record.js";
 import type { LedgerAuthorityMemberReference } from "../../governance/ledger/ledger-authority-store-contract.js";
 import type { TaskPackage } from "../../governance/tasking/task-package.js";
@@ -157,28 +164,6 @@ export interface DeliveryPromptReturn {
   readonly generation: number;
 }
 
-export interface DeliveryTestContractStepSection {
-  readonly stepId: string;
-  readonly given: string;
-  readonly when: string;
-  readonly then: string;
-}
-
-/** 测试合同在 prompt 里的可移植摘要：问题、边界、逐步 GWT、环境成员与尝试预算。 */
-export interface DeliveryTestContractSection {
-  readonly question: string;
-  readonly objectBoundary: string;
-  readonly steps: readonly Readonly<DeliveryTestContractStepSection>[];
-  readonly environmentMemberRef: string;
-  readonly allowedSkills: readonly string[];
-  readonly setupDirective: string;
-  readonly attemptOrdinal: number;
-  readonly maxAttempts: number;
-  readonly stopConditions: readonly string[];
-  /** 这次尝试的工作集（1.4.12 E1：重跑的范围，或谱系沿用之后剩下的步骤）；null 为整份合同。 */
-  readonly runOnlyStepIds: readonly string[] | null;
-}
-
 export interface RenderDeliveryPromptInput {
   readonly language: WakeflowPresentationLanguage;
   readonly displayTitle: string;
@@ -190,9 +175,11 @@ export interface RenderDeliveryPromptInput {
   readonly rework: Readonly<TargetDeliveryReworkContext> | null;
   readonly productDefectRemediation: Readonly<TargetDeliveryProductDefectRemediationContext> | null;
   readonly testContract: Readonly<DeliveryTestContractSection> | null;
+  /** 这份信封换下的是换绑之前的一份（准许 `after-binding-replaced`）：先前的会话可能收到过同一个任务。 */
+  readonly earlierSession: boolean;
 }
 
-const MAXIMUM_ANCHORS = 4;
+const MAXIMUM_ANCHORS = DELIVERY_PROMPT_LISTED_ENTRIES;
 const RETURN_TOOL = "wakeflow_import_target_result";
 
 type Labels = Readonly<
@@ -311,10 +298,9 @@ function section(title: string, lines: readonly string[]): readonly string[] {
 // 提示词只列前 MAXIMUM_ANCHORS 条；多出来的点明条数，目标窗口才知道要去任务包里找（§13.134 现场：第 5 条被静默略去）。
 // 禁止边界同样只列前 MAXIMUM_ANCHORS 条并点明其余条数（复审 D8）：此前只渲染第一条，其余静默丢失。
 function forbiddenLines(taskPackage: Readonly<TaskPackage>, labels: Labels): readonly string[] {
-  const forbidden = taskPackage.boundaries.forbidden;
-  const hidden = forbidden.length - MAXIMUM_ANCHORS;
+  const hidden = taskPackage.boundaries.forbidden.length - MAXIMUM_ANCHORS;
   return [
-    ...forbidden.slice(0, MAXIMUM_ANCHORS).map((entry) => `- forbidden: ${entry}`),
+    ...deliveryPromptPackageLines(taskPackage).forbidden,
     ...(hidden > 0 ? [`- … ${hidden} ${labels.moreBoundaries}`] : []),
   ];
 }
@@ -453,27 +439,13 @@ function remediationLines(input: RenderDeliveryPromptInput, labels: Labels): rea
 
 function testLines(input: RenderDeliveryPromptInput, labels: Labels): readonly string[] {
   const contract = input.testContract;
-  if (contract === null) return [];
-  return section(labels.test, [
-    `- question: ${contract.question}`,
-    `- object boundary: ${contract.objectBoundary}`,
-    `- attempt: ${contract.attemptOrdinal} of ${contract.maxAttempts}`,
-    // 工作集不是整份合同时点明范围（§13.135 现场：第 2 次尝试的 prompt 列出全部步骤，没说只跑 ts-5）。
-    ...(contract.runOnlyStepIds === null
-      ? []
-      : [
-          `- run only: ${contract.runOnlyStepIds.join(", ")} (the other steps keep their earlier passing results; do not run them again)`,
-        ]),
-    `- environment: ${contract.environmentMemberRef}`,
-    `- setup: ${contract.setupDirective}`,
-    ...contract.steps.map(
-      (step) => `- ${step.stepId}: given ${step.given}; when ${step.when}; then ${step.then}`,
-    ),
-    ...(contract.allowedSkills.length === 0
-      ? []
-      : [`- allowed skills: ${contract.allowedSkills.join(", ")}`]),
-    ...contract.stopConditions.map((condition) => `- stop when: ${condition}`),
-  ]);
+  return contract === null ? [] : section(labels.test, testContractPromptLines(contract));
+}
+
+function earlierSessionLines(input: RenderDeliveryPromptInput): readonly string[] {
+  if (!input.earlierSession) return [];
+  const [title, line] = DELIVERY_PROMPT_EARLIER_SESSION[input.language];
+  return section(title, [line]);
 }
 
 /** 确定性渲染可移植 prompt（不含绝对路径；工作区根只以相对窗口根的路径出现）。 */
@@ -488,11 +460,12 @@ export function renderDeliveryPortablePrompt(input: Readonly<RenderDeliveryPromp
       labels.focus,
       input.authored.focus.map((entry) => `- ${entry}`),
     ),
-    ...section(labels.context, [taskPackage.confirmedContext[0] ?? taskPackage.objective]),
+    ...section(labels.context, [deliveryPromptPackageLines(taskPackage).context]),
     ...section(labels.boundary, [
       `- ${input.authored.boundary}`,
       ...forbiddenLines(taskPackage, labels),
     ]),
+    ...earlierSessionLines(input),
     ...(workType === "implementation"
       ? section(labels.anchors, anchorLines(taskPackage, labels))
       : []),

@@ -100,6 +100,8 @@ export interface DeliveryEnvelopeFixtureOptions {
   readonly productDefectRemediation?: Readonly<TargetDeliveryProductDefectRemediationContext>;
   readonly portablePrompt?: string;
   readonly preparedAt?: DeliveryEnvelope["preparedAt"];
+  /** 信封绑定的窗口绑定（缺省是夹具的那一个）；窗口换绑之后的新信封给另一个。 */
+  readonly bindingId?: DeliveryEnvelope["route"]["bindingId"];
 }
 
 export function createDeliveryEnvelopeFixture(
@@ -122,7 +124,7 @@ export function createDeliveryEnvelopeFixture(
     route: {
       hostId: "codex",
       windowId: taskPackage.assignment.windowId,
-      bindingId: DELIVERY_BINDING_ID,
+      bindingId: options.bindingId ?? DELIVERY_BINDING_ID,
       bindingDigest: DELIVERY_BINDING_DIGEST,
     },
     language: "zh-Hans",

@@ -20,7 +20,9 @@ import type {
  * - 桌面：助手有 `launch`、清空之后的 `rebind` 与让它继续的 `nudge`（1.4.10，X37）；恢复归档、发一句话、设权限模式
  *   与标题是 app 自己的工具，设权限模式的那一步带要设的取值（1.4.11）。桌面没有原地重启，也没有量过回到被清空的
  *   对话的办法，判断在这种传输上不给这两个动作，这里也就没有步骤。
- * - 手里有认领又要重开：先凭交给 inspect 的存活观察释放认领、记下投递的结局，重开之后重新准备投递。
+ * - 手里有认领又要重开：先凭交给 inspect 的存活观察释放认领，重开并换绑之后重新准备投递。不记旧投递的结局（1.4.12
+ *   E1a，L07 DE1、H36）：已落地的再记被拒绝，窗口没了又没有落地记录的落没落地无从断定；换过绑的窗口上准备会换掉
+ *   那份信封，旧围栏随之作废。
  * - "请使用者"只有原因，没有可运行的；等这一轮结束与不用动都没有步骤。
  */
 
@@ -65,21 +67,16 @@ function askUser(reason: WakeflowWindowAskReason | null): readonly WakeflowWindo
 }
 
 const NOTHING: readonly WakeflowWindowStep[] = Object.freeze([]);
-const RECORD_OUTCOME: WakeflowWindowStep = Object.freeze({
-  kind: "tool",
-  tool: "wakeflow_record_delivery_outcome",
-});
 const PREPARE_AGAIN: WakeflowWindowStep = Object.freeze({
   kind: "tool",
   tool: "wakeflow_prepare_delivery",
 });
 
-/** 先释放认领、记下结局，再重开，最后重新准备投递。 */
+/** 先释放认领，再重开并换绑，最后重新准备投递。 */
 function releasingClaim(launch: StepRenderer): StepRenderer {
   return (input) =>
     Object.freeze([
       registration("release-claim", "inspect-liveness"),
-      RECORD_OUTCOME,
       ...launch(input),
       PREPARE_AGAIN,
     ]);

@@ -102,6 +102,7 @@ const STALLED = Object.freeze({
   landing: Object.freeze({ recordId: "landing", recordedAt: "2026-12-01T09:00:05.000Z" }),
   resultImported: false,
   outsidePromptsSinceLanding: 0,
+  nudgesSinceLanding: 0,
   quietMilliseconds: WINDOW_STALL_QUIET_MILLISECONDS,
 });
 

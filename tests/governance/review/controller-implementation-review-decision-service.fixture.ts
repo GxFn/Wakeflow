@@ -214,7 +214,7 @@ export async function importFixtureImplementationResult(
     readonly workspacePath: string;
     readonly demandId: WakeflowDurableId<"demand">;
   }>,
-  delivered: Readonly<DeliveredTarget>,
+  delivered: Readonly<Pick<DeliveredTarget, "prepared" | "envelope"> & Partial<DeliveredTarget>>,
   options: ImportFixtureImplementationOptions = {},
 ): Promise<Readonly<TargetResultImportResult>> {
   const evidence = options.evidence ?? (await recordFixtureEvidence(fixture));

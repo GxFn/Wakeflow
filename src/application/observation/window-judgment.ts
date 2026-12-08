@@ -23,7 +23,7 @@ import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.j
  * | 5 | 进程里换成了别的会话，是清空造成的 | 认下接替的会话 / 回到原来的会话接着做（没有办法回去的传输请使用者） |
  * | 6 | 进程里换成了别的会话，不是清空（`/resume`） | 请使用者 |
  * | 7 | 版本旧了 | 助手原地重启（从未对话过的重开）/ 在忙时等这一轮结束，否则原地重启并带一句继续的话；宿主下一条消息自己换的传输不用动 / 请使用者 |
- * | 8 | 在场、是绑定的会话、空闲，投递已落地而没有结果，静了一段时间，其间没有外来的提示，宿主不在等使用者 | 让它继续 |
+ * | 8 | 在场、是绑定的会话、空闲，投递已落地而没有结果，静了一段时间，其间没有外来的提示，宿主不在等使用者 | 让它继续；推过三次之后请使用者 |
  * | 9 | 屏幕上是对话框、菜单，或输入框里有字；或者记录说宿主在等使用者（按对话框说） | 请使用者，说明是哪一种 |
  * | 10 | 以上都不是 | 不用动 |
  *
@@ -64,12 +64,13 @@ export type WindowPresence =
 
 /**
  * 手里那份认领的投递（第 8 行）：落地的那条 hook 记录与它的时刻（还没落地为 null）、这份认领的结果导入了没有、
- * 落地之后会话里不是 Controller 发的提示条数（与评审单元同一个归类）、会话静了多久。
+ * 落地之后会话里不是 Controller 发的提示条数与 Controller 推过的续跑短句条数（与评审单元同一个归类）、会话静了多久。
  */
 export interface WindowDeliveryFacts {
   readonly landing: Readonly<{ recordId: string; recordedAt: string }> | null;
   readonly resultImported: boolean;
   readonly outsidePromptsSinceLanding: number;
+  readonly nudgesSinceLanding: number;
   readonly quietMilliseconds: number;
 }
 
@@ -139,6 +140,12 @@ export interface WindowVerdict {
  * 回答的停顿；现场量过之后再调。
  */
 export const WINDOW_STALL_QUIET_MILLISECONDS = 10 * 60 * 1000;
+
+/**
+ * 一份投递落地之后至多推几次继续的话（第 8 行；1.4.12 E1a，L07 GP3）。推过这么多次它仍停下，再推也一样：请使用者
+ * （`nudges-exhausted`）。次数就是落地之后目标会话里认作 Controller 推的提示条数，从已有的记录数，不另存。
+ */
+export const WINDOW_NUDGE_LIMIT = 3;
 
 type Outcome = Readonly<Pick<WindowVerdict, "action" | "reason">>;
 
@@ -317,7 +324,14 @@ export const WINDOW_JUDGMENT_TABLE: readonly Readonly<WindowRule>[] = Object.fre
     act: () => ask("session-switched"),
   },
   { condition: "stale", holds: (facts) => facts.stale, act: staleAction },
-  { condition: "stalled", holds: stalled, act: () => plain("continue") },
+  {
+    condition: "stalled",
+    holds: stalled,
+    act: (facts) =>
+      (facts.delivery?.nudgesSinceLanding ?? 0) >= WINDOW_NUDGE_LIMIT
+        ? ask("nudges-exhausted")
+        : plain("continue"),
+  },
   {
     condition: "awaiting-user",
     holds: (facts) => awaitingUserReason(facts) !== null,

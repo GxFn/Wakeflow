@@ -2,7 +2,7 @@
  * 级别 0（纯逻辑：只读仓库里的源文本）：度量工具从运行时抄来的常数与原文相同。
  *
  * 工具不能导入 `src/`，所以各抄了一份：导入时自动登记的提交条数上限（`archive-design-test.ts` 的
- * `COMMITS_RECORDED_AT_IMPORT`，原文在结果评审切片与判断里各一份）、支持面上给角色的脚手架目录（`workspace-census.ts`
+ * `COMMITS_RECORDED_AT_IMPORT`，原文在结果评审切片里；判断从 1.4.12 E1a 起不再用它）、支持面上给角色的脚手架目录（`workspace-census.ts`
  * 的 `SCAFFOLD_DIRECTORIES`，原文在受管支持资源目录里），与 D7 说明里点名的、结束之后照折时间的阶段
  * （`archive-report-text.ts` 的 `PHASES_COUNTED_AFTER_END`，收尾的测试目标阶段的原文在 `wakeflow-target-phases.ts`）。这里按源文本核对；
  * 文件读的是整个 `src` 下的路径，`src/` 的改动经资源边选中它，工具一侧的改动经静态导入选中它。
@@ -27,15 +27,10 @@ function captured(text: string, pattern: RegExp): string {
   return match[1];
 }
 
-test("the import-time commit cap the tools label is the runtime's, in both places it is written", () => {
+test("the import-time commit cap the tools label is the runtime's", () => {
   const review = sourceText("capabilities/result-review/service.ts");
-  const judgment = sourceText("governance/observation/demand-judgment.ts");
   equal(
     Number(captured(review, /const AUTO_COMMIT_EVIDENCE_MAXIMUM = (\d+);/u)),
-    COMMITS_RECORDED_AT_IMPORT,
-  );
-  equal(
-    Number(captured(judgment, /const COMMITS_RECORDED_AT_IMPORT = (\d+);/u)),
     COMMITS_RECORDED_AT_IMPORT,
   );
 });

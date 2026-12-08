@@ -19,6 +19,7 @@ import {
   judgeWindow,
   WINDOW_CONDITIONS,
   WINDOW_JUDGMENT_TABLE,
+  WINDOW_NUDGE_LIMIT,
   WINDOW_STALL_QUIET_MILLISECONDS,
   type WindowFacts,
   type WindowPresence,
@@ -98,6 +99,7 @@ const STALLED_DELIVERY = Object.freeze({
   landing: Object.freeze({ recordId: "landing-record", recordedAt: "2026-12-01T09:10:00.000Z" }),
   resultImported: false,
   outsidePromptsSinceLanding: 0,
+  nudgesSinceLanding: 0,
   quietMilliseconds: WINDOW_STALL_QUIET_MILLISECONDS,
 });
 
@@ -340,6 +342,18 @@ test("第 8 行的每个条件都要成立：结果已导入、落地之后有�
   for (const [name, overrides] of misses) {
     equal(judgeWindow(facts({ ...base, ...overrides })).condition === "stalled", false, name);
   }
+});
+
+test("第 8 行推过上限次之后请使用者（L07 GP3）：上限之下照旧让它继续，到了上限请使用者，不再推", () => {
+  const stalledAfter = (nudgesSinceLanding: number) =>
+    verdict({
+      claimHeld: true,
+      presence: present("idle"),
+      delivery: { ...STALLED_DELIVERY, nudgesSinceLanding },
+    });
+  deepEqual(stalledAfter(WINDOW_NUDGE_LIMIT - 1), ["stalled", "continue", null]);
+  deepEqual(stalledAfter(WINDOW_NUDGE_LIMIT), ["stalled", "ask-user", "nudges-exhausted"]);
+  deepEqual(stalledAfter(WINDOW_NUDGE_LIMIT + 1), ["stalled", "ask-user", "nudges-exhausted"]);
 });
 
 test("记录说宿主在等使用者（A7，1.4.10）：第 8 行不成立、落到第 9 行请使用者（对话框），有没有认领都一样；屏幕说得出时用屏幕的那一种；版本旧了的原地重启先请使用者；排在被清空与换了会话之后", () => {

@@ -1,7 +1,9 @@
 import type { WakeflowDurableId } from "../../../contracts/identity/wakeflow-durable-id.js";
 import {
   type WakeflowRearmableTargetPhase,
+  type WakeflowTargetPrepareAdmission,
   wakeflowOutcomeRecording,
+  wakeflowPrepareReplacesCurrentEnvelope,
   wakeflowRearmablePhase,
   wakeflowTargetPhaseAdmission,
 } from "../../../contracts/vocabulary/wakeflow-target-phases.js";
@@ -23,6 +25,9 @@ import {
   type DemandTargetTaskState,
   type DemandTestAttemptDeliverySummary,
   type DemandTestCurrentDeliveryBase,
+  type DemandTestDeliveryPreparedTargetTaskState,
+  type DemandTestHostEffectAcceptedTargetTaskState,
+  type DemandTestHostEffectIndeterminateTargetTaskState,
   type DemandTestHostEffectRejectedTargetTaskState,
   type DemandTestPlannedTargetTaskState,
   fail,
@@ -82,36 +87,61 @@ function assertClaimUnused(
 }
 
 /**
- * 发送前被拒的信封何时可以被一份新信封取代：rearm 已经用尽，或者新信封绑定的窗口绑定不是被拒信封的那一个
- * ——窗口在那之后被替换过，被拒的信封再也 rearm 不了（rearm 拒绝 `binding-changed`）。只认第一条时，窗口
- * 一被替换目标就既不能重签也不能重新准备（1.3.0 终验的桌面一轮）。
+ * 当前信封何时可以被一份新信封取代：新信封绑定的窗口绑定不是当前信封的那一个——窗口在那之后被替换过，那份信封
+ * 再也 rearm 不了（rearm 拒绝 `binding-changed`），投递还在飞的也再等不到结局或导入（1.4.12 E1a）；发送前被拒的
+ * 另有一条：rearm 已经用尽。只认代际时，窗口一被替换目标就既不能重签也不能重新准备（1.3.0 终验的桌面一轮）。
  */
-function rejectedEnvelopeReplaceable(
-  rejected: Readonly<Pick<DemandCurrentDeliveryBase, "generation" | "bindingId">>,
+function currentEnvelopeReplaceable(
+  admission: WakeflowTargetPrepareAdmission | undefined,
+  current: Readonly<Pick<DemandCurrentDeliveryBase, "generation" | "bindingId">>,
   replacementBindingId: WakeflowWindowHostBindingId,
 ): boolean {
-  return rejected.generation > DELIVERY_REARM_LIMIT || replacementBindingId !== rejected.bindingId;
+  if (replacementBindingId !== current.bindingId) {
+    return admission === "after-rearm-exhausted" || admission === "after-binding-replaced";
+  }
+  return admission === "after-rearm-exhausted" && current.generation > DELIVERY_REARM_LIMIT;
+}
+
+/** 测试目标里新信封换掉当前这份的那几个阶段的状态（rearm 用尽，或窗口已换绑）。 */
+type ReplaceableTestTargetState =
+  | DemandTestDeliveryPreparedTargetTaskState
+  | DemandTestHostEffectAcceptedTargetTaskState
+  | DemandTestHostEffectIndeterminateTargetTaskState
+  | DemandTestHostEffectRejectedTargetTaskState;
+
+function isReplaceableTestTarget(
+  target: Readonly<DemandTargetTaskState>,
+): target is Readonly<ReplaceableTestTargetState> {
+  return (
+    target.workType === "test" &&
+    "testAttempts" in target &&
+    wakeflowPrepareReplacesCurrentEnvelope("test", target.phase)
+  );
 }
 
 /** `delivery.delivery-prepared.v1` 使用的纯状态转换：实现与 test 两类目标共用。 */
 /**
  * rearm 用尽（或窗口已被替换）的测试投递换新信封：同一次尝试原样重发，只替换这次尝试的投递摘要；
- * 被拒的投递从未到达会话，所以不产生新的尝试序号。
+ * 被换掉的投递没有带回结果（发送前被拒，或持有它的会话不在了），所以不产生新的尝试序号。
  */
-function replaceRejectedTestAttemptDelivery(
+function replaceTestAttemptDelivery(
   current: Readonly<DemandAggregateState>,
-  target: Readonly<DemandTestHostEffectRejectedTargetTaskState>,
+  target: Readonly<ReplaceableTestTargetState>,
   attempt: Readonly<TestExecutionAttempt>,
   replacement: Readonly<{
     readonly currentDelivery: Readonly<DemandTestCurrentDeliveryBase>;
     readonly attemptDelivery: Readonly<DemandTestAttemptDeliverySummary>;
   }>,
 ): Readonly<DemandAggregateState> {
-  const rejected = lastTestAttempt(target.testAttempts);
+  const replaced = lastTestAttempt(target.testAttempts);
   if (
-    !rejectedEnvelopeReplaceable(target.currentDelivery, replacement.currentDelivery.bindingId) ||
-    rejected.delivery.deliveryId !== target.currentDelivery.deliveryId ||
-    computeCanonicalJsonSha256Digest(rejected.attempt) !== computeCanonicalJsonSha256Digest(attempt)
+    !currentEnvelopeReplaceable(
+      wakeflowTargetPhaseAdmission("test", target.phase)?.prepare,
+      target.currentDelivery,
+      replacement.currentDelivery.bindingId,
+    ) ||
+    replaced.delivery.deliveryId !== target.currentDelivery.deliveryId ||
+    computeCanonicalJsonSha256Digest(replaced.attempt) !== computeCanonicalJsonSha256Digest(attempt)
   ) {
     fail("transition", "$/targetTasks");
   }
@@ -149,8 +179,8 @@ type ImplementationTargetTaskState = Exclude<DemandTargetTaskState, { readonly w
 type DeliveryPurpose = ReturnType<typeof deliveryPurpose>;
 
 /**
- * 给测试目标准备投递：信封里的尝试必须是这个目标、这份任务包的。三种情形——被拒的信封换新（rearm 用尽或
- * 窗口已替换）、第一次尝试、评审要求再跑一次之后的重跑（接得上上一项，谱系未满，依据的结果与决定就是当前
+ * 给测试目标准备投递：信封里的尝试必须是这个目标、这份任务包的。三种情形——当前信封换新（被拒的 rearm 用尽或
+ * 窗口已替换，在飞的窗口已替换）、第一次尝试、评审要求再跑一次之后的重跑（接得上上一项，谱系未满，依据的结果与决定就是当前
  * 这一份）。
  */
 function prepareTestDelivery(
@@ -176,8 +206,8 @@ function prepareTestDelivery(
     ...currentDelivery,
     testAttemptId: envelope.attempt.testAttemptId,
   });
-  if (target.phase === "test-host-effect-rejected") {
-    return replaceRejectedTestAttemptDelivery(current, target, envelope.attempt, {
+  if (isReplaceableTestTarget(target)) {
+    return replaceTestAttemptDelivery(current, target, envelope.attempt, {
       currentDelivery: testCurrentDelivery,
       attemptDelivery,
     });
@@ -300,8 +330,8 @@ function assertRemediationBasisMatches(
 }
 
 /**
- * 给实现目标准备投递时各阶段自己的前提：planned 只收初次投递；被拒的信封要确实不能再 rearm；返工与产品
- * 缺陷修复各自核对依据。阶段表已经挡掉不能准备投递的阶段，落到最后一支的是表与这里不一致。
+ * 给实现目标准备投递时各阶段自己的前提：planned 只收初次投递；被换掉的信封要确实换得掉（被拒的不能再 rearm，
+ * 在飞的窗口已换绑）；返工与产品缺陷修复各自核对依据。阶段表已经挡掉不能准备投递的阶段，落到最后一支的是表与这里不一致。
  */
 function assertImplementationDeliveryAdmitted(
   target: Readonly<ImplementationTargetTaskState>,
@@ -310,10 +340,17 @@ function assertImplementationDeliveryAdmitted(
   const purpose = deliveryPurpose(envelope);
   if (target.phase === "planned") {
     if (purpose !== "initial") fail("transition", "$/targetTasks");
-  } else if (target.phase === "host-effect-rejected") {
-    // rearm 用尽、或窗口已被替换之后换新信封重新准备。状态不保留被拒信封的返工依据，由切片从被拒信封
-    // 原样带过来，决策器校验依据与信封自洽；这里只守住"被拒的那份信封确实不能再 rearm"。
-    if (!rejectedEnvelopeReplaceable(target.currentDelivery, envelope.route.bindingId)) {
+  } else if (wakeflowPrepareReplacesCurrentEnvelope("implementation", target.phase)) {
+    // rearm 用尽、或窗口已被替换之后换新信封重新准备（被拒的，或还在飞的，1.4.12 E1a）。状态不保留当前信封的返工
+    // 依据，由切片从当前信封原样带过来，决策器校验依据与信封自洽；这里只守住"当前那份信封确实被换得掉"。
+    if (
+      !("currentDelivery" in target) ||
+      !currentEnvelopeReplaceable(
+        wakeflowTargetPhaseAdmission("implementation", target.phase)?.prepare,
+        target.currentDelivery,
+        envelope.route.bindingId,
+      )
+    ) {
       fail("transition", "$/targetTasks");
     }
   } else if (target.phase === "rework-requested") {

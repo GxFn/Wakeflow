@@ -23,7 +23,7 @@ import type { WindowDeliveryFacts } from "./window-judgment.js";
  *
  * 判断要知道：这份认领的投递落地了没有（落地由目标会话的哪一条 hook 记录证明、什么时候）；这份认领的结果导入了
  * 没有；落地之后会话里有几条不是 Controller 发的提示（与评审单元同一个归类：带许可身份的、对得上 Controller 推过的
- * 续跑短句的，都不算）；会话从最后一条记录起静了多久。全部从 Demand 的事件流与 hook 记录里读，不打开 Ledger。
+ * 续跑短句的，都不算），对得上续跑短句的又有几条（推的次数有上限，L07 GP3）；会话从最后一条记录起静了多久。全部从 Demand 的事件流与 hook 记录里读，不打开 Ledger。
  *
  * 这只是让 inspect 判断"让它继续"的旁证：任何读取问题都落成 null（说不出），绝不让 inspect 失败；只有取消上抛。
  * status 不读它（设计第 2 节第一行：不做成路线）。
@@ -71,11 +71,15 @@ async function landingOf(
       });
 }
 
-/** 落地之后会话里的记录：不是 Controller 发的提示条数，与最后一条记录之后静了多久。 */
+/**
+ * 落地之后会话里的记录：不是 Controller 发的提示条数、续跑短句条数，与最后一条记录之后静了多久。推过几次（判断的
+ * 上限读它，L07 GP3）数的是：落地的会话里、落地之后、摘要等于这个窗口某条推送记录的提示——助手写下推送记录的
+ * 每一种短句都算，重启带过去的那句也在内；三行把关：读全了才数、只读落地的会话、只认这个窗口的推送记录。
+ */
 async function afterLanding(
   input: Readonly<WindowDeliveryObservationInput>,
   landing: Readonly<Landing>,
-): Promise<Readonly<{ outside: number; quietMilliseconds: number }> | null> {
+): Promise<Readonly<{ outside: number; nudges: number; quietMilliseconds: number }> | null> {
   const signal = input.signal === undefined ? {} : { signal: input.signal };
   const inventory = await readHostHookObservations(
     input.root,
@@ -102,6 +106,7 @@ async function afterLanding(
   );
   return Object.freeze({
     outside: prompts.outsidePrompts,
+    nudges: prompts.nudgePrompts,
     quietMilliseconds: Math.max(0, Date.parse(input.now) - latest),
   });
 }
@@ -121,6 +126,7 @@ async function readDeliveryFacts(
       landing: null,
       resultImported,
       outsidePromptsSinceLanding: 0,
+      nudgesSinceLanding: 0,
       quietMilliseconds: 0,
     });
   }
@@ -130,6 +136,7 @@ async function readDeliveryFacts(
     landing: Object.freeze({ recordId: landing.recordId, recordedAt: landing.recordedAt }),
     resultImported,
     outsidePromptsSinceLanding: after.outside,
+    nudgesSinceLanding: after.nudges,
     quietMilliseconds: after.quietMilliseconds,
   });
 }

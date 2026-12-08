@@ -5,7 +5,11 @@ import type {
 } from "../../application/command/demand-append-tool.js";
 import type { WakeflowPresentationLanguage } from "../../configuration/wakeflow-config.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
-import { wakeflowOutcomeRecording } from "../../contracts/vocabulary/wakeflow-target-phases.js";
+import {
+  wakeflowOutcomeRecording,
+  wakeflowPrepareReplacesCurrentEnvelope,
+  wakeflowTargetPhaseAdmission,
+} from "../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeSha256Digest, type Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { CanonicalJsonError, encodeCanonicalJson } from "../../foundation/data/canonical-json.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
@@ -22,6 +26,7 @@ import {
   type DeliveryEnvelope,
   deliveryTaskPackageRef,
 } from "../../governance/delivery/delivery-envelope.js";
+import type { DeliveryTestContractSection } from "../../governance/delivery/delivery-prompt-capacity.js";
 import {
   createDeliveryOutcome,
   DELIVERY_LANDING_SILENCE_MILLISECONDS,
@@ -121,12 +126,10 @@ import {
   deriveRearmBlockers,
   type HookLandingRecord,
   landingSilenceExceeded,
-  prepareDependsOnRearm,
 } from "./decide.js";
 import {
   type DeliveryPromptResolvedAuthorityMember,
   type DeliveryPromptSupplementRecord,
-  type DeliveryTestContractSection,
   deliveryPromptRequirementMembers,
   deliveryPromptRequirementPackage,
   renderDeliveryPortablePrompt,
@@ -415,6 +418,7 @@ async function takeClaim(
       holder.demandId,
       holder.targetTaskId,
       knownDeliveryIds,
+      committedReleaseCovers(context, existing),
     );
     if (decision.blocker !== null) rejectWith([decision.blocker], "$request.targetTaskId");
     // 孤儿判定来自上下文加载时的聚合快照，不受流修订 CAS 保护：持有者可能是一次已取声明、尚未追加
@@ -443,6 +447,21 @@ async function takeClaim(
     throw error;
   }
   return Object.freeze({ claim: taken.claim, created, deferredOrphan: null });
+}
+
+/** 声明的围栏是某个当前投递的围栏，而那次投递已提交的结局准许释放它（释放本身没做完）。 */
+function committedReleaseCovers(context: SliceContext, claim: Readonly<WorkClaim>): boolean {
+  return context.authority.loaded.aggregate.state.targetTasks.some((entry) => {
+    if (entry.phase === "planned" || entry.phase === "superseded") return false;
+    const delivery: Readonly<
+      DemandCurrentDeliveryBase & { readonly outcome?: Readonly<DemandDeliveryOutcomeSummary> }
+    > = entry.currentDelivery;
+    return (
+      delivery.outcome?.claimHandling === "release-authorized" &&
+      delivery.fence.claimId === claim.claimId &&
+      delivery.fence.claimDigest === claim.claimDigest
+    );
+  });
 }
 
 /** 声明与绑定存储各自加锁：取得声明后复核绑定摘要，窗口在检查与声明之间被重绑时拒绝。 */
@@ -605,12 +624,12 @@ async function testAttemptFor(
       failRecord(error, "$request.targetTaskId");
     }
   }
-  // rearm 用尽后换新信封：被拒的尝试从未到达会话，原样重发同一次尝试。
-  if (target.phase === "test-host-effect-rejected") {
-    const rejected = target.testAttempts.at(-1);
-    if (rejected === undefined)
+  // 换掉当前信封（rearm 用尽，或持有它的会话不在了、窗口已换绑）：这次尝试没有带回结果，原样重发同一次尝试。
+  if (wakeflowPrepareReplacesCurrentEnvelope("test", target.phase) && "testAttempts" in target) {
+    const current = target.testAttempts.at(-1);
+    if (current === undefined)
       fail("precondition-failed", "rerun-history", "$request.targetTaskId");
-    return rejected.attempt;
+    return current.attempt;
   }
   if (target.phase !== "test-another-attempt-requested") {
     fail("precondition-failed", "rerun-phase", "$request.targetTaskId");
@@ -692,6 +711,8 @@ interface PromptSources {
     typeof createTargetDeliveryProductDefectRemediationContext
   > | null;
   readonly testContract: DeliveryTestContractSection | null;
+  /** 准许是 `after-binding-replaced`（E1a 的改正轮）：prompt 说先前的会话可能收到过这个任务。 */
+  readonly earlierSession: boolean;
 }
 
 function renderPrompt(
@@ -748,6 +769,7 @@ function renderPrompt(
     rework: sources.rework,
     productDefectRemediation: sources.remediation,
     testContract: sources.testContract,
+    earlierSession: sources.earlierSession,
   });
 }
 
@@ -809,8 +831,8 @@ async function replayPermit(
 }
 
 /**
- * 发送前被拒的目标：窗口当前的路由，以及被拒信封绑定的是否已经不是它——窗口在那之后被替换过，那份信封
- * rearm 不了，只能换新信封。别的阶段不读路由（阻塞项的先后不变）。
+ * 新信封换掉当前这份的阶段（发送前被拒，或投递还在飞）：窗口当前的路由，以及当前信封绑定的是否已经不是它——窗口
+ * 在那之后被替换过，那份信封 rearm 不了、也再等不到结局或导入，只能换新信封。别的阶段不读路由（阻塞项的先后不变）。
  */
 async function rejectedTargetRoute(
   context: SliceContext,
@@ -819,7 +841,7 @@ async function rejectedTargetRoute(
   taskPackage: Readonly<TaskPackage>,
 ): Promise<Readonly<{ route: Readonly<WakeflowWindowRoute> | null; bindingReplaced: boolean }>> {
   if (
-    !prepareDependsOnRearm(workType, target.phase) ||
+    !wakeflowPrepareReplacesCurrentEnvelope(workType, target.phase) ||
     target.phase === "planned" ||
     target.phase === "superseded"
   ) {
@@ -1089,6 +1111,9 @@ async function prepareSources(
     taskPackage.selectedAuthorityRefs,
     await selectedSupplementRecords(context, taskPackage),
   );
+  const earlierSession =
+    wakeflowTargetPhaseAdmission(taskPackage.workType, target.phase)?.prepare ===
+    "after-binding-replaced";
   if (taskPackage.workType === "test") {
     const testAttemptId = deriveDurableId(
       "test-attempt",
@@ -1110,6 +1135,7 @@ async function prepareSources(
           attempt,
           demandTestCarriedSources(await context.events.history(), taskPackage),
         ),
+        earlierSession,
       },
       attempt,
       reworkSource: null,
@@ -1133,6 +1159,7 @@ async function prepareSources(
             ? null
             : createTargetDeliveryProductDefectRemediationContext(basis.remediationSource),
         testContract: null,
+        earlierSession,
       },
       attempt: null,
       ...basis,
@@ -1145,7 +1172,7 @@ async function prepareSources(
 type ImplementationBasis = Pick<PrepareSources, "reworkSource" | "remediationSource">;
 
 /**
- * 实现投递的返工依据：返工与缺陷修复各从当前决定取；rearm 用尽后换新信封时从被拒信封
+ * 实现投递的返工依据：返工与缺陷修复各从当前决定取；换掉当前信封时（rearm 用尽，或窗口已换绑）从当前信封
  * 原样带过来，否则新 prompt 会丢掉评审决定与必改项，像一次全新的任务。
  */
 async function implementationBasis(
@@ -1159,11 +1186,16 @@ async function implementationBasis(
   if (target.phase === "product-defect-rework-requested") {
     return { ...none, remediationSource: await loadRemediationSource(context, target) };
   }
-  if (target.phase !== "host-effect-rejected") return none;
-  const rejected = await loadEnvelope(context, target.currentDelivery.deliveryId);
-  if (rejected.workType !== "implementation") return none;
-  if (rejected.rework !== undefined) {
-    const { decision, previousResult } = rejected.rework;
+  if (
+    !wakeflowPrepareReplacesCurrentEnvelope("implementation", target.phase) ||
+    target.phase === "planned" ||
+    target.phase === "superseded"
+  )
+    return none;
+  const replaced = await loadEnvelope(context, target.currentDelivery.deliveryId);
+  if (replaced.workType !== "implementation") return none;
+  if (replaced.rework !== undefined) {
+    const { decision, previousResult } = replaced.rework;
     return {
       ...none,
       reworkSource: await loadReworkSourceById(
@@ -1173,7 +1205,7 @@ async function implementationBasis(
       ),
     };
   }
-  const remediation = rejected.productDefectRemediation;
+  const remediation = replaced.productDefectRemediation;
   if (remediation === undefined) return none;
   return {
     ...none,
@@ -1813,18 +1845,16 @@ async function committedOutcome(
   });
 }
 
-/** 只释放仍属于本次投递的声明；缺失或已易主（例如已被 rearm 重取）都不是错误。 */
+/**
+ * 只释放仍属于本次投递的声明；缺失或已易主（例如已被 rearm 重取）都不是错误。只在结局事件已提交或同键重放之后
+ * 执行，所以不带调用的取消信号（与导入的 `releaseFence` 同一条规则，L07 DE2）：取消不应留下事件已准许释放的声明。
+ */
 async function releaseClaimFor(
   context: SliceContext,
   windowId: string,
   fence: Readonly<{ readonly claimId: string; readonly claimDigest: string }>,
 ): Promise<void> {
-  await releaseWorkClaimIfHeld(
-    context.workspaceRoot,
-    windowId,
-    fence,
-    signalOptions(context.execution.signal),
-  );
+  await releaseWorkClaimIfHeld(context.workspaceRoot, windowId, fence);
 }
 
 async function silenceExceededFor(

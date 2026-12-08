@@ -53,17 +53,16 @@ A sub-agent you spawn for a bounded search, a log triage or a summary returns
 advice. It does not inspect in your place, record a decision, write state,
 or stand in for the user's confirmation.
 
-The callback is sent before the target window's turn ends, so a unit read
-seconds after the callback may still show the target's completion record as
-pending. That is timing, not a missing record: read the unit again after the
-window goes idle instead of deciding around it. The turn in which the callback
-landed may run from the inspection to the decision in one go; the decision is the stop.
+The callback is sent before the target window's turn ends, so a unit read seconds after the callback may still show the target's completion record as
+`pending`. That is timing, not a missing record: read the unit again after the window goes idle instead of deciding around it. Waiting is for `pending` only: `session-replaced` means the window now runs another session and that record can never arrive. For an implementation target the way out is a rework - the window's session looks at the checkout and reports again; its ground is the missing completion record, so leave out independent checks that all passed (they are refused `rework-checks:no-failed`). For a test target only accept waits for that record, so a result whose steps all passed has no decision yet that goes on: escalate, so that the user knows.
+The turn in which the callback landed may run from the inspection to the decision in one go; the decision is the stop.
 
 A callback that never arrived (the target says its send was refused, or the user asks why nothing came): the result is already imported and the callback only wakes you, so inspect the unit - its `callback` carries `callbackId` and `status`: `pending`, `landed`, `silent` (no landing ten minutes after it was issued) or `acknowledged`. While it is `pending`, have the target send the same permit again once the cause is gone. Once it is `silent`, call `wakeflow_rearm_delivery` with that `callbackId` as `deliveryId` (refused `callback-pending` or `callback-landed` otherwise), send the returned permit to your own window through the helper so the landing is on record, then review as usual.
 
 If the set of allowed decisions does not contain what you want to record, the
-reason is in the unit: the target's completion evidence has not arrived yet, or
-the Demand is waiting on a decision. Fix the cause; do not look for another tool.
+reason is in the unit: the target's completion evidence is still `pending` or is
+`session-replaced` (above), or the Demand is waiting on a decision. Act on that
+cause; do not look for another tool.
 
 ## Whose check counts
 

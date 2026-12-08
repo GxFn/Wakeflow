@@ -101,20 +101,23 @@ export function deriveAnchorReferenceBlockers(
 
 /**
  * 条目引用不存在时附上需求包实际有几条（ac-1 … ac-N 按顶层列表位置编号），Controller 不必再数。并入了
- * supplement 包时每个包各报一条，带它的 requirementId。
+ * supplement 包时每个包各报一条，带它的 requirementId。条数紧跟第一条阻塞（它定拒绝原因），排在其余的
+ * 锚点阻塞之前，公开 details 至多八条时不会被挤掉（L06 D5）。
  */
 function withKnownItems(
   blockers: readonly string[],
   packages: readonly CriteriaPackage[],
 ): readonly string[] {
-  return blockers.some((blocker) => blocker.includes("-item-unknown:"))
+  const [first, ...rest] = blockers;
+  return first !== undefined && blockers.some((blocker) => blocker.includes("-item-unknown:"))
     ? [
-        ...blockers,
+        first,
         ...packages.map((entry) =>
           entry.requirementId === null
             ? `acceptance-items:${entry.criteria.length}`
             : `acceptance-items:${entry.requirementId}:${entry.criteria.length}`,
         ),
+        ...rest,
       ]
     : blockers;
 }
@@ -214,12 +217,14 @@ export function deriveLineageBlockers(
       ? Object.freeze([])
       : Object.freeze([`lineage-target-in-flight:${expectation.targetTaskId}`]);
   }
+  // 每个可续接的目标各一条阻塞：拼在一起的 id 过不了公开 details 的字符集，一个也留不下（L06 D5）。
+  const each = (code: string) => expectation.targetTaskIds.map((id) => `${code}:${id}`);
   if (lineage === null || lineage.kind !== "continuation") {
-    return Object.freeze([`lineage-continuation-required:${expectation.targetTaskIds.join("|")}`]);
+    return Object.freeze(each("lineage-continuation-required"));
   }
   return expectation.targetTaskIds.includes(lineage.continuesTargetTaskId)
     ? Object.freeze([])
-    : Object.freeze([`lineage-continuation-target:${expectation.targetTaskIds.join("|")}`]);
+    : Object.freeze(each("lineage-continuation-target"));
 }
 
 export interface TopologyInput {

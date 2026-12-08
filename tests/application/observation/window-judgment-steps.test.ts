@@ -332,9 +332,6 @@ function runSteps(projection: Projection, steps: readonly WakeflowWindowStep[]):
   return ownerHasStep(projection, run);
 }
 
-/** 投递落地了：已接受，或这一代的落地记录已经到了（记结局那一步会把它记成已接受）。 */
-const landed = (holding: Holding | null) => holding?.recordArrived === true;
-
 interface ExpectedFailure {
   readonly row: string;
   readonly batch: string;
@@ -347,32 +344,6 @@ interface ExpectedFailure {
  * 失败了，测试都失败，消息点名条目。
  */
 const EXPECTED_FAILURES: readonly ExpectedFailure[] = [
-  {
-    // 认领在已落地的投递上，窗口不在、恢复不了：释放之后记结局与重新准备，投递一被记为已接受两步都被拒（批次 E1a）。
-    row: "L07 DE1",
-    batch: "E1a",
-    refused: ["", "test-"].flatMap((prefix) => [
-      `wakeflow_record_delivery_outcome: target-phase:${prefix}host-effect-accepted`,
-      `wakeflow_prepare_delivery: target-phase:${prefix}host-effect-accepted`,
-    ]),
-    when: (projection) =>
-      projection.condition === "absent-not-resumable" &&
-      projection.action === "release-claim-and-launch" &&
-      landed(projection.holding),
-  },
-  {
-    // 发送了、落地记录没到（窗口在 hook 之前没了），窗口不在、恢复不了：释放、记结局（indeterminate，认领留着）、
-    // 重开之后重新准备被拒；走出去的那一步（把它显式解决为发送前被拒）没有哪个步骤给出。登记 H36，批次 E1a。
-    row: "H36",
-    batch: "E1a",
-    refused: ["", "test-"].map(
-      (prefix) => `wakeflow_prepare_delivery: target-phase:${prefix}host-effect-indeterminate`,
-    ),
-    when: (projection) =>
-      projection.condition === "absent-not-resumable" &&
-      projection.action === "release-claim-and-launch" &&
-      projection.holding?.attempt === "sent",
-  },
   {
     // 持有认领、窗口在、pod 的检出没了：第一步释放认领，活着的窗口拒绝（批次 E3b）。
     row: "L03 E3 = L11 D3",
@@ -460,7 +431,7 @@ test("窗口判断的步骤按次序过各自的准入：每个可达状态通�
     const key = entry?.row ?? outcome.end;
     tally.set(key, (tally.get(key) ?? 0) + 1);
   }
-  equal(count, 656_256);
+  equal(count, 742_272);
   for (const entry of EXPECTED_FAILURES) {
     if (!tally.has(entry.row))
       throw new Error(

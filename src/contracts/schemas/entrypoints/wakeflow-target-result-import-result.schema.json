@@ -38,7 +38,7 @@
       "$ref": "#/$defs/targetResult"
     },
     "commitRecording": {
-      "description": "What this call did with the commits the report names, by commit: recorded now as managed evidence, already recorded (a replay, or recorded earlier), unobserved (Git gave no conclusion), blocked (the evidence capture refused it), failed (recording raised an error; it stops there) and skipped (not tried: past the per-import cap of 8, or after a failure). A commit not recorded here shows as unverified in the review unit and can still be recorded by the Controller. Null for a test result, which reports no commits.",
+      "description": "What this call did with the commits the report names, by commit: recorded now as managed evidence, already recorded (a replay, or recorded earlier), unobserved (Git gave no conclusion), blocked (the evidence capture refused it), failed (recording raised an error; every such commit counts and the rest are still tried) and skipped (not tried: past the per-import cap of 8). A commit not recorded here shows as unverified in the review unit and can still be recorded by the Controller. Null for a test result, which reports no commits.",
       "oneOf": [
         {
           "type": "null"

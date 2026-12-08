@@ -1,7 +1,7 @@
 import { deepEqual, equal } from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 
 import { parseWakeflowConfig } from "../../src/configuration/wakeflow-config.js";
 import { renderWakeflowConfig } from "../../src/configuration/wakeflow-config-document.js";
@@ -19,15 +19,15 @@ useDisposableDurability();
 
 /**
  * 级别 1（组件；`tests/entrypoints` 的缺省是 3 级）：进程内经真实的观察器写一条提示记录，不起子进程（1.4.12 T0a，
- * 调研 s8 #3）。观察器的 `promptFacts` 写明身份与摘要各算各的：摘要算不出时许可标识照样记（ADR-0027 决定 2）。这里
- * 钉住写明的那一种——文本超过上限、摘要为 null 时标识仍在记录里。调研推断的另一种（文本里有孤立的代理项，编码
- * 失败）今天三件事实一起丢掉、标识读成 null，与写明的规则不符：那是一处缺陷，留给修它的批次，这里不钉。
+ * 调研 s8 #3）。观察器的 `promptFacts` 写明身份与摘要各算各的：摘要算不出时许可标识照样记（ADR-0027 决定 2）。两种
+ * 都钉住：文本超过上限、摘要为 null；文本里有落单的代理项、编码失败（1.4.12 E1a 修好的 H35，此前三件事实一起丢掉；
+ * 字符数不靠编码，照样记下）。
  */
 
 const SESSION = "c1a0de00-1111-4222-8333-444455556666";
 const PERMIT_ID = "target-delivery_00000000-0000-4000-8000-0000000000d1";
 
-test("摘要算不出（文本超过上限）时，观察器照样把许可标识记进提示记录", async (t) => {
+async function observedPromptFacts(t: TestContext, prompt: string) {
   const workspace = disposableRoot(t, "wakeflow-prompt-facts-");
   mkdirSync(path.join(workspace, "Design"));
   mkdirSync(path.join(workspace, "Test"));
@@ -61,7 +61,6 @@ test("摘要算不出（文本超过上限）时，观察器照样把许可标�
     }),
     { mode: 0o600 },
   );
-  const prompt = `${"a".repeat(DELIVERY_PROMPT_MAXIMUM_CHARACTERS)}\n- permitId: ${PERMIT_ID}`;
   const outcome = await observeClaudeHook({
     event: "UserPromptSubmit",
     sessionId: SESSION,
@@ -75,8 +74,15 @@ test("摘要算不出（文本超过上限）时，观察器照样把许可标�
   t.after(() => root.close());
   const [record] = (await readHostHookObservations(root, "claude-code")).records;
   equal(record?.event, "user-prompt-submit");
-  deepEqual(
-    [record?.promptDigest, record?.promptCharacters, record?.promptPermitIds],
-    [null, null, [PERMIT_ID]],
-  );
+  return [record?.promptDigest, record?.promptCharacters, record?.promptPermitIds];
+}
+
+test("摘要算不出（文本超过上限）时，观察器照样把许可标识记进提示记录", async (t) => {
+  const prompt = `${"a".repeat(DELIVERY_PROMPT_MAXIMUM_CHARACTERS)}\n- permitId: ${PERMIT_ID}`;
+  deepEqual(await observedPromptFacts(t, prompt), [null, null, [PERMIT_ID]]);
+});
+
+test("文本里有落单的代理项、摘要编码不出时，观察器照样记下许可标识与字符数（H35）", async (t) => {
+  const prompt = `half \uD800 a surrogate\n- permitId: ${PERMIT_ID}`;
+  deepEqual(await observedPromptFacts(t, prompt), [null, prompt.length, [PERMIT_ID]]);
 });

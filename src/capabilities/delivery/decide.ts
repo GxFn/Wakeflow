@@ -173,8 +173,8 @@ export interface PrepareTargetView {
   /** 任务包 `dependsOn` 里尚未接受的实现目标（R4）：排在阶段许可之前。 */
   readonly pendingDependencies?: readonly string[];
   /**
-   * 被拒信封签发时的绑定已经不是窗口当前的绑定——窗口在那之后被替换过。那份信封再也 rearm 不了
-   * （`binding-changed`），所以不再要求"先把 rearm 用完"，直接换新信封。
+   * 当前信封签发时的绑定已经不是窗口当前的绑定——窗口在那之后被替换过。那份信封再也 rearm 不了
+   * （`binding-changed`），所以不再要求"先把 rearm 用完"，直接换新信封；投递还在飞的阶段也只在这时换新信封。
    */
   readonly bindingReplaced?: boolean;
   /**
@@ -190,7 +190,8 @@ export interface PrepareTargetView {
  *
  * 例外是窗口已被替换（`bindingReplaced`）：rearm 拒绝 `binding-changed`，这里若仍拒绝 `rearm-available`，两条路
  * 互相挡住，目标既不能重签也不能重新准备（1.3.0 终验的桌面一轮：窗口的会话已不在，投递记为发送前被拒，
- * 窗口替换之后 Demand 卡死）。
+ * 窗口替换之后 Demand 卡死）。投递还在飞（已准备、已落地或说不定）而窗口换过绑的，同一条理由（1.4.12 E1a，
+ * L07 DE1、H36）：结局与 rearm 都拒绝 `binding-changed`，导入也再没有会话能做；窗口没换绑时照旧 `target-phase`。
  */
 export function derivePrepareBlockers(target: Readonly<PrepareTargetView>): readonly string[] {
   if (target.pendingDependencies !== undefined && target.pendingDependencies.length > 0) {
@@ -200,7 +201,11 @@ export function derivePrepareBlockers(target: Readonly<PrepareTargetView>): read
   }
   // 阶段许可只有一份：contracts 的 Target 阶段表（open-items L1）。
   const admission = wakeflowTargetPhaseAdmission(target.workType, target.phase);
-  if (admission === null || admission.prepare === "no") {
+  if (
+    admission === null ||
+    admission.prepare === "no" ||
+    (admission.prepare === "after-binding-replaced" && target.bindingReplaced !== true)
+  ) {
     return Object.freeze([`target-phase:${target.phase}`]);
   }
   if (target.escalated === true) return Object.freeze(["awaiting-decision"]);
@@ -213,11 +218,6 @@ export function derivePrepareBlockers(target: Readonly<PrepareTargetView>): read
     return Object.freeze([`rearm-available:${target.generation}`]);
   }
   return Object.freeze([]);
-}
-
-/** 该阶段的准备许可取决于 rearm 是否还走得通：切片据此决定要不要先读窗口当前的绑定。 */
-export function prepareDependsOnRearm(workType: "implementation" | "test", phase: string): boolean {
-  return wakeflowTargetPhaseAdmission(workType, phase)?.prepare === "after-rearm-exhausted";
 }
 
 export interface RearmTargetView {
@@ -245,17 +245,21 @@ export interface ClaimHolderView {
  * 窗口声明占用判定：另一 Demand 或另一目标持有即阻塞；同一目标的孤儿声明（聚合里没有
  * 对应投递）允许回收。孤儿判定基于调用方加载时的聚合快照，持有者可能是一次尚未追加的并发
  * prepare，所以回收由调用方在自己的追加以流修订 CAS 提交之后执行（open-items W13）。
+ * `releaseAuthorized`：这份声明的围栏正是本 Demand 一次已提交 `rejected-before-send` 结局准许释放的围栏，
+ * 只是释放没做完（进程在提交与释放之间退出）——它和孤儿一样回收（L07 DE2）。
  */
 export function deriveClaimBlocker(
   holder: Readonly<ClaimHolderView> | null,
   demandId: string,
   targetTaskId: string,
   knownDeliveryIds: readonly string[],
+  releaseAuthorized = false,
 ): Readonly<{ readonly blocker: string | null; readonly reclaim: boolean }> {
   if (holder === null) return Object.freeze({ blocker: null, reclaim: false });
   if (holder.demandId !== demandId) {
     return Object.freeze({ blocker: `window-claimed:${holder.demandId}`, reclaim: false });
   }
+  if (releaseAuthorized) return Object.freeze({ blocker: null, reclaim: true });
   if (holder.targetTaskId !== targetTaskId) {
     return Object.freeze({ blocker: `window-claimed:${holder.targetTaskId}`, reclaim: false });
   }

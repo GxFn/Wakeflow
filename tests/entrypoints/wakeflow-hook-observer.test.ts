@@ -9,6 +9,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -174,6 +175,8 @@ interface ObserveOptions {
   readonly artifactVersion?: string;
   /** 换掉宿主 profile 的窗口状态投影（测试桩）；缺省用宿主自己的。 */
   readonly projectWindowState?: HostHookObservationProfile["projectWindowState"];
+  /** 观察器的时钟读到的时刻；缺省 `FIXED_INSTANT`。 */
+  readonly at?: string;
 }
 
 function observe(
@@ -190,7 +193,7 @@ function observe(
     argv: options.argv ?? argvFor(host),
     env: options.env ?? {},
     stdin,
-    clock: () => new Date(FIXED_INSTANT),
+    clock: () => new Date(options.at ?? FIXED_INSTANT),
     ...(options.artifactManifestDigest === undefined
       ? {}
       : { artifactManifestDigest: options.artifactManifestDigest }),
@@ -393,6 +396,58 @@ test("窗口位置：支持面、兄弟仓库、仓库子目录、嵌套检出�
   equal(silent.code, null);
   deepEqual(silent.written, []);
   equal((await readBack(fixture.workspace, "claude-code")).records.length, positions.length + 1);
+});
+
+test("会话的工作目录在并列的账本里（F14）：绑定会话的提示与一轮结束照样写进这个工作区，投递落地证明得了", async (t) => {
+  const fixture = createFixture(t);
+  writeBinding(fixture.workspace, "claude-code", SESSION_IDS["claude-code"]);
+  const inLedger = path.join(fixture.base, "wakeflow-ledger", "requirements");
+  mkdirSync(inLedger, { recursive: true });
+  for (const [event, extra] of [
+    ["UserPromptSubmit", { prompt: PROMPT }],
+    ["Stop", { last_assistant_message: LAST_ASSISTANT_MESSAGE }],
+  ] as const) {
+    const payload = hookPayload(event, SESSION_IDS["claude-code"], inLedger, null, extra);
+    deepEqual(writtenRoots(await observe("claude-code", payload)), [fixture.workspace], event);
+  }
+  deepEqual(
+    (await readBack(fixture.workspace, "claude-code")).records.map((record) => record.event).sort(),
+    ["stop", "user-prompt-submit"],
+  );
+});
+
+test("账本根经符号链接配置（F14 的复核）：会话在链接指向的目录里照样认作这个工作区；链接指向工作区的父目录时，父目录下的别处不算", async (t) => {
+  const fixture = createFixture(t);
+  const sessionId = SESSION_IDS["claude-code"];
+  writeBinding(fixture.workspace, "claude-code", sessionId);
+  const config = createMinimalWakeflowConfig();
+  writeFileSync(
+    path.join(fixture.workspace, "wakeflow.config.json"),
+    renderWakeflowConfig(
+      parseWakeflowConfig({ ...config, storage: { ledgerRoot: "../ledger-link" } }),
+    ),
+    { mode: 0o644 },
+  );
+  const link = path.join(fixture.base, "ledger-link");
+  const inLedger = path.join(fixture.base, "real-ledger", "requirements");
+  mkdirSync(inLedger, { recursive: true });
+  symlinkSync(path.join(fixture.base, "real-ledger"), link);
+  const prompt = (cwd: string, text: string, at = FIXED_INSTANT) =>
+    observe(
+      "claude-code",
+      hookPayload("UserPromptSubmit", sessionId, cwd, null, { prompt: text }),
+      { at },
+    );
+  deepEqual(writtenRoots(await prompt(inLedger, PROMPT)), [fixture.workspace]);
+  // 链接改指工作区的父目录：账本的真实路径包着工作区，不当作账本。第二次提交换一个时刻：记录标识由宿主、事件、
+  // 会话、时刻与轮次算出，同一时刻的第二条会撞上第一条的标识（`write-failed`），失败的原因就不是工作区不认了。
+  rmSync(link);
+  symlinkSync(fixture.base, link);
+  const elsewhere = path.join(fixture.base, "Elsewhere", "src");
+  mkdirSync(elsewhere, { recursive: true });
+  const silent = await prompt(elsewhere, "Check the logs.", "2026-09-18T08:01:00.000Z");
+  equal(silent.code, null);
+  deepEqual(silent.written, []);
 });
 
 test("非候选的无关条目不占列举预算：兄弟仓库的父目录与绑定目录塞满无关文件后，工作区仍被定位、stop 仍过绑定门", {

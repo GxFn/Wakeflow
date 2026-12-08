@@ -303,7 +303,6 @@ test("tmux 的步骤：每一个动作照助手今天接受的子命令与参数
     ],
     "release-claim-and-launch": [
       "register:release-claim <inspect-liveness",
-      "tool:wakeflow_record_delivery_outcome",
       `helper close ${W}`,
       `helper launch ${W} --wait 60 <inspect`,
       "register:replace <helper-output",
@@ -350,7 +349,6 @@ test("桌面的步骤（1.4.10）：助手有 launch、清空之后的 rebind �
     "launch-and-bind": launch,
     "release-claim-and-launch": [
       "register:release-claim <inspect-liveness",
-      "tool:wakeflow_record_delivery_outcome",
       ...launch,
       "tool:wakeflow_prepare_delivery",
     ],

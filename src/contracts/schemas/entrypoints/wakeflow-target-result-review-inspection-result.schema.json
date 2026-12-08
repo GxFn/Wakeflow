@@ -2618,7 +2618,8 @@
           "required": ["status"],
           "properties": {
             "status": {
-              "const": "pending"
+              "description": "pending: no turn end of the session that reported has been read yet; wait for it. session-replaced (derived at each read, never stored): no such record and the window now runs another session that does not continue the one that reported, so none can arrive; for an implementation target the way out is a rework, and a test result whose steps all passed has no decision yet that goes on, so escalate for the user. An accept of a completed result is refused in both.",
+              "enum": ["pending", "session-replaced"]
             }
           }
         },

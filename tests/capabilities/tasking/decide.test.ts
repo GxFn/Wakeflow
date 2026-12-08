@@ -77,10 +77,18 @@ test("锚点引用：记录摘要、节锚点、条目三处各自报出阻塞",
     }),
     [
       "anchor-item-unknown:b:ac-9",
+      "acceptance-items:2",
       "anchor-record-drift:c",
       "anchor-section:c:goal",
-      "acceptance-items:2",
     ],
+  );
+  // 条数紧跟第一条阻塞：九条锚点阻塞时公开 details 的前八条里仍有它（L06 D5）。
+  const nine = Array.from({ length: 9 }, (_, index) => anchor(`x${index}`, "ac-9"));
+  equal(
+    deriveAnchorReferenceBlockers({ anchors: nine, recordDigest: RECORD, criteria })
+      .slice(0, 8)
+      .includes("acceptance-items:2"),
+    true,
   );
   deepEqual(deriveSectionAnchorBlockers(["goal", "nope"], ["goal", "landing-plan"]), [
     "section-anchor-unknown:nope",
@@ -202,6 +210,16 @@ test("仓库谱系：空仓库不得声明谱系，未接受目标必须替代�
     ),
     [],
   );
+  // 同一仓库两个已接受的目标：每个 id 各一条阻塞，不拼成一串（L06 D5）。
+  const two = { kind: "continuation", targetTaskIds: ["t-a", "t-b"] } as const;
+  deepEqual(deriveLineageBlockers(null, two), [
+    "lineage-continuation-required:t-a",
+    "lineage-continuation-required:t-b",
+  ]);
+  deepEqual(
+    deriveLineageBlockers({ kind: "continuation", continuesTargetTaskId: "t-c" as never }, two),
+    ["lineage-continuation-target:t-a", "lineage-continuation-target:t-b"],
+  );
 });
 
 test("测试合同步骤引用：记录摘要、节锚点、条目三处各自报出阻塞", () => {
@@ -235,9 +253,9 @@ test("测试合同步骤引用：记录摘要、节锚点、条目三处各自�
     }),
     [
       "step-item-unknown:ts-1:ac-9",
+      "acceptance-items:2",
       "step-record-drift:ts-2",
       "step-section:ts-3:goal",
-      "acceptance-items:2",
     ],
   );
 });

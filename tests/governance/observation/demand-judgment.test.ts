@@ -780,7 +780,7 @@ test("Kind 4: outside prompts counted while the report declares none, for every 
   );
 });
 
-test("Kind 5: reported commits without an observed commit record; quiet for an archive older than commit records", () => {
+test("Kind 5: reported commits without an observed commit record, also when the Demand has no commit record at all (L08 G1)", () => {
   const judged = (commits: readonly string[], evidence: readonly JudgmentEvidenceRecord[]) =>
     judgeDemand(records([target({ results: [result({ commits })] })], { evidence })).attention;
   deepEqual(
@@ -793,8 +793,8 @@ test("Kind 5: reported commits without an observed commit record; quiet for an a
   deepEqual(judged([OID_A], [commitEvidence("e-a", OID_A)]), []);
   deepEqual(
     judged([OID_A, OID_B], []),
-    [],
-    "no commit record in the Demand and at most eight commits",
+    [{ kind: "commits-unobserved", ordinal: 1, unobserved: 2, reported: 2 }],
+    "no commit record in the Demand and at most eight commits: nothing was observed, and the list says so",
   );
   const many = Array.from({ length: 9 }, (_, index) => String(index).repeat(40));
   deepEqual(judged(many, []), [

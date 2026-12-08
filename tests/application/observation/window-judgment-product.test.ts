@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   judgeWindow,
   WINDOW_CONDITIONS,
+  WINDOW_NUDGE_LIMIT,
   WINDOW_STALL_QUIET_MILLISECONDS,
   type WindowFacts,
   type WindowVerdict,
@@ -143,14 +144,17 @@ function violation(
       delivery?.landing != null &&
       !delivery.resultImported &&
       delivery.outsidePromptsSinceLanding === 0 &&
+      delivery.nudgesSinceLanding < WINDOW_NUDGE_LIMIT &&
       delivery.quietMilliseconds >= WINDOW_STALL_QUIET_MILLISECONDS;
     const idleBound =
       facts.presence.kind === "present" &&
       facts.presence.screen === "idle" &&
       (facts.presence.sessionId === null || facts.presence.sessionId === facts.boundSessionId);
     if (!quietLanded || !idleBound || (facts.hostAwaitingUser && !facts.self))
-      return "continue only into an idle bound session whose landed delivery went quiet";
+      return "continue only into an idle bound session whose landed delivery went quiet, below the nudge limit";
   }
+  if (reason === "nudges-exhausted" && condition !== "stalled")
+    return "nudges-exhausted only where the window would otherwise be continued";
   if (action === "restart-in-place") {
     if (facts.transport.restartInPlace !== "helper" || !facts.conversed)
       return "restart in place only by the helper, only a conversed session";
@@ -197,7 +201,7 @@ test("窗口判断在事实乘积上穷举：横跨各行的性质处处成立�
       );
     cells += 1;
   }
-  equal(cells, 245_376);
+  equal(cells, 354_432);
   deepEqual([...seen.conditions].sort(), [...WINDOW_CONDITIONS].sort());
   deepEqual([...seen.actions].sort(), [...WAKEFLOW_WINDOW_ACTIONS].sort());
   deepEqual([...seen.reasons].sort(), [...WAKEFLOW_WINDOW_ASK_REASONS].sort());

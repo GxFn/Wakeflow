@@ -49,7 +49,8 @@ useDisposableDurability();
  */
 
 type Host = "claude-code" | "codex";
-type State = "bound" | "unbound" | "switched";
+/** `ledger`：绑定的会话，工作目录在并列的账本里（F14）。 */
+type State = "bound" | "unbound" | "switched" | "ledger";
 const HOSTS: readonly Host[] = ["claude-code", "codex"];
 const BOTH = HOSTS;
 const CLAUDE: readonly Host[] = ["claude-code"];
@@ -105,6 +106,7 @@ async function drive(
   host: Host,
   sessionId: string,
   overrides: Readonly<Record<string, Record<string, unknown>>> = {},
+  cwd = workspace.absolutePath,
 ): Promise<readonly Readonly<HostHookObservation>[]> {
   const records: Readonly<HostHookObservation>[] = [];
   const order = ["SessionStart", "UserPromptSubmit", "Notification", "Stop", "SessionEnd"];
@@ -118,7 +120,7 @@ async function drive(
       host,
       payload: {
         session_id: sessionId,
-        cwd: workspace.absolutePath,
+        cwd,
         transcript_path: "/stub/transcript.jsonl",
         hook_event_name: name,
         ...Object.fromEntries(example),
@@ -160,9 +162,14 @@ async function writerSet(t: TestContext): Promise<ReadonlySet<string>> {
     );
     bind(root, host, "window_bound", "bound-session");
     bind(root, host, "window_switched", "left-session");
+    bind(root, host, "window_ledger", "ledger-session");
     const workspace = await RootedDirectory.open(root);
     t.after(() => workspace.close());
     note(host, "bound", await drive(workspace, host, "bound-session"));
+    // 最小配置的账本根是 `../wakeflow-ledger`。
+    const ledger = path.join(path.dirname(root), "wakeflow-ledger", "requirements");
+    mkdirSync(ledger, { recursive: true });
+    note(host, "ledger", await drive(workspace, host, "ledger-session", {}, ledger));
     note(host, "unbound", await drive(workspace, host, "unbound-session"));
     // 换了对话：绑定的会话在同一个进程里被 `/resume` 换走（Claude Code 写它的结束，原因 resume，§13.354 前的 tmux
     // 一轮），换进来的那段对话以 `source: resume` 开始，不带模型（宿主在清空与恢复开始时不送模型，内核字段注释）。
@@ -229,6 +236,12 @@ const LINK = [
   `${OBS}window-facts.ts`,
 ];
 const CHOICE_RULE = `${OBS}window-session-choices.ts`;
+const CHAIN = [
+  ...REVIEW,
+  `${OBS}cleared-session-chain-read.ts`,
+  `${OBS}cleared-session-link.ts`,
+  CHOICE_RULE,
+];
 const CHOICES = [CHOICE_RULE, `${CAP}endpoint/service.ts`];
 const STATUS = `${OBS}workspace-observation.ts`;
 const HELPER = [`${ASSETS}shared/hook-records.mjs`, `${ASSETS}desktop.mjs`, `${ASSETS}tmux.mjs`];
@@ -249,16 +262,43 @@ const READS: readonly Read[] = [
     "promptPermitIds",
     "promptCharacters",
   ]),
+  // 投递的阅读次序把窗口指进账本（F14，1.4.12 E1a）：会话 cd 进去之后，落地仍由这个工作区里的记录证明。
+  R("delivery landing: session in the ledger", LANDING, BOTH, ["ledger"], "user-prompt-submit", [
+    "promptDigest",
+    "promptPermitIds",
+    "promptCharacters",
+  ]),
   R("callback landing", [...LANDING, ...REVIEW], BOTH, ["bound"], "user-prompt-submit", [
     "promptDigest",
     "promptPermitIds",
   ]),
+  // 完成证据读投递落地的会话与沿清空接在它后面、后来认下的会话（L08 DE1，1.4.12 E1a）：观察器只为绑定的会话写停止
+  // 记录，所以读到的停止都是那个会话绑定着时写的——换绑之后旧会话不再绑定，它之前写下的记录照样读。
   R("completion evidence at accept", [...COMPLETION, ROUTE], BOTH, ["bound"], "stop"),
+  // 那条接续链从全部的开始与结束记录建（B6 的规则），链上的会话哪种状态都有。
+  R("completion: clear chain start", CHAIN, CLAUDE, ANY_STATE, "session-start", [
+    "startSource",
+    "hostProcessId",
+  ]),
+  R("completion: clear chain end", CHAIN, CLAUDE, ANY_STATE, "session-end", [
+    "endReason",
+    "hostProcessId",
+  ]),
   R("completion evidence: turn-complete", COMPLETION, BOTH, ["bound"], "turn-complete"),
   R("prompts after landing", PROMPTS, BOTH, ["bound"], "user-prompt-submit", [
     "promptDigest",
     "promptPermitIds",
   ]),
+  // 推过几次（L07 GP3，1.4.12 E1a）：落地的会话里对得上推过那一句的提交。落地由绑定会话的记录证明，第 8 行只在窗口里
+  // 跑的仍是它时成立（清空与换会话在前面的行），所以读的是绑定的会话。
+  R(
+    "nudges after landing",
+    [`${GOV}result/target-session-prompts.ts`, `${OBS}window-delivery-facts.ts`],
+    BOTH,
+    ["bound"],
+    "user-prompt-submit",
+    ["promptDigest", "promptPermitIds"],
+  ),
   R("managed evidence: stop", EVIDENCE, BOTH, ["bound"], "stop", [
     "lastAssistantMessageDigest",
     "turnId",

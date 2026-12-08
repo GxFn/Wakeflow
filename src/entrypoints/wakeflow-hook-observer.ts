@@ -258,16 +258,22 @@ function promptFacts(
   prompt: string | null,
 ): Readonly<PromptFacts> {
   if (prompt === null) return NO_PROMPT_FACTS;
+  let text: string;
   try {
-    const text = profile.unwrapPrompt(prompt);
-    return Object.freeze({
-      promptDigest: computePromptDigest(text),
-      promptPermitIds: extractPromptPermitIds(text),
-      promptCharacters: countPromptCharacters(text),
-    });
+    text = profile.unwrapPrompt(prompt);
   } catch {
     return NO_PROMPT_FACTS;
   }
+  // 三样各自取（H35）：文本里有落单的代理项时只有摘要算不出，身份行与字符数照样有（计数不抛）。
+  const promptPermitIds = extractPromptPermitIds(text);
+  const promptCharacters = countPromptCharacters(text);
+  let promptDigest: PromptFacts["promptDigest"];
+  try {
+    promptDigest = computePromptDigest(text);
+  } catch {
+    promptDigest = null;
+  }
+  return Object.freeze({ promptDigest, promptPermitIds, promptCharacters });
 }
 
 /** 必填字段（宿主、事件、会话、cwd）与时间按内核合同核对：任何一个不合合同即 stdin-invalid。 */

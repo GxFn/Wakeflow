@@ -672,6 +672,7 @@
         "session-switched",
         "cleared-holding-work",
         "stale-holding-work",
+        "nudges-exhausted",
         "dialog",
         "menu",
         "input-not-empty"

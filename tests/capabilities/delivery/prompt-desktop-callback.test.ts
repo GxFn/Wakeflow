@@ -80,6 +80,7 @@ function renderInput(): Readonly<RenderDeliveryPromptInput> {
     rework: null,
     productDefectRemediation: null,
     testContract: null,
+    earlierSession: false,
   };
 }
 

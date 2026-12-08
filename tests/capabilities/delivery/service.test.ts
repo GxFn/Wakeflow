@@ -26,6 +26,7 @@ import {
 } from "../../../src/contracts/vocabulary/wakeflow-hook-protocol.js";
 import { runWakeflowHookObserver } from "../../../src/entrypoints/wakeflow-hook-observer.js";
 import { computeDeliveryPromptDigest } from "../../../src/governance/delivery/delivery-envelope.js";
+import { DELIVERY_PROMPT_EARLIER_SESSION } from "../../../src/governance/delivery/delivery-prompt-capacity.js";
 import { CODEX_HOOK_OBSERVATION } from "../../../src/hosts/codex/codex-hook-observation.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import { deriveDurableId } from "../../../src/kernel/ids.js";
@@ -116,6 +117,10 @@ test("发送前被拒之后窗口被替换：旧信封 rearm 不了（binding-ch
     equal(reprepared.delivery.generation, 1);
     equal(reprepared.delivery.phase, "delivery-prepared");
     equal(reprepared.permit.hostAction.bindingId, replaced.bindingId);
+    // 发送前被拒的 prompt 没有到过任何会话（准许 `after-rearm-exhausted`）：新 prompt 不说先前的会话（E1a 的改正轮）。
+    for (const [title] of Object.values(DELIVERY_PROMPT_EARLIER_SESSION)) {
+      equal(reprepared.permit.prompt.includes(`\n\n${title}:\n`), false);
+    }
     equal(reprepared.next.suggestedTool, "wakeflow_record_delivery_outcome");
     equal(existsSync(claimPath(fixture)), true, "the new envelope holds the window's claim");
   } finally {

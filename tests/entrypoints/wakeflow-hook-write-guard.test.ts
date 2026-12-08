@@ -205,6 +205,15 @@ test("已绑定的产品窗口写受管路径即拒绝：运行时目录、活�
   deepEqual(await guard(fixture.repository, "../Wakeflow/wakeflow.config.json"), DENY);
 });
 
+test("会话的工作目录在并列的账本里（F14）：仍是这个工作区的会话，写受管路径照拦", async (t) => {
+  const fixture = createFixture(t);
+  bind(fixture.workspace, WINDOWS.product);
+  const inLedger = path.join(fixture.base, "wakeflow-ledger", "requirements");
+  mkdirSync(inLedger, { recursive: true });
+  deepEqual(await guard(inLedger, path.join(fixture.workspace, ".wakeflow-local", "x")), DENY);
+  deepEqual(await guard(inLedger, "r.md"), DENY);
+});
+
 test("Design 与 Test 窗口同样被拒；Controller 窗口不受这一层约束", async (t) => {
   const target = (fixture: Fixture) =>
     path.join(fixture.workspace, ".wakeflow-local", "runtime", "x.json");
@@ -340,6 +349,10 @@ test("账本根按配置解析；包着工作区根的账本根不当作受管�
     await guard(enclosing.repository, path.join(enclosing.workspace, ".wakeflow-local", "x")),
     DENY,
   );
+  // 包着工作区根的账本根也不让父目录下的别处认作这个工作区（F14 的匹配用同一条规则）。
+  const elsewhere = path.join(enclosing.base, "Elsewhere");
+  mkdirSync(elsewhere);
+  deepEqual(await guard(elsewhere, path.join(enclosing.workspace, ".wakeflow-local", "x")), ALLOW);
 });
 
 test("宿主标识只决定去哪个绑定目录找：别的宿主的绑定不算数", async (t) => {

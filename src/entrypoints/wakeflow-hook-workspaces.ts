@@ -25,8 +25,8 @@ import { hostRuntimeRootRef } from "../kernel/layout.js";
  *
  * 定位规则（D2）：锚点是会话 cwd（cwd 已删除时用 `CLAUDE_PROJECT_DIR`）与 worktree 指针指向的主仓库；
  * 候选根是锚点及其至多 8 级祖先里含 `wakeflow.config.json` 的目录，加上祖先的直接子目录里含它的目录；
- * 每个候选只结构化读取 `topology.repositories[].path` 与 `topology.supportSurfaces[].path`，realpath(cwd)
- * 等于或位于根、支持面、仓库之下，或位于主仓库为声明仓库的检出之下即匹配。
+ * 每个候选只结构化读取 `topology.repositories[].path`、`topology.supportSurfaces[].path` 与 `storage.ledgerRoot`，
+ * realpath(cwd) 等于或位于根、支持面、仓库、账本根之下，或位于主仓库为声明仓库的检出之下即匹配。
  *
  * 闭包限于 foundation 与 kernel（D1）：不加载配置校验器，非 Wakeflow 会话必须静默且便宜。本模块不写任何
  * 东西，也不碰 `process.*`。
@@ -103,6 +103,8 @@ interface WorkspaceDeclaration {
   readonly root: string;
   readonly repositories: readonly string[];
   readonly supportSurfaces: readonly string[];
+  /** 账本根的绝对路径（`configuredLedgerRoot`）。 */
+  readonly ledgerRoot: string | null;
 }
 
 // ---- 有界、不跟随符号链接的文件系统读取 -----------------------------------------
@@ -357,7 +359,23 @@ async function readWorkspaceDeclaration(root: string): Promise<WorkspaceDeclarat
   const repositories = declaredPaths(config.topology, "repositories");
   const supportSurfaces = declaredPaths(config.topology, "supportSurfaces");
   if (repositories === null || supportSurfaces === null) return null;
-  return Object.freeze({ root, repositories, supportSurfaces });
+  const ledgerRoot = configuredLedgerRoot(root, config);
+  return Object.freeze({ root, repositories, supportSurfaces, ledgerRoot });
+}
+
+/**
+ * 配置里的账本根（绝对路径）。读不出即 null；账本根等于工作区根或包着它时也当作读不出——那样的配置会让
+ * 整个工作区都变成"受管"，守卫宁可不拦账本也不挡住所有编辑；定位也不因此把父目录下的一切认作这个工作区。
+ */
+export function configuredLedgerRoot(
+  root: string,
+  config: Readonly<Record<string, unknown>>,
+): string | null {
+  const storage = config.storage;
+  if (!isRecord(storage) || typeof storage.ledgerRoot !== "string") return null;
+  if (storage.ledgerRoot.length === 0) return null;
+  const ledgerRoot = nodePath.resolve(root, storage.ledgerRoot);
+  return isEqualOrUnder(root, ledgerRoot) ? null : ledgerRoot;
 }
 
 export function isEqualOrUnder(subject: string, target: string): boolean {
@@ -384,6 +402,12 @@ async function workspaceMatches(
   if (isEqualOrUnder(subject.path, declaration.root)) return true;
   for (const surface of declaration.supportSurfaces) {
     if (await declaredPathMatches(declaration.root, surface, subject, false)) return true;
+  }
+  // 并列的账本目录（F14）：投递的阅读次序把窗口指进账本，会话 cd 进去之后仍是这个工作区的会话。
+  const ledger =
+    declaration.ledgerRoot === null ? null : await realpathOrNull(declaration.ledgerRoot);
+  if (ledger !== null && !isEqualOrUnder(declaration.root, ledger)) {
+    if (isEqualOrUnder(subject.path, ledger)) return true;
   }
   for (const repository of declaration.repositories) {
     if (await declaredPathMatches(declaration.root, repository, subject, true)) return true;

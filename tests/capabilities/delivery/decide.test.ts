@@ -9,8 +9,8 @@ import {
   derivePrepareBlockers,
   deriveRearmBlockers,
   landingSilenceExceeded,
-  prepareDependsOnRearm,
 } from "../../../src/capabilities/delivery/decide.js";
+import { wakeflowPrepareReplacesCurrentEnvelope } from "../../../src/contracts/vocabulary/wakeflow-target-phases.js";
 import { DELIVERY_LANDING_SILENCE_MILLISECONDS } from "../../../src/governance/delivery/delivery-outcome.js";
 import { parseSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
@@ -304,19 +304,26 @@ test("准备与 rearm 的 phase 阻塞：rearm 未用尽的 rejected 目标必�
     deepEqual(derivePrepareBlockers({ workType, phase, generation: 1, bindingReplaced: false }), [
       "rearm-available:1",
     ]);
-    equal(prepareDependsOnRearm(workType, phase), true);
+    equal(wakeflowPrepareReplacesCurrentEnvelope(workType, phase), true);
   }
-  equal(prepareDependsOnRearm("implementation", "planned"), false);
-  equal(prepareDependsOnRearm("implementation", "delivery-prepared"), false);
-  deepEqual(
-    derivePrepareBlockers({
-      workType: "implementation",
-      phase: "delivery-prepared",
-      generation: 1,
-      bindingReplaced: true,
-    }),
-    ["target-phase:delivery-prepared"],
-  );
+  equal(wakeflowPrepareReplacesCurrentEnvelope("implementation", "planned"), false);
+  equal(wakeflowPrepareReplacesCurrentEnvelope("implementation", "result-reported"), false);
+  // 投递还在飞而窗口换过绑（1.4.12 E1a，L07 DE1、H36）：持有它的会话不在了，结局、rearm 与导入都没有路，换新信封；
+  // 窗口没换绑时照旧 target-phase。
+  for (const [workType, phase] of [
+    ["implementation", "delivery-prepared"],
+    ["implementation", "host-effect-accepted"],
+    ["implementation", "host-effect-indeterminate"],
+    ["test", "test-delivery-prepared"],
+    ["test", "test-host-effect-accepted"],
+    ["test", "test-host-effect-indeterminate"],
+  ] as const) {
+    deepEqual(derivePrepareBlockers({ workType, phase, generation: 1, bindingReplaced: true }), []);
+    deepEqual(derivePrepareBlockers({ workType, phase, generation: 1, bindingReplaced: false }), [
+      `target-phase:${phase}`,
+    ]);
+    equal(wakeflowPrepareReplacesCurrentEnvelope(workType, phase), true);
+  }
   deepEqual(
     derivePrepareBlockers({
       workType: "test",
@@ -400,6 +407,15 @@ test("窗口声明：他人持有即阻塞，同目标的孤儿声明可回收",
   deepEqual(deriveClaimBlocker(holder, "demand_a", "target-task_a", ["target-delivery_z"]), {
     blocker: null,
     reclaim: true,
+  });
+  // L07 DE2：已提交的结局准许释放、释放没做完的声明照孤儿回收；另一 Demand 的声明照旧阻塞。
+  deepEqual(deriveClaimBlocker(holder, "demand_a", "target-task_b", ["target-delivery_a"], true), {
+    blocker: null,
+    reclaim: true,
+  });
+  deepEqual(deriveClaimBlocker(holder, "demand_b", "target-task_a", [], true), {
+    blocker: "window-claimed:demand_a",
+    reclaim: false,
   });
 });
 

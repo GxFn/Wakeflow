@@ -1,19 +1,31 @@
 import { deepEqual, equal } from "node:assert/strict";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 
 import { observeWindowDelivery } from "../../../src/application/observation/window-delivery-facts.js";
 import { WINDOW_STALL_QUIET_MILLISECONDS } from "../../../src/application/observation/window-judgment.js";
+import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
 import { createWakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { inspectWorkClaim } from "../../../src/governance/delivery/work-claims.js";
+import {
+  hostHelperObservationsRootRef,
+  hostHookObservationsRootRef,
+} from "../../../src/kernel/layout.js";
 import {
   cleanupDeliveryWorkspaceFixture,
   createDeliveryWorkspaceFixture,
   deliverFixtureTarget,
   fixtureLandingInstant,
   prepareFixtureDelivery,
+  replaceFixtureWindowRoute,
 } from "../../governance/delivery/delivery-workspace.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
+import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
 import { writeObservedHookRecord } from "../../support/observed-hook-record.js";
 
 useDisposableDurability();
@@ -22,7 +34,8 @@ useDisposableDurability();
  * 级别 2（能力；放在 `application` 下是因为被测的是观察层的读法，夹具经公共工具准备投递）：持有认领的窗口的投递
  * 事实（1.4.10 设计 4.2 第 8 行）。准备 → 落地 → accepted 之后，读出落地的那条 hook 记录与时刻、结果还没导入、
  * 落地之后不是 Controller 发的提示条数（会话里多一条不带许可身份的提示即一条）与会话静了多久；还没落地的投递没有
- * 落地；持有者的 Demand 读不出时说不出（null），不让 inspect 失败。
+ * 落地；持有者的 Demand 读不出时说不出（null），不让 inspect 失败。推过几次（判断的上限读它）只数三行放过的提示：
+ * 记录读全了、在落地的那个会话里、摘要对得上这个窗口的推送记录（助手的推送记录照它的形状直接写成文件）。
  */
 
 test("落地之后：落地记录与时刻、结果未导入、外来提示与静默按会话里落地之后的记录算；还没落地没有落地；读不出为 null", {
@@ -43,7 +56,13 @@ test("落地之后：落地记录与时刻、结果未导入、外来提示与�
         now,
         signal: undefined,
       }),
-      { landing: null, resultImported: false, outsidePromptsSinceLanding: 0, quietMilliseconds: 0 },
+      {
+        landing: null,
+        resultImported: false,
+        outsidePromptsSinceLanding: 0,
+        nudgesSinceLanding: 0,
+        quietMilliseconds: 0,
+      },
     );
     equal(pending.delivery.generation, 1);
   } finally {
@@ -72,6 +91,7 @@ test("落地之后：落地记录与时刻、结果未导入、外来提示与�
       landing: { recordId: delivered.landed.record.recordId, recordedAt: landedAt },
       resultImported: false,
       outsidePromptsSinceLanding: 0,
+      nudgesSinceLanding: 0,
       quietMilliseconds: WINDOW_STALL_QUIET_MILLISECONDS + 1000,
     });
     // 使用者在目标窗口里说了一句：一条外来提示，静默从它算起。
@@ -105,5 +125,110 @@ test("落地之后：落地记录与时刻、结果未导入、外来提示与�
     );
   } finally {
     await cleanupDeliveryWorkspaceFixture(landedFixture);
+  }
+});
+
+test("推过几次只数三行放过的：别的窗口的推送记录不认、换上来的会话里的提示不数、记录读不全说不出（1.4.12 E1a）", {
+  timeout: 60_000,
+}, async () => {
+  const fixture = await createDeliveryWorkspaceFixture();
+  try {
+    const { windowId, rawHandle, windowPath } = fixture.route;
+    const delivered = await deliverFixtureTarget(fixture);
+    const claim = (await inspectWorkClaim(fixture.workspaceRoot, windowId)).claim;
+    if (claim === null) throw new Error("Expected a work claim.");
+    const landedAt = Date.parse(fixtureLandingInstant(1));
+    const later = (seconds: number) =>
+      parseUtcInstant(new Date(landedAt + seconds * 1000).toISOString());
+    const observe = () =>
+      observeWindowDelivery({
+        root: fixture.workspaceRoot,
+        hostId: "codex",
+        claim,
+        now: later(3600),
+        signal: undefined,
+      });
+    const counts = async () => {
+      const facts = await observe();
+      return [facts?.nudgesSinceLanding, facts?.outsidePromptsSinceLanding];
+    };
+    // 助手推过两句：一句推给这个窗口，一句推给别的窗口（形状与它的 `recordNudge` 一样）。
+    const helperDirectory = path.join(
+      fixture.workspacePath,
+      ...hostHelperObservationsRootRef("codex").split("/"),
+    );
+    mkdirSync(helperDirectory, { recursive: true, mode: 0o700 });
+    const nudged = [
+      [windowId, "Please continue.", "20260829T120600000Z", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"],
+      [
+        createWakeflowDurableId("window"),
+        "Keep going.",
+        "20260829T120610000Z",
+        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+      ],
+    ] as const;
+    for (const [nudgedWindow, text, stamp, uuid] of nudged) {
+      writeFileSync(
+        path.join(helperDirectory, `${stamp}-nudge-${uuid}.json`),
+        `${JSON.stringify({
+          kind: "WakeflowWindowNudge",
+          windowId: nudgedWindow,
+          textDigest: computeSha256Digest(encodeUtf8(text, "$test"), "$test"),
+          sentAt: later(30),
+        })}\n`,
+        { mode: 0o600 },
+      );
+    }
+    const say = (sessionId: string, seconds: number, prompt: string) =>
+      writeObservedHookRecord(fixture.workspaceRoot, {
+        hostId: "codex",
+        event: "user-prompt-submit",
+        sessionId,
+        cwd: windowPath,
+        at: later(seconds),
+        prompt,
+      });
+    await say(rawHandle, 60, "Please continue.");
+    deepEqual(await counts(), [1, 0]);
+    // 别的窗口推过的那一句落进这个会话：不是推给它的，算外来提示。
+    await say(rawHandle, 120, "Keep going.");
+    deepEqual(await counts(), [1, 1], "a nudge record of another window does not count");
+    // 线程归档、认领释放，窗口换上一个新会话，新会话里也说了推过的那一句：只数落地的那个会话。
+    const released = await WINDOW_BINDING_TOOL.run(
+      CODEX_TEST_HOST_RUNTIME,
+      {
+        root: fixture.workspacePath,
+        operation: "release-claim",
+        windowId,
+        expectedClaimDigest: delivered.prepared.permit.fence.claimDigest,
+        evidence: { liveness: { kind: "codex-thread", status: "archived" } },
+      },
+      { clock: () => later(170), durability: DISPOSABLE_WORKSPACE_DURABILITY },
+    );
+    equal(
+      released.kind === "WakeflowWindowBindingMutation" && released.disposition,
+      "claim-released",
+    );
+    const replaced = await replaceFixtureWindowRoute(fixture, windowId, {
+      value: "codex-host-thread:after-landing",
+      uuid: "c7c7c7c7-c7c7-47c7-87c7-c7c7c7c7c7c7",
+      observedAt: later(180),
+      registeredAt: later(181),
+    });
+    await say(replaced.rawHandle, 240, "Please continue.");
+    deepEqual(await counts(), [1, 1], "another session's prompt does not count");
+    // 落地记录所在的目录里多出一个读不了的条目（记录的位置上是个目录）：记录可能没读全，说不出。
+    const hooks = path.join(
+      fixture.workspacePath,
+      ...hostHookObservationsRootRef("codex").split("/"),
+    );
+    const located = readdirSync(hooks, { recursive: true, encoding: "utf8" }).find((name) =>
+      name.includes(delivered.landed.record.recordId),
+    );
+    if (located === undefined) throw new Error("Expected the landing record's file.");
+    mkdirSync(path.join(hooks, path.dirname(located), "unreadable-entry"));
+    equal(await observe(), null, "an incomplete read says nothing");
+  } finally {
+    await cleanupDeliveryWorkspaceFixture(fixture);
   }
 });

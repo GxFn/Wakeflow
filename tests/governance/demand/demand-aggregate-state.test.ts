@@ -2,6 +2,7 @@ import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
+import { parseWakeflowWindowHostBindingId } from "../../../src/contracts/identity/wakeflow-window-host-binding-id.js";
 import { ModuleError } from "../../../src/foundation/error/module-error.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { createTargetDeliveryReworkContext } from "../../../src/governance/review/target-delivery-rework-context.js";
@@ -585,4 +586,68 @@ test("等用户决定时聚合拒绝准备升级的来源目标；已发许可�
       error.path === "$state/targetTasks/lineage",
   );
   equal(REPLACEABLE_PHASES.includes("delivery-prepared"), false);
+});
+
+test("投递还在飞而窗口换过绑：新信封换掉当前这份（已准备、已落地、说不定），绑定没换照旧拒绝（1.4.12 E1a，L07 DE1、H36）", () => {
+  const taskPackage = createTaskPackageFixture();
+  if (taskPackage.workType !== "implementation")
+    throw new Error("Expected implementation TaskPackage fixture.");
+  const planned = planTargetTaskInDemandAggregateState(
+    createInitialDemandAggregateState(TASKING_DEMAND_ID, TASKING_AUTHORITY_DIGEST),
+    taskPackage,
+  );
+  const claim = createWorkClaimFixture();
+  const envelope = createDeliveryEnvelopeFixture({ claim });
+  const prepared = prepareDeliveryInDemandAggregateState(planned, envelope);
+  const observed = (disposition: "accepted" | "indeterminate") =>
+    recordDeliveryOutcomeInDemandAggregateState(
+      prepared,
+      createDeliveryOutcomeFixture({
+        claim,
+        envelope,
+        disposition,
+        readbackStatus: disposition === "accepted" ? "pending" : "unavailable",
+      }),
+    );
+  const replacementId = parseWakeflowDurableIdOfKind(
+    "target-delivery_91919191-9191-4191-8191-919191919191",
+    "target-delivery",
+  );
+  const replacement = (bindingId?: ReturnType<typeof parseWakeflowWindowHostBindingId>) =>
+    createDeliveryEnvelopeFixture({
+      claim: createWorkClaimFixture({
+        claimId: OTHER_DELIVERY_CLAIM_ID,
+        deliveryId: replacementId,
+      }),
+      deliveryId: replacementId,
+      preparedAt: parseUtcInstant("2026-08-29T12:20:00.000Z"),
+      ...(bindingId === undefined ? {} : { bindingId }),
+    });
+  const rebound = parseWakeflowWindowHostBindingId(
+    "window_binding_92929292-9292-4292-8292-929292929292",
+  );
+  for (const [phase, state] of [
+    ["delivery-prepared", prepared],
+    ["host-effect-accepted", observed("accepted")],
+    ["host-effect-indeterminate", observed("indeterminate")],
+  ] as const) {
+    equal(state.targetTasks[0]?.phase, phase);
+    throws(
+      () => prepareDeliveryInDemandAggregateState(state, replacement()),
+      (error: unknown) => isAggregateStateError(error) && error.reason === "transition",
+      `${phase} on the same binding`,
+    );
+    const replaced = prepareDeliveryInDemandAggregateState(state, replacement(rebound));
+    const target = replaced.targetTasks[0];
+    if (target?.phase !== "delivery-prepared") throw new Error(`${phase}: expected a new envelope`);
+    deepEqual(
+      [
+        target.currentDelivery.deliveryId,
+        target.currentDelivery.bindingId,
+        target.currentDelivery.generation,
+      ],
+      [replacementId, rebound, 1],
+      phase,
+    );
+  }
 });

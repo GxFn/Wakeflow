@@ -35,3 +35,7 @@
 | [tooling-second-look.md](./tooling-second-look.md) | 工具线改正之后的复看：再改两处才落地（断流的错误条目算作重发的请求；等待的起点没有测试能发现） | 148 |
 | [n2-review.md](./n2-review.md) | 第 N2 批的独立评审（补记之前的那一份）：1 处必须改、5 处应改、7 处小问题 | 180 |
 | [n2-second-look.md](./n2-second-look.md) | 第 N2 批改正之后的复看（补记第一次被看）：再改一处才落地（答过的目标在别的上报等回答时照常再决定） | 166 |
+| [e1a-review-a.md](./e1a-review-a.md) | 第 E1a 批的独立评审 A（第 1 至 3 项：留下的认领、换窗口之后的再准备、催促）：0 处必须改、4 处应改、9 处小问题 | 175 |
+| [e1a-review-b.md](./e1a-review-b.md) | 第 E1a 批的独立评审 B（第 4 至 11 项与文字：完成记录、提交证据、接受、判断、提示容量、阻塞项、观察器、账本）：0 处必须改、4 处应改、5 处小问题 | 198 |
+| [e1a-second-look-a.md](./e1a-second-look-a.md) | 第 E1a 批改正第一步之后的复看 A：再改两处才落地（`binding-changed` 的说明丢了它原本的情形；“先前的会话”只有一处反面的断言） | 149 |
+| [e1a-second-look-b.md](./e1a-second-look-b.md) | 第 E1a 批改正第一步之后的复看 B：再改三处才落地（步骤全部通过的测试结果在 `session-replaced` 里没有出路；清空链超过八步；服务里三条规则没有测试） | 148 |

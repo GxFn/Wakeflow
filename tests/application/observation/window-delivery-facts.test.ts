@@ -6,7 +6,6 @@ import { WINDOW_STALL_QUIET_MILLISECONDS } from "../../../src/application/observ
 import { createWakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { inspectWorkClaim } from "../../../src/governance/delivery/work-claims.js";
-import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import {
   cleanupDeliveryWorkspaceFixture,
   createDeliveryWorkspaceFixture,
@@ -15,6 +14,7 @@ import {
   prepareFixtureDelivery,
 } from "../../governance/delivery/delivery-workspace.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { writeObservedHookRecord } from "../../support/observed-hook-record.js";
 
 useDisposableDurability();
 
@@ -76,12 +76,13 @@ test("落地之后：落地记录与时刻、结果未导入、外来提示与�
     });
     // 使用者在目标窗口里说了一句：一条外来提示，静默从它算起。
     const spoken = parseUtcInstant(new Date(Date.parse(landedAt) + 60_000).toISOString());
-    await writeHostHookObservation(landedFixture.workspaceRoot, {
+    await writeObservedHookRecord(landedFixture.workspaceRoot, {
       hostId: "codex",
       event: "user-prompt-submit",
       sessionId: landedFixture.route.rawHandle,
       cwd: landedFixture.route.windowPath,
-      recordedAt: spoken,
+      at: spoken,
+      prompt: "Also check the logs.",
     });
     const after = await observe();
     deepEqual(

@@ -23,7 +23,6 @@ import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-direc
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
-import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import {
   WAKEFLOW_HOOK_HOST_ARGUMENT,
   WAKEFLOW_HOOK_OBSERVER_MARKER,
@@ -48,6 +47,10 @@ import {
   withCurrentHost,
 } from "../../support/host-runtimes.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
+import {
+  type ObservedHookInput,
+  writeObservedHookRecord,
+} from "../../support/observed-hook-record.js";
 
 useDisposableDurability();
 
@@ -84,14 +87,18 @@ async function fixture(
   readonly rooted: RootedDirectory;
   readonly intents: readonly Intent[];
 }> {
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "wakeflow-endpoint-slice-")));
+  // 工作区与拓扑声明的产品检出（`../ProductA`）并排放在同一个一次性目录里：产品会话的 hook 记录经观察器写下（T0b）。
+  const parent = realpathSync(mkdtempSync(path.join(os.tmpdir(), "wakeflow-endpoint-slice-")));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const root = path.join(parent, "Workspace");
+  mkdirSync(root);
+  mkdirSync(path.join(parent, "ProductA"));
   const initialized = spawnSync("git", ["init", "--quiet"], {
     cwd: root,
     encoding: "utf8",
     shell: false,
   });
   if (initialized.status !== 0) throw new Error("Cannot initialize fixture Git.");
-  t.after(() => rmSync(root, { recursive: true, force: true }));
   const selection = createMinimalWakeflowFreshConfigSelection();
   (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
   if (hosts !== undefined) (selection as Record<string, unknown>).hosts = hosts;
@@ -115,6 +122,14 @@ async function fixture(
   return { root, rooted, intents: preview.launchIntents as unknown as readonly Intent[] };
 }
 
+/** 会话起止经观察器写下（T0b）。 */
+async function sessionRecord(
+  rooted: RootedDirectory,
+  input: Readonly<ObservedHookInput>,
+): Promise<void> {
+  await writeObservedHookRecord(rooted, input);
+}
+
 async function sessionStart(
   rooted: RootedDirectory,
   hostId: "codex" | "claude-code",
@@ -122,12 +137,12 @@ async function sessionStart(
   placement: string,
   recordedAt: UtcInstant,
 ): Promise<void> {
-  await writeHostHookObservation(rooted, {
+  await sessionRecord(rooted, {
     hostId,
     event: "session-start",
     sessionId,
     cwd: hostId === "codex" ? rooted.absolutePath : path.resolve(rooted.absolutePath, placement),
-    recordedAt,
+    at: recordedAt,
   });
 }
 
@@ -138,12 +153,12 @@ async function sessionEnd(
   placement: string,
   recordedAt: UtcInstant,
 ): Promise<void> {
-  await writeHostHookObservation(rooted, {
+  await sessionRecord(rooted, {
     hostId,
     event: "session-end",
     sessionId,
     cwd: hostId === "codex" ? rooted.absolutePath : path.resolve(rooted.absolutePath, placement),
-    recordedAt,
+    at: recordedAt,
   });
 }
 
@@ -193,12 +208,12 @@ test("项目聊天：所有角色在同一程序根启动，角色目录仅用�
       },
     };
     if (intent.root.configuredPlacement !== ".") {
-      await writeHostHookObservation(rooted, {
+      await sessionRecord(rooted, {
         hostId: "codex",
         event: "session-start",
         sessionId: handle.value,
         cwd: path.resolve(root, intent.root.configuredPlacement),
-        recordedAt: parseUtcInstant("2026-09-04T09:59:00.000Z"),
+        at: "2026-09-04T09:59:00.000Z",
       });
       await expectFailure(
         WINDOW_BINDING_TOOL.run(CODEX, request),
@@ -1043,12 +1058,12 @@ test("Claude Code：register 需要 tmux 坐标并写定位器，decommission �
   );
   if (again.kind !== "WakeflowWindowBindingMutation" || again.binding === null)
     throw new Error("Expected a mutation.");
-  await writeHostHookObservation(rooted, {
+  await sessionRecord(rooted, {
     hostId: "claude-code",
     event: "session-end",
     sessionId,
     cwd: path.resolve(root, intent.root.configuredPlacement),
-    recordedAt: parseUtcInstant("2026-09-04T10:05:00.000Z"),
+    at: "2026-09-04T10:05:00.000Z",
   });
   const verified = await WINDOW_BINDING_TOOL.run(
     CLAUDE,
@@ -1426,12 +1441,12 @@ test("Claude Code：session-end 按最新 start/end 顺序判定——resume 之
   );
   // 会话被 `/clear` 结束，晚于最新的 start：窗口还在、换了会话，不算持有者已结束（Y25）。拒绝的 details 说明
   // 为什么，端点的 next 也不指向认领恢复。
-  await writeHostHookObservation(rooted, {
+  await sessionRecord(rooted, {
     hostId: "claude-code",
     event: "session-end",
     sessionId,
     cwd: path.resolve(rooted.absolutePath, placement),
-    recordedAt: parseUtcInstant("2026-09-04T10:06:00.000Z"),
+    at: "2026-09-04T10:06:00.000Z",
     endReason: "clear",
   });
   await rejects(WINDOW_BINDING_TOOL.run(CLAUDE, release, { clock }), (error: unknown) => {
@@ -1471,7 +1486,7 @@ test("Claude Code（tmux）：会话内的 /resume 让宿主写下持有会话�
   timeout: 60_000,
 }, async (t) => {
   const { root, rooted, intents } = await fixture(t, CLAUDE);
-  // 观察器只为存在的目录找工作区：取启动根在盘上的那个窗口（夹具不造兄弟产品仓库）。
+  // 观察器只为存在的目录找工作区：取启动根在盘上的那个窗口（夹具在同一个一次性目录里造了产品检出，今天每个启动根都在盘上）。
   const intent = intents.find((candidate) =>
     existsSync(path.resolve(root, candidate.root.configuredPlacement)),
   );
@@ -1649,7 +1664,7 @@ test("桌面与 Codex：持有会话以清空以外的原因结束不是窗口�
   ] as const;
   for (const entry of cases) {
     const { root, rooted, intents } = await fixture(t, entry.maintenance);
-    // 观察器只为存在的目录找工作区：取启动根在盘上的那个窗口（夹具不造兄弟产品仓库）。
+    // 观察器只为存在的目录找工作区：取启动根在盘上的那个窗口（夹具在同一个一次性目录里造了产品检出，今天每个启动根都在盘上）。
     const intent = intents.find((candidate) =>
       existsSync(path.resolve(root, candidate.root.configuredPlacement)),
     );
@@ -1951,12 +1966,12 @@ test("Claude Code 桌面传输（ADR-0025 D3）：register 要桌面会话 id �
   });
   if (final.kind !== "WakeflowWindowBindingMutation" || final.binding === null)
     throw new Error("Expected a mutation.");
-  await writeHostHookObservation(rooted, {
+  await sessionRecord(rooted, {
     hostId: "claude-code",
     event: "session-end",
     sessionId: third,
     cwd: path.resolve(root, placement),
-    recordedAt: parseUtcInstant("2026-10-30T10:05:00.000Z"),
+    at: "2026-10-30T10:05:00.000Z",
   });
   // 1.4.10：关闭之后的证据要为这个窗口按桌面 id 查过（带 windowId），查无此会话才是不在了；默认清单里没有这一行
   // 什么也证明不了（见 desktop-liveness.test.ts）。

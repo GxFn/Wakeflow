@@ -32,7 +32,6 @@ import { deriveDurableId } from "../../../src/kernel/ids.js";
 import {
   createHostHookObservation,
   HOST_HOOK_RECORDS_MAXIMUM,
-  writeHostHookObservation,
 } from "../../../src/kernel/hook-observations.js";
 import { hostHookObservationsRootRef, workClaimRef } from "../../../src/kernel/layout.js";
 import { countPromptCharacters } from "../../../src/kernel/prompt-digest.js";
@@ -58,6 +57,7 @@ import {
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
+import { writeUnproducibleHookRecord } from "../../support/observed-hook-record.js";
 
 useDisposableDurability();
 
@@ -449,14 +449,18 @@ test("record_delivery_outcome：围栏不符被拒；无落地证据为 indeterm
       rejectedWith("resolution-evidence-missing"),
     );
     // 显式解决只认落地记录：同一会话的 stop 记录即使带着相同提示摘要也不是落地证据。
-    const stopRecord = await writeHostHookObservation(fixture.workspaceRoot, {
-      hostId: "codex",
-      event: "stop",
-      sessionId: fixture.route.rawHandle,
-      cwd: fixture.route.windowPath,
-      recordedAt: parseUtcInstant("2026-08-29T12:16:00.000Z"),
-      promptDigest: computeDeliveryPromptDigest(prepared.permit.prompt),
-    });
+    const stopRecord = await writeUnproducibleHookRecord(
+      fixture.workspaceRoot,
+      {
+        hostId: "codex",
+        event: "stop",
+        sessionId: fixture.route.rawHandle,
+        cwd: fixture.route.windowPath,
+        recordedAt: parseUtcInstant("2026-08-29T12:16:00.000Z"),
+        promptDigest: computeDeliveryPromptDigest(prepared.permit.prompt),
+      },
+      "a forged stop record carrying the permit's prompt digest, which the observer writes only on prompts: resolution must still refuse it",
+    );
     await rejects(
       recordFixtureDeliveryOutcome(fixture, prepared, {
         idempotencyKey: "fixture-outcome-resolve-stop-record",

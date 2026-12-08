@@ -62,10 +62,7 @@ import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claud
 import { renderCodexWindowLaunchValues } from "../../../src/hosts/codex/codex-window-launch-instructions.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
-import {
-  HOST_HOOK_RETENTION_MILLISECONDS,
-  writeHostHookObservation,
-} from "../../../src/kernel/hook-observations.js";
+import { HOST_HOOK_RETENTION_MILLISECONDS } from "../../../src/kernel/hook-observations.js";
 import {
   demandFinalRootRef,
   hostHookObservationsRootRef,
@@ -129,6 +126,10 @@ import {
   withCurrentHost,
   withCurrentTransport,
 } from "../../support/host-runtimes.js";
+import {
+  writeObservedHookRecord,
+  writeUnproducibleHookRecord,
+} from "../../support/observed-hook-record.js";
 
 useDisposableDurability();
 
@@ -315,12 +316,12 @@ async function createHealthyWorkspace(): Promise<HealthyWorkspace> {
     throw new Error("Expected inspection.");
   const rooted = await RootedDirectory.open(root);
   try {
-    await writeHostHookObservation(rooted, {
+    await writeObservedHookRecord(rooted, {
       hostId: "codex",
       event: "session-start",
       sessionId: CONTROLLER_HANDLE,
       cwd: root,
-      recordedAt: parseUtcInstant("2026-09-18T08:59:00.000Z"),
+      at: "2026-09-18T08:59:00.000Z",
     });
   } finally {
     await rooted.close();
@@ -624,15 +625,21 @@ test("status 的窗口 attention：绑定会话最近一条记录是 Notificatio
       notificationType: string | null,
     ) => {
       const rooted = await RootedDirectory.open(workspace.root);
+      const occurrence = {
+        hostId: "codex",
+        event,
+        sessionId: CONTROLLER_HANDLE,
+        cwd: workspace.root,
+      } as const;
       try {
-        await writeHostHookObservation(rooted, {
-          hostId: "codex",
-          event,
-          sessionId: CONTROLLER_HANDLE,
-          cwd: workspace.root,
-          recordedAt: parseUtcInstant(recordedAt),
-          notificationType,
-        });
+        if (event === "stop")
+          await writeObservedHookRecord(rooted, { ...occurrence, at: recordedAt });
+        else
+          await writeUnproducibleHookRecord(
+            rooted,
+            { ...occurrence, recordedAt: parseUtcInstant(recordedAt), notificationType },
+            "Codex sends no Notification hook; the attention projection reads the record whatever host wrote it, and this workspace is Codex's",
+          );
       } finally {
         await rooted.close();
       }
@@ -824,21 +831,21 @@ test("status 的窗口 launchIntent 按窗口自己的启动事实比较（open-
     });
     const rooted = await RootedDirectory.open(workspace.root);
     try {
-      await writeHostHookObservation(rooted, {
+      await writeObservedHookRecord(rooted, {
         hostId: "codex",
         event: "session-start",
         sessionId: CONTROLLER_HANDLE,
         cwd: workspace.root,
-        recordedAt: parseUtcInstant("2026-09-18T08:59:40.000Z"),
+        at: "2026-09-18T08:59:40.000Z",
         model: "gpt-5-reported",
       });
       // 之后一条不带模型的启动记录（例如 /clear 之后）不抹掉已知的模型。
-      await writeHostHookObservation(rooted, {
+      await writeObservedHookRecord(rooted, {
         hostId: "codex",
         event: "session-start",
         sessionId: CONTROLLER_HANDLE,
         cwd: workspace.root,
-        recordedAt: parseUtcInstant("2026-09-18T08:59:50.000Z"),
+        at: "2026-09-18T08:59:50.000Z",
       });
     } finally {
       await rooted.close();
@@ -1602,12 +1609,12 @@ async function assertArtifactIdentity(
   // 即使 SessionStart 观察器匹配，也没有目标 MCP 实例证明。
   const rooted = await RootedDirectory.open(healthy.root);
   try {
-    await writeHostHookObservation(rooted, {
+    await writeObservedHookRecord(rooted, {
       hostId: "codex",
       event: "session-start",
       sessionId: CONTROLLER_HANDLE,
       cwd: healthy.root,
-      recordedAt: parseUtcInstant("2026-09-18T08:59:30.000Z"),
+      at: "2026-09-18T08:59:30.000Z",
       artifactManifestDigest: current as never,
     });
   } finally {
@@ -1632,12 +1639,12 @@ async function assertArtifactIdentity(
   // 后续 SessionStart 更换观察器构建，不改变目标 runtime 未验证；服务自身磁盘变化仍可诊断。
   const rootedAgain = await RootedDirectory.open(healthy.root);
   try {
-    await writeHostHookObservation(rootedAgain, {
+    await writeObservedHookRecord(rootedAgain, {
       hostId: "codex",
       event: "session-start",
       sessionId: CONTROLLER_HANDLE,
       cwd: healthy.root,
-      recordedAt: parseUtcInstant("2026-09-18T08:59:45.000Z"),
+      at: "2026-09-18T08:59:45.000Z",
       artifactManifestDigest: other as never,
     });
   } finally {
@@ -1740,12 +1747,12 @@ test("R-ROOT-04 与版本轴（1.2 计划 §3.6 C6）：对端宿主的绑定窗
   const start = async (recordedAt: string, artifactVersion: string | null): Promise<void> => {
     const rooted = await RootedDirectory.open(root);
     try {
-      await writeHostHookObservation(rooted, {
+      await writeObservedHookRecord(rooted, {
         hostId: "claude-code",
         event: "session-start",
         sessionId: CLAUDE_SESSION,
         cwd: root,
-        recordedAt: parseUtcInstant(recordedAt),
+        at: recordedAt,
         artifactManifestDigest: peer as never,
         artifactVersion,
       });
@@ -1879,12 +1886,12 @@ test("R-ROOT-04 与版本轴（1.2 计划 §3.6 C6）：对端宿主的绑定窗
   equal(pendingVerify.next.frontier === "window-artifact-stale", false);
   const prompted = await RootedDirectory.open(root);
   try {
-    await writeHostHookObservation(prompted, {
+    await writeObservedHookRecord(prompted, {
       hostId: "claude-code",
       event: "user-prompt-submit",
       sessionId: CLAUDE_SESSION,
       cwd: root,
-      recordedAt: parseUtcInstant("2026-09-18T09:03:00.000Z"),
+      at: "2026-09-18T09:03:00.000Z",
       artifactManifestDigest: peer as never,
       artifactVersion: "1.1.0",
     });
@@ -2424,12 +2431,12 @@ test("启动来源（open-items B14）：窗口的运行时身份只取进程启
   ): Promise<void> => {
     const rooted = await RootedDirectory.open(root);
     try {
-      await writeHostHookObservation(rooted, {
+      await writeObservedHookRecord(rooted, {
         hostId: "claude-code",
         event: "session-start",
         sessionId: SESSION,
         cwd: root,
-        recordedAt: parseUtcInstant(recordedAt),
+        at: recordedAt,
         artifactManifestDigest: artifactManifestDigest as never,
         artifactVersion,
         startSource,

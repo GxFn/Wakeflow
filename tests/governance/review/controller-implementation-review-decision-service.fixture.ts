@@ -29,8 +29,11 @@ import {
 } from "../../../src/governance/demand/demand-result-review-snapshot.js";
 import type { TaskPackage } from "../../../src/governance/tasking/task-package.js";
 import type { CommandExecution } from "../../../src/kernel/command-shell.js";
-import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
+import {
+  writeObservedHookRecord,
+  writeUnproducibleHookRecord,
+} from "../../support/observed-hook-record.js";
 import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
 import { fixtureRequest } from "../../support/typed-fixture-values.js";
 import {
@@ -244,20 +247,30 @@ export async function importFixtureImplementationResult(
   );
 }
 
-/** 目标会话在结果之后留下 Stop 记录：accept 的完成证据（§13.87 D2）。 */
+/**
+ * 目标会话在结果之后留下 Stop 记录：accept 的完成证据（§13.87 D2），经真实的观察器写下（1.4.12 T0b）。
+ * `turn-complete` 是故意手写的：没有宿主发它，观察器从不写它；读者为它留着的那一支（登记簿 J5，下一个事件 Schema
+ * 版本删）只能靠手写的记录测到，产生性合同把它列为点名的例外。
+ */
 export async function landFixtureTargetCompletion(
   fixture: Readonly<{ readonly workspaceRoot: DeliveryWorkspaceFixture["workspaceRoot"] }>,
   route: Readonly<DeliveryWindowRoute>,
   recordedAt: UtcInstant = REVIEW_TARGET_STOPPED_AT,
   event: "stop" | "turn-complete" = "stop",
 ) {
-  return writeHostHookObservation(fixture.workspaceRoot, {
+  const occurrence = {
     hostId: "codex",
     event,
     sessionId: route.rawHandle,
     cwd: route.windowPath,
-    recordedAt,
-  });
+  } as const;
+  return event === "turn-complete"
+    ? writeUnproducibleHookRecord(
+        fixture.workspaceRoot,
+        { ...occurrence, recordedAt },
+        "no host sends turn-complete; the reader's branch for it is kept until the next event-schema version (register J5)",
+      )
+    : writeObservedHookRecord(fixture.workspaceRoot, { ...occurrence, at: recordedAt });
 }
 
 /** Controller 会话收到回调 prompt 后留下的 `user-prompt-submit` 记录。 */

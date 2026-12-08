@@ -3,6 +3,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -40,7 +41,6 @@ import {
 import { renderClaudeCodeWindowLaunchValues } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
 import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claude-code/wakeflow-workspace-host-resource-profile.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
-import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { workClaimRef } from "../../../src/kernel/layout.js";
 import { countPromptCharacters } from "../../../src/kernel/prompt-digest.js";
 import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
@@ -61,6 +61,10 @@ import {
   withCurrentHost,
   withCurrentTransport,
 } from "../../support/host-runtimes.js";
+import {
+  writeObservedHookRecord,
+  writeUnproducibleHookRecord,
+} from "../../support/observed-hook-record.js";
 import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
 
 useDisposableDurability();
@@ -189,12 +193,12 @@ async function registerClaudeRoute(
     claudeCodeWorkspaceHostResourceProfile,
   ).intents.find((entry) => entry.windowId === windowId);
   if (intent === undefined) throw new Error("Expected the Claude launch intent of the window.");
-  await writeHostHookObservation(fixture.workspaceRoot, {
+  await writeObservedHookRecord(fixture.workspaceRoot, {
     hostId: "claude-code",
     event: "session-start",
     sessionId: CLAUDE_SESSION_ID,
     cwd: path.resolve(fixture.workspacePath, intent.root.configuredPlacement),
-    recordedAt: SESSION_STARTED_AT,
+    at: SESSION_STARTED_AT,
   });
   const registration = await WINDOW_BINDING_TOOL.run(
     CLAUDE_DELIVERY_HOST,
@@ -474,12 +478,12 @@ test("窗口在签发之后被换代（V5 L07 DF1，1.4.11）：prepare 与 rear
       claudeCodeWorkspaceHostResourceProfile,
     ).intents.find((entry) => entry.windowId === fixture.windowId);
     if (intent === undefined) throw new Error("Expected the launch intent.");
-    await writeHostHookObservation(fixture.workspaceRoot, {
+    await writeObservedHookRecord(fixture.workspaceRoot, {
       hostId: "claude-code",
       event: "session-start",
       sessionId: LATER_SESSION_ID,
       cwd: path.resolve(fixture.workspacePath, intent.root.configuredPlacement),
-      recordedAt: REARMED_AT,
+      at: REARMED_AT,
     });
     const replaced = await WINDOW_BINDING_TOOL.run(
       CLAUDE_DELIVERY_HOST,
@@ -607,15 +611,19 @@ test("落地记录报告的模式与选出 profile 要求的不同：处置仍 a
   try {
     materializeClaudeAssets(fixture);
     const prepared = await prepare(fixture);
-    const landed = await writeHostHookObservation(fixture.workspaceRoot, {
-      hostId: "claude-code",
-      event: "user-prompt-submit",
-      sessionId: CLAUDE_SESSION_ID,
-      cwd: fixture.workspacePath,
-      recordedAt: parseUtcInstant("2026-08-29T12:05:30.000Z"),
-      promptDigest: computeDeliveryPromptDigest(prepared.permit.prompt),
-      permissionMode: "default",
-    });
+    const landed = await writeUnproducibleHookRecord(
+      fixture.workspaceRoot,
+      {
+        hostId: "claude-code",
+        event: "user-prompt-submit",
+        sessionId: CLAUDE_SESSION_ID,
+        cwd: fixture.workspacePath,
+        recordedAt: parseUtcInstant("2026-08-29T12:05:30.000Z"),
+        promptDigest: computeDeliveryPromptDigest(prepared.permit.prompt),
+        permissionMode: "default",
+      },
+      "a landing record from an observer before promptCharacters existed: the outcome carries recordCharacters null",
+    );
     const record = () =>
       RECORD_DELIVERY_OUTCOME_TOOL.run(
         CLAUDE_DELIVERY_HOST,
@@ -899,19 +907,20 @@ test("`/resume` 之后又在换进来的那段对话里 `/clear`（评审 2 第 
     await rejects(prepare(fixture), rejectedAsSwitched(fixture, "$request.targetTaskId"));
 
     // 一条读不出的开始记录（别的进程里的一个会话）：开始记录读不全，说不出，照常签发。
-    const unreadable = await writeHostHookObservation(fixture.workspaceRoot, {
+    const unreadable = await writeObservedHookRecord(fixture.workspaceRoot, {
       hostId: "claude-code",
       event: "session-start",
       sessionId: "c5a0dec0-de00-4000-8000-0000000000c5",
       cwd: fixture.workspacePath,
-      recordedAt: parseUtcInstant("2026-08-29T12:04:40.000Z"),
+      at: "2026-08-29T12:04:40.000Z",
       startSource: "startup",
       hostProcessId: HOST_PROCESS + 1,
     });
-    const unreadablePath = path.join(
-      fixture.workspacePath,
-      ...`${unreadable.resourceRef}`.split("/"),
+    const unreadableName = readdirSync(hooksRoot, { recursive: true, encoding: "utf8" }).find(
+      (name) => name.endsWith(`-${unreadable.record.recordId}.json`),
     );
+    if (unreadableName === undefined) throw new Error("Expected the observer's record file.");
+    const unreadablePath = path.join(hooksRoot, unreadableName);
     const intact = readFileSync(unreadablePath, "utf8");
     writeFileSync(unreadablePath, "{");
     const prepared = await prepare(fixture);

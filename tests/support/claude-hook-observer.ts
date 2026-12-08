@@ -1,18 +1,11 @@
-import {
-  WAKEFLOW_HOOK_HOST_ARGUMENT,
-  WAKEFLOW_HOOK_OBSERVER_MARKER,
-} from "../../src/contracts/vocabulary/wakeflow-hook-protocol.js";
-import {
-  type HookObserverOutcome,
-  runWakeflowHookObserver,
-} from "../../src/entrypoints/wakeflow-hook-observer.js";
+import type { HookObserverOutcome } from "../../src/entrypoints/wakeflow-hook-observer.js";
 import type { Sha256Digest } from "../../src/foundation/crypto/sha256.js";
-import { CLAUDE_CODE_HOOK_OBSERVATION } from "../../src/hosts/claude-code/claude-code-hook-observation.js";
+import { runObserver } from "./observed-hook-record.js";
 
 /**
  * 经真实的 hook 观察器写 Claude Code 的记录（1.4.11 整版评审 M1）：测试喂宿主的 hook 输入，写不写、写进哪个工作区、
- * 带哪些键都由观察器自己决定——读记录的规则因此不会靠一条真实宿主上永远不写的手写记录通过。窗口状态投影换成什么也
- * 不做的桩（不起 tmux）。
+ * 带哪些键都由观察器自己决定——读记录的规则因此不会靠一条真实宿主上永远不写的手写记录通过。经
+ * `observed-hook-record.ts` 的 `runObserver` 运行（同一个桩、同一张宿主输入表，1.4.12 T0b）。
  */
 
 export interface ClaudeHookInput {
@@ -72,24 +65,20 @@ export async function clearClaudeSessionThroughObserver(input: {
 }
 
 export function observeClaudeHook(input: Readonly<ClaudeHookInput>): Promise<HookObserverOutcome> {
-  return runWakeflowHookObserver({
-    profile: { ...CLAUDE_CODE_HOOK_OBSERVATION, projectWindowState: () => {} },
-    argv: [WAKEFLOW_HOOK_OBSERVER_MARKER, WAKEFLOW_HOOK_HOST_ARGUMENT, "claude-code"],
-    env: {},
-    stdin: JSON.stringify({
+  return runObserver({
+    host: "claude-code",
+    payload: {
       session_id: input.sessionId,
       cwd: input.cwd,
       transcript_path: null,
       hook_event_name: input.event,
-      ...(input.source === undefined ? {} : { source: input.source }),
-      ...(input.reason === undefined ? {} : { reason: input.reason }),
-      ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
-    }),
-    clock: () => new Date(input.at),
+      source: input.source,
+      reason: input.reason,
+      prompt: input.prompt,
+    },
+    at: input.at,
     hostProcessId: input.hostProcessId,
-    ...(input.artifactManifestDigest === undefined
-      ? {}
-      : { artifactManifestDigest: input.artifactManifestDigest }),
-    ...(input.artifactVersion === undefined ? {} : { artifactVersion: input.artifactVersion }),
+    artifactManifestDigest: input.artifactManifestDigest ?? null,
+    artifactVersion: input.artifactVersion ?? null,
   });
 }

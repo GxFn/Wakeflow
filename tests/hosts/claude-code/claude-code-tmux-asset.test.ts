@@ -112,6 +112,8 @@ case "$cmd" in
       wt=$(printf '%s' "$last" | sed -n "s/.*'--worktree' '\\([^']*\\)'.*/\\1/p")
       if [ -n "$wt" ] && [ -d "$cwd/.claude/worktrees/$wt" ]; then cwd="$cwd/.claude/worktrees/$wt"; fi
       if [ -n "\${WAKEFLOW_STUB_SESSION_CWD:-}" ]; then cwd="$WAKEFLOW_STUB_SESSION_CWD"; fi
+      # 桩写的残缺开始记录（T0b 点名的手写处，下面两处 printf）：不是观察器写的，kind stub 只带助手认会话开始的
+      # 几个键，source 是宿主输入的键名（内核记录里叫 startSource）；测的是助手按文件名与这几个键读。
       sid=$(printf '%s' "$last" | sed -n "s/.*'--session-id' '\\([^']*\\)'.*/\\1/p")
       if [ -n "$sid" ]; then
         printf '{"kind":"stub","event":"session-start","sessionId":"%s","cwd":"%s"}\\n' "$sid" "$cwd" > "$WAKEFLOW_STUB_HOOKS/20260924T000000000Z-session-start-$sid.json"
@@ -127,6 +129,7 @@ case "$cmd" in
     if [ -e "$state/respawn-exits" ]; then : > "$state/panes.txt"; fi
     if [ -n "\${WAKEFLOW_STUB_HOOKS:-}" ]; then
       last="\${!#}"
+      # 同上，桩写的残缺开始记录。
       rid=$(printf '%s' "$last" | sed -n "s/.*'--resume' '\\([^']*\\)'.*/\\1/p")
       if [ -n "$rid" ]; then
         printf '{"kind":"stub","event":"session-start","sessionId":"%s","source":"resume"}\\n' "$rid" > "$WAKEFLOW_STUB_HOOKS/20260924T000002000Z-session-start-respawn-$rid-$RANDOM.json"
@@ -1313,6 +1316,7 @@ test("self registers the Controller's own pane from the environment and refuses 
     false,
     "an unproven session marks nothing",
   );
+  // 故意手写的残缺记录（kind stub，只有助手认会话开始的几个键，观察器从不这样写）：测助手的读法（T0b 点名的手写处）。
   writeFileSync(
     path.join(current.hooks, `20260924T000000000Z-session-start-${SESSION_ID}.json`),
     JSON.stringify({
@@ -2170,6 +2174,7 @@ test("deliver pastes once, presses Return once, reads back once, and never sends
   );
   equal((pendingLanding.json.landing as { status: string }).status, "pending");
   const promptDigest = computeSha256Digest(encodeUtf8(prompt.trim(), "$prompt"), "$prompt");
+  // 故意手写的残缺记录（只有落地读的几个键，观察器从不这样写）：测助手按它认得的键读（T0b 留下的手写处）。
   const recordId = "11111111-2222-4333-8444-555555555555";
   const landingDirectory = path.join(current.hooks, "20260924", "11");
   mkdirSync(landingDirectory, { recursive: true });
@@ -2251,6 +2256,7 @@ test("deliver recognizes a landing by permit identity when the host altered the 
     promptDigest: computePromptDigest(prompt),
   });
   // 目标会话里有一条摘要不同、带着许可标识的记录：prompt 到了，文本被宿主改动——按身份落地，不再粘贴第二遍。
+  // 同上，故意残缺的手写记录。
   const recordId = "33333333-3333-4333-8333-333333333333";
   const directory = path.join(current.hooks, "20261109", "33");
   mkdirSync(directory, { recursive: true });
@@ -2415,6 +2421,7 @@ test("resume restarts the bound session in a new pane and launch refuses while t
   const shard = path.join(current.hooks, "20260924", "bb");
   mkdirSync(shard, { recursive: true });
   const hooks = { WAKEFLOW_STUB_HOOKS: shard };
+  // 故意手写的残缺记录，平铺的旧文件名（观察器今天不这样写）：测助手照样读（T0b 点名的手写处）。
   writeFileSync(
     path.join(current.hooks, "20260924T000000000Z-session-start-legacy.json"),
     JSON.stringify({ kind: "stub", event: "session-start", sessionId: SESSION_ID }),
@@ -2531,6 +2538,7 @@ test("resume of a worktree pod's product window observes the checkout exactly as
   const current = await fixture(t);
   writeLocator(current, PRODUCT_WINDOW_ID);
   writeBinding(current, PRODUCT_WINDOW_ID, SESSION_ID);
+  // 同上，故意残缺、旧文件名的手写记录。
   writeFileSync(
     path.join(current.hooks, "20260924T000000000Z-session-start-legacy.json"),
     JSON.stringify({ kind: "stub", event: "session-start", sessionId: SESSION_ID }),
@@ -3150,6 +3158,7 @@ test("resume --in-place restarts the bound session inside the window's own pane 
     tmuxLog(current).map((entry) => entry[0]),
     ["list-panes"],
   );
+  // 故意手写的残缺记录，平铺的旧文件名（观察器今天不这样写）：测助手照样读（T0b 留下的手写处）。
   const conversedId = "22222222-3333-4444-8555-666666666666";
   writeFileSync(
     path.join(current.hooks, `20260924T000500000Z-user-prompt-submit-${conversedId}.json`),
@@ -3479,6 +3488,7 @@ test("launch adopts an unregistered marked claude window instead of opening a du
         entry[0] ?? "",
       ),
     );
+  // 故意手写的残缺开始记录（kind stub，观察器从不这样写）：测助手收养时的读法（T0b 点名的手写处）。
   const sessionStart = (sessionId: string): void => {
     writeFileSync(
       path.join(current.hooks, `20260924T000000000Z-session-start-${sessionId}.json`),

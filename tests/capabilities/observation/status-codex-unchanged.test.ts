@@ -11,10 +11,12 @@ import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { createWorkClaim, takeWorkClaim } from "../../../src/governance/delivery/work-claims.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
+import { writeUnproducibleHookRecord } from "../../support/observed-hook-record.js";
 import {
   addFeatureCheckout,
   createJudgmentWorkspace,
   JUDGMENT_CLOCK,
+  type JudgmentRecord,
   type JudgmentWorkspace,
   judgmentWindow,
   labelIdentifiers,
@@ -38,20 +40,35 @@ const CODEX = CODEX_TEST_HOST_RUNTIME;
 const PROCESS = 7001;
 const OTHER_PROCESS = 7002;
 
+/**
+ * Codex 不报 `source`，SessionEnd 的原因总是 `other`（调研 L13）：这个测试要的正是 Codex 从不写的清空与换会话记录——
+ * 把让 Claude Code 工作区出新路线的局面原样摆进 Codex 工作区，看关掉它们的是传输的取值。带启动来源或结束原因的记录
+ * 因此是故意手写的；其余经观察器。
+ */
+async function codexRecord(
+  workspace: JudgmentWorkspace,
+  input: Omit<JudgmentRecord, "hostId" | "cwd">,
+): Promise<void> {
+  const record: JudgmentRecord = { hostId: "codex", cwd: workspace.root, ...input };
+  if (record.startSource === undefined && record.endReason === undefined) {
+    await writeJudgmentRecord(workspace, record);
+    return;
+  }
+  const { at, ...facts } = record;
+  await writeUnproducibleHookRecord(
+    workspace.rooted,
+    { ...facts, recordedAt: parseUtcInstant(at) },
+    "a Codex start source or end reason, which Codex never sends: the transport values, not the host name, must keep the Claude-only routes off",
+  );
+}
+
 async function startThread(
   workspace: JudgmentWorkspace,
   sessionId: string,
   at: string,
   extra: Readonly<{ startSource?: string; hostProcessId?: number }> = {},
 ): Promise<void> {
-  await writeJudgmentRecord(workspace, {
-    hostId: "codex",
-    event: "session-start",
-    sessionId,
-    cwd: workspace.root,
-    at,
-    ...extra,
-  });
+  await codexRecord(workspace, { event: "session-start", sessionId, at, ...extra });
 }
 
 async function endThread(
@@ -60,14 +77,7 @@ async function endThread(
   at: string,
   extra: Readonly<{ endReason?: string; hostProcessId?: number }> = {},
 ): Promise<void> {
-  await writeJudgmentRecord(workspace, {
-    hostId: "codex",
-    event: "session-end",
-    sessionId,
-    cwd: workspace.root,
-    at,
-    ...extra,
-  });
+  await codexRecord(workspace, { event: "session-end", sessionId, at, ...extra });
 }
 
 async function bindThread(
@@ -76,10 +86,7 @@ async function bindThread(
   sessionId: string,
   observation: Readonly<Record<string, unknown>> = {},
 ) {
-  await startThread(workspace, sessionId, "2026-12-01T09:00:00.000Z", {
-    startSource: "startup",
-    hostProcessId: PROCESS,
-  });
+  await startThread(workspace, sessionId, "2026-12-01T09:00:00.000Z", { hostProcessId: PROCESS });
   return registerJudgmentWindow(
     workspace,
     CODEX,

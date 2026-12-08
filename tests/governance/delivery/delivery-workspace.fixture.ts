@@ -14,28 +14,21 @@ import {
 } from "../../../src/contracts/identity/wakeflow-durable-id.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant, type UtcInstant } from "../../../src/foundation/time/utc-instant.js";
-import {
-  computeDeliveryPromptDigest,
-  type DeliveryEnvelope,
-} from "../../../src/governance/delivery/delivery-envelope.js";
+import type { DeliveryEnvelope } from "../../../src/governance/delivery/delivery-envelope.js";
 import type { DeliveryOutcome } from "../../../src/governance/delivery/delivery-outcome.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import type { CommandExecution } from "../../../src/kernel/command-shell.js";
 import { demandFinalRootRef } from "../../../src/kernel/layout.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
-import {
-  type WriteHostHookObservationReceipt,
-  writeHostHookObservation,
-} from "../../../src/kernel/hook-observations.js";
-import {
-  countPromptCharacters,
-  extractPromptPermitIds,
-} from "../../../src/kernel/prompt-digest.js";
 import { compileWakeflowWindowLaunchIntents } from "../../../src/workspace/window-runtime/wakeflow-window-launch-intent.js";
 import { publishFreshWakeflowWindowRuntime } from "../../../src/workspace/window-runtime/wakeflow-window-runtime-fresh-publication.js";
 import { wakeflowWindowHostBindingRootRef } from "../../../src/workspace/wakeflow-window-runtime-paths.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
+import {
+  type ObservedHookRecord,
+  writeObservedHookRecord,
+} from "../../support/observed-hook-record.js";
 import {
   createPreparedWorkspaceStore,
   DISPOSABLE_ROOT_OPTIONS,
@@ -89,7 +82,7 @@ export interface DeliveryWorkspaceFixture extends TargetTaskPlanningWorkspaceFix
 
 export interface DeliveredTarget {
   readonly prepared: PrepareDeliveryResult;
-  readonly landed: Readonly<WriteHostHookObservationReceipt>;
+  readonly landed: Readonly<ObservedHookRecord>;
   readonly recorded: RecordDeliveryOutcomeResult;
   readonly envelope: Readonly<DeliveryEnvelope>;
 }
@@ -168,12 +161,12 @@ export async function registerFixtureWindowRoute(
   ).intents.find((entry) => entry.windowId === windowId);
   if (launchIntent === undefined) throw new Error("Expected exact window launch intent.");
   const windowPath = path.resolve(fixture.workspacePath, launchIntent.root.configuredPlacement);
-  await writeHostHookObservation(fixture.workspaceRoot, {
+  await writeObservedHookRecord(fixture.workspaceRoot, {
     hostId: "codex",
     event: "session-start",
     sessionId: handle.value,
     cwd: fixture.workspacePath,
-    recordedAt: handle.observedAt,
+    at: handle.observedAt,
   });
   const registration = await WINDOW_BINDING_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
@@ -237,12 +230,12 @@ export async function replaceFixtureWindowRoute(
   ) {
     throw new Error("Expected a bound window to replace.");
   }
-  await writeHostHookObservation(fixture.workspaceRoot, {
+  await writeObservedHookRecord(fixture.workspaceRoot, {
     hostId: "codex",
     event: "session-start",
     sessionId: handle.value,
     cwd: fixture.workspacePath,
-    recordedAt: handle.observedAt,
+    at: handle.observedAt,
   });
   const replaced = await WINDOW_BINDING_TOOL.run(
     CODEX_TEST_HOST_RUNTIME,
@@ -420,8 +413,8 @@ export function fixtureLandingInstant(attempt: number): UtcInstant {
 }
 
 /**
- * 在目标会话里落地一条 `user-prompt-submit` 记录，三件 prompt 事实与观察器写的相同：摘要、许可标识
- * 与字符数（ADR-0027）。传入被改动过的文本即得到"摘要不符、身份还在"的记录。
+ * 在目标会话里落地一条 `user-prompt-submit` 记录：经真实的观察器写下（1.4.12 T0b），三件 prompt 事实（摘要、许可标识
+ * 与字符数，ADR-0027）由它从原文算出。传入被改动过的文本即得到"摘要不符、身份还在"的记录。
  */
 export async function landFixturePrompt(
   fixture: Readonly<{
@@ -430,16 +423,14 @@ export async function landFixturePrompt(
   route: Readonly<DeliveryWindowRoute>,
   prompt: string,
   recordedAt: UtcInstant = DELIVERY_LANDED_AT,
-): Promise<Readonly<WriteHostHookObservationReceipt>> {
-  return writeHostHookObservation(fixture.workspaceRoot, {
+): Promise<Readonly<ObservedHookRecord>> {
+  return writeObservedHookRecord(fixture.workspaceRoot, {
     hostId: "codex",
     event: "user-prompt-submit",
     sessionId: route.rawHandle,
     cwd: route.windowPath,
-    recordedAt,
-    promptDigest: computeDeliveryPromptDigest(prompt),
-    promptPermitIds: extractPromptPermitIds(prompt),
-    promptCharacters: countPromptCharacters(prompt),
+    at: recordedAt,
+    prompt,
   });
 }
 

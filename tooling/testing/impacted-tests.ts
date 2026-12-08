@@ -128,6 +128,14 @@ const RESOURCE_EDGES: readonly Readonly<{
     owners: [],
     mention: "tooling/codegen/open-items-register.mjs",
   },
+  {
+    // 按路径读整棵 `tests/` 的测试（hook 记录的可产生性合同数每个测试文件里直接写记录的处数，影响选择
+    // 自己的测试扫各条边的提及词）不经任何导入：`tests/` 里的任何改动都带上它们（1.4.12 T0b）。提及词取
+    // 长的这一句：短的 `, "tests")` 还会带上四个与此无关的 tooling 测试。
+    pattern: /^tests\//u,
+    owners: [],
+    mention: 'process.cwd(), "tests")',
+  },
 ];
 
 export function assertRevision(since: string): string {

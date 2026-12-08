@@ -9,18 +9,19 @@ import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/too
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
-import {
-  type HostHookObservationInput,
-  writeHostHookObservation,
-} from "../../../src/kernel/hook-observations.js";
 import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { runGit } from "../../support/git-fixture.js";
+import {
+  type ObservedHookInput,
+  writeObservedHookRecord,
+} from "../../support/observed-hook-record.js";
 
 /**
  * 窗口判断的工作区夹具（1.4.10 批 1）：status 与登记工具的 inspect 在同一种工作区上测——一个主 pod（四个窗口），
  * 一个 worktree pod `feature-x`（四个窗口，产品窗口的检出用真实的 `git worktree add` 造出），兄弟产品仓库带一个
- * 提交。宿主由测试代替：hook 记录直接写入。夹具只准备，断言在用例里。
+ * 提交。宿主由测试代替：hook 记录经真实的观察器写下（1.4.12 T0b），观察器在那个状态下不写的记录夹具拒绝。夹具只准备，
+ * 断言在用例里。
  *
  * Claude Code 的 fresh-initialize 把状态栏命令连同工作区的绝对路径写进本地设置，基线不可搬家，所以逐用例初始化
  * （与 `status-cleared-window.test.ts` 相同）。
@@ -146,16 +147,14 @@ export async function createJudgmentWorkspace(
   return { base, root, product, rooted, windows: windowsOf(root) };
 }
 
-export type JudgmentRecord = Omit<HostHookObservationInput, "recordedAt"> & {
-  readonly at: string;
-};
+export type JudgmentRecord = ObservedHookInput;
 
+/** 一件宿主事件经观察器写进工作区（`tests/support/observed-hook-record.ts`）；观察器写不出的抛错。 */
 export async function writeJudgmentRecord(
   workspace: JudgmentWorkspace,
   input: JudgmentRecord,
 ): Promise<void> {
-  const { at, ...rest } = input;
-  await writeHostHookObservation(workspace.rooted, { ...rest, recordedAt: parseUtcInstant(at) });
+  await writeObservedHookRecord(workspace.rooted, input);
 }
 
 /** `feature-x` 产品窗口的检出：`git worktree add -b wakeflow-feature-x`，返回检出路径与登记要的 git 原文。 */

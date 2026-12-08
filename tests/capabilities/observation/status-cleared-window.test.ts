@@ -18,10 +18,6 @@ import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-direc
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { createWorkClaim, takeWorkClaim } from "../../../src/governance/delivery/work-claims.js";
 import { renderClaudeCodeWindowLaunchValues } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
-import {
-  type HostHookObservationInput,
-  writeHostHookObservation,
-} from "../../../src/kernel/hook-observations.js";
 import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
 import { createMinimalWakeflowFreshConfigSelection } from "../../configuration/wakeflow-fresh-config-selection.fixture.js";
 import { observeClaudeHook } from "../../support/claude-hook-observer.js";
@@ -33,6 +29,10 @@ import {
   withCurrentHost,
   withCurrentTransport,
 } from "../../support/host-runtimes.js";
+import {
+  type ObservedHookInput,
+  writeObservedHookRecord,
+} from "../../support/observed-hook-record.js";
 
 useDisposableDurability();
 
@@ -123,16 +123,9 @@ async function workspace(t: TestContext): Promise<Workspace> {
   };
 }
 
-async function record(
-  current: Workspace,
-  input: Omit<HostHookObservationInput, "hostId" | "recordedAt"> & { readonly at: string },
-): Promise<void> {
-  const { at, ...rest } = input;
-  await writeHostHookObservation(current.rooted, {
-    hostId: "claude-code",
-    recordedAt: parseUtcInstant(at),
-    ...rest,
-  });
+/** 一件 Claude Code 的 hook 事件经真实的观察器写下（T0b）。 */
+async function record(current: Workspace, input: Omit<ObservedHookInput, "hostId">): Promise<void> {
+  await writeObservedHookRecord(current.rooted, { hostId: "claude-code", ...input });
 }
 
 /** 在旧制品下启动、对话过一次（权限模式不是启动要求的 auto）、已登记的窗口；返回登记的绑定。 */

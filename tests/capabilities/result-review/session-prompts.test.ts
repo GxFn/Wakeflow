@@ -8,8 +8,8 @@ import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { DemandEventSourcingRepository } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-repository.js";
-import { writeHostHookObservation } from "../../../src/kernel/hook-observations.js";
 import { hostHelperObservationsRootRef } from "../../../src/kernel/layout.js";
+import { renderPromptPermitIdLine } from "../../../src/kernel/prompt-digest.js";
 import {
   cleanupDeliveryWorkspaceFixture,
   createDeliveryWorkspaceFixture,
@@ -30,6 +30,10 @@ import {
   registerFixtureControllerWindow,
 } from "../../governance/review/controller-implementation-review-decision-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import {
+  writeObservedHookRecord,
+  writeUnproducibleHookRecord,
+} from "../../support/observed-hook-record.js";
 import { plain } from "./service.fixture.js";
 
 useDisposableDurability();
@@ -57,16 +61,33 @@ async function submitPrompt(
     readonly permitIds?: readonly string[];
   }>,
 ): Promise<void> {
-  await writeHostHookObservation(fixture.workspaceRoot, {
+  const occurrence = {
     hostId: "codex",
     event: "user-prompt-submit",
-    sessionId: input.sessionId ?? fixture.route.rawHandle,
     cwd: fixture.route.windowPath,
-    recordedAt: instantAfterLanding(input.seconds),
-    promptDigest: computeSha256Digest(encodeUtf8(input.text, "$test"), "$test"),
-    promptPermitIds: input.permitIds ?? [],
-    promptCharacters: input.text.length,
-  });
+  } as const;
+  if (input.sessionId === undefined) {
+    const permits = (input.permitIds ?? []).map(renderPromptPermitIdLine);
+    await writeObservedHookRecord(fixture.workspaceRoot, {
+      ...occurrence,
+      sessionId: fixture.route.rawHandle,
+      at: instantAfterLanding(input.seconds),
+      prompt: [input.text, ...permits].join("\n"),
+    });
+    return;
+  }
+  await writeUnproducibleHookRecord(
+    fixture.workspaceRoot,
+    {
+      ...occurrence,
+      sessionId: input.sessionId,
+      recordedAt: instantAfterLanding(input.seconds),
+      promptDigest: computeSha256Digest(encodeUtf8(input.text, "$test"), "$test"),
+      promptPermitIds: [],
+      promptCharacters: input.text.length,
+    },
+    "a prompt in a session no window is bound to, which the observer never writes: the count must skip other sessions anyway",
+  );
 }
 
 async function storedSessionPrompts(

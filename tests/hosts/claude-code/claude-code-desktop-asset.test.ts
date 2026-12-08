@@ -41,24 +41,18 @@ import {
 } from "../../../src/hosts/claude-code/claude-code-host-asset-operation.js";
 import { claudeCodeMcpPermissionRulesFor } from "../../../src/hosts/claude-code/claude-code-mcp-permission-rules.js";
 import { listHelperNudgeRecords } from "../../../src/kernel/helper-observation-file.js";
-import {
-  readHostHookObservations,
-  writeHostHookObservation,
-} from "../../../src/kernel/hook-observations.js";
+import { readHostHookObservations } from "../../../src/kernel/hook-observations.js";
 import {
   hostHelperObservationsRootRef,
   hostWindowLocatorsRootRef,
 } from "../../../src/kernel/layout.js";
-import {
-  computePromptDigest,
-  extractPromptPermitIds,
-  renderPromptPermitIdLine,
-} from "../../../src/kernel/prompt-digest.js";
+import { renderPromptPermitIdLine } from "../../../src/kernel/prompt-digest.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { clearClaudeSessionThroughObserver } from "../../support/claude-hook-observer.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { writeFakeCli } from "../../support/fake-cli.js";
 import { loadSensitive } from "../../support/load-sensitive.js";
+import { writeObservedHookRecord } from "../../support/observed-hook-record.js";
 import { jsonValueSchema } from "../../support/typed-fixture-values.js";
 import {
   expectedClaudeCodeRuleArguments,
@@ -115,6 +109,8 @@ hook() {
     n=0
     if [ -f "$state/hook-counter" ]; then n="$(<"$state/hook-counter")"; fi
     n=$((n + 1)); printf '%s\\n' "$n" > "$state/hook-counter"
+    # 桩写的残缺开始记录（T0b 点名的手写处）：不是观察器写的，kind stub 只带助手认会话开始的几个键，source 是宿主
+    # 输入的键名（内核记录里叫 startSource）；测的是助手按文件名与这几个键读。
     printf '{"kind":"stub","event":"session-start","sessionId":"%s","cwd":"%s","source":"%s"}\\n' "$sid" "$cwd" "$2" > "$WAKEFLOW_STUB_HOOKS/$1-session-start-0000000$n-0000-4000-8000-000000000000.json"
   fi
 }
@@ -459,7 +455,11 @@ function writeBinding(current: Fixture, windowId: string, sessionId: string): vo
   );
 }
 
-/** 观察器的记录文件名约定：`<时间紧凑形>-<事件>-<recordId>.json`，新记录在 UTC 日 / 摘要前缀分片下。 */
+/**
+ * 观察器的记录文件名约定：`<时间紧凑形>-<事件>-<recordId>.json`，新记录在 UTC 日 / 摘要前缀分片下。故意手写的残缺记录
+ * （只有助手读的几个键，观察器从不这样写）：测的是助手按它认得的键读；助手读观察器真实写下的记录由
+ * `tests/capabilities/endpoint/helper-observation-join.load.test.ts` 管（T0b）。
+ */
 function writeHookRecord(
   directory: string,
   compact: string,
@@ -1832,39 +1832,18 @@ test("a hung host command is refused as host-command-timeout instead of being re
 const SUCCESSOR_SESSION_ID = "1e1e1e1e-2222-4333-8444-555555555555";
 const DESKTOP_HOST_PROCESS = 6060;
 
-/** 按观察器的文件名约定写一条清空要看的记录（带进程号与来源）。 */
-function clearRecord(
-  current: Fixture,
-  at: string,
-  event: "session-start" | "session-end",
-  fields: Readonly<Record<string, unknown>>,
-): void {
-  const compact = at.replace(/[-:.]/gu, "");
-  writeHookRecord(current.hooks, compact, event, {
-    kind: "WakeflowHostHookObservation",
-    schemaVersion: 1,
-    recordId: `${compact.slice(9, 17)}-0000-4000-8000-${event === "session-end" ? "e" : "s"}00000000000`,
-    hostId: "claude-code",
-    recordedAt: at,
+/**
+ * 绑定会话在桌面会话里启动、被 /clear 清空，同一个宿主进程以清空开始接替的会话：三条记录经真实的观察器写下（T0b）。
+ * 记录的 cwd 是工作区根，不再是产品目录（观察器只写进 cwd 所在的工作区，夹具的产品目录在工作区之外）：这个产品会话
+ * 于是"跑在"根里；没有断言读 cwd。
+ */
+function clearDesktopWindow(current: Fixture): Promise<void> {
+  return clearClaudeSessionThroughObserver({
+    cwd: current.root,
+    sessionId: SESSION_ID,
+    successorId: SUCCESSOR_SESSION_ID,
     hostProcessId: DESKTOP_HOST_PROCESS,
-    cwd: path.join(current.parent, "ProductA"),
-    ...fields,
-  });
-}
-
-/** 绑定会话在桌面会话里启动、被 /clear 清空，同一个宿主进程以清空开始接替的会话。 */
-function clearDesktopWindow(current: Fixture): void {
-  clearRecord(current, "2026-11-30T09:00:00.000Z", "session-start", {
-    sessionId: SESSION_ID,
-    startSource: "startup",
-  });
-  clearRecord(current, "2026-11-30T09:30:00.000Z", "session-end", {
-    sessionId: SESSION_ID,
-    endReason: "clear",
-  });
-  clearRecord(current, "2026-11-30T09:30:00.150Z", "session-start", {
-    sessionId: SUCCESSOR_SESSION_ID,
-    startSource: "clear",
+    hour: "09",
   });
 }
 
@@ -1880,7 +1859,7 @@ test("rebind（1.4.10，X37）按 tmux 助手的同一条规则取清空之后�
   const notCleared = rebind();
   equal(notCleared.status, 1);
   equal(notCleared.json.reason, "session-not-cleared");
-  clearDesktopWindow(current);
+  await clearDesktopWindow(current);
   resetLog(current);
   const rebound = rebind();
   equal(rebound.status, 0, JSON.stringify(rebound.json));
@@ -1990,15 +1969,15 @@ test("nudge（1.4.10）在桌面上不发送：进程视图里会话在忙就报
   // 评审单元的读法（result-review 的 targetSessionPrompts）：落地之后、导入之前目标会话的 prompt 记录按许可、推的
   // 那一句与外来的归类；推的那一句按这个窗口的 nudge 记录的摘要认出。
   const permitId = createWakeflowDurableId("target-delivery");
+  // 经观察器写下（T0b）：cwd 是工作区根，观察器只写进 cwd 所在的工作区（见 `clearDesktopWindow`）。
   const prompt = (text: string, at: string) =>
-    writeHostHookObservation(rooted, {
+    writeObservedHookRecord(rooted, {
       hostId: "claude-code",
       event: "user-prompt-submit",
       sessionId: SESSION_ID,
-      cwd: path.join(current.parent, "ProductA"),
-      recordedAt: parseUtcInstant(at),
-      promptDigest: computePromptDigest(text),
-      promptPermitIds: extractPromptPermitIds(text),
+      cwd: current.root,
+      at,
+      prompt: text,
     });
   const landing = await prompt(
     `Do the task.\n${renderPromptPermitIdLine(permitId)}`,

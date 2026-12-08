@@ -1,5 +1,7 @@
+import { WINDOW_CONDITIONS } from "../application/observation/window-judgment.js";
 import { parseWakeflowDurableIdOfKindOrNull } from "../contracts/identity/wakeflow-durable-id.js";
 import { isWakeflowErrorCode } from "../contracts/vocabulary/wakeflow-error-code.js";
+import { WAKEFLOW_WINDOW_ACTIONS, WAKEFLOW_WINDOW_ASK_REASONS, } from "../contracts/vocabulary/wakeflow-window-judgment.js";
 import { createDirectoryAtomically, DurableDirectoryMaterializationError, } from "../foundation/filesystem/durable-directory-materialization.js";
 import { unlinkRegularFileExactly } from "../foundation/filesystem/exact-regular-file-unlink.js";
 import { parsePortableResourcePath, } from "../foundation/filesystem/portable-resource-path.js";
@@ -8,6 +10,7 @@ import { RootedDirectory } from "../foundation/filesystem/rooted-directory.js";
 import { readStableResourceDirectory } from "../foundation/filesystem/stable-directory-read.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
 import { hostObservationsRootRef, hostUsageRecordsRootRef } from "../kernel/layout.js";
+import { NEXT_FRONTIER_TABLE } from "../kernel/next-projection.js";
 /**
  * Wakeflow Entrypoint / MCP：公共工具调用的本机用量记录（ADR-0034）。
  *
@@ -15,7 +18,8 @@ import { hostObservationsRootRef, hostUsageRecordsRootRef } from "../kernel/layo
  * `.wakeflow-local/runtime/hosts/<host>/observations/usage/calls-<YYYY-MM>.jsonl` 追加一行 JSON。行里只有
  * 封闭词汇的记号——工具名、下表里的请求成员取值、结果的 `status`、错误的 `code` 与 `reason`、窗口角色、
  * pod 的位置（`primary` 或 `worktree`，1.4.10：认出调用窗口时才有）、制品版本——加上耗时、返回的时刻与带类型的
- * Demand id。请求的其余部分、路径、会话或窗口标识、任何自由
+ * Demand id。1.4.12 起再从结果里抄四样（ADR-0034 的 2026-12-07 补记）：窗口 inspect 查看的是配置里的哪个槽与它的
+ * 判断、每个结果显示的 `next` 前沿与责任方、导入自己记提交证据的计数。请求的其余部分、路径、会话或窗口标识、任何自由
  * 文本都不进这一行：成员的取值不在表里就丢掉，所以一份畸形的请求也放不进文字。
  *
  * 它不是状态权威，也永远成不了输入：本模块在最上层（`entrypoints`），下面的每一层都不能引用它；`src` 里
@@ -86,6 +90,8 @@ export const TOOL_USAGE_OPERATIONS = Object.freeze({
             "decommission",
             "release-claim",
         ]),
+        // 1.4.12：只记 inspect 带没带存活观察（请求顶层的 `liveness`），观察的内容不读。
+        Object.freeze({ key: "liveness", present: Object.freeze({ present: "liveness" }) }),
     ],
     wakeflow_publish_requirement: [
         member("mode", MODES),
@@ -157,7 +163,42 @@ export const TOOL_USAGE_RESULT_STATUSES = Object.freeze([
     "recorded",
     "current",
 ]);
+/**
+ * 结果的 `next.owner` 的封闭取值：内核的 `NextOwner` 逐一列出（多一个、少一个都过不了类型检查），也是 20 份带 `next`
+ * 的结果 Schema 里这个枚举（同一份测试核对）。
+ */
+const NEXT_OWNERS = {
+    controller: true,
+    target: true,
+    test: true,
+    user: true,
+    none: true,
+};
+export const TOOL_USAGE_NEXT_OWNERS = Object.freeze(Object.keys(NEXT_OWNERS));
+/**
+ * 导入记提交证据的计数在结果里的成员（`commitRecording`），次序就是行里 `commits` 的次序（同一份测试与导入结果的
+ * Schema 核对）。一份报告至多点名 64 个提交，所以每个计数在 0 到 64 之间。
+ */
+export const TOOL_USAGE_COMMIT_COUNTS = Object.freeze([
+    "recorded",
+    "alreadyRecorded",
+    "unobserved",
+    "blocked",
+    "failed",
+    "skipped",
+]);
+const COMMIT_COUNT_MAXIMUM = 64;
+/** 窗口 inspect 的判断认的三个封闭集：就是判断自己的词汇（同一份测试与登记结果的 Schema 核对）。 */
+export const TOOL_USAGE_WINDOW_JUDGMENT = Object.freeze({
+    condition: WINDOW_CONDITIONS,
+    action: WAKEFLOW_WINDOW_ACTIONS,
+    reason: WAKEFLOW_WINDOW_ASK_REASONS,
+});
 const RESULT_STATUS_SET = new Set(TOOL_USAGE_RESULT_STATUSES);
+const NEXT_OWNER_SET = new Set(TOOL_USAGE_NEXT_OWNERS);
+const WINDOW_CONDITION_SET = new Set(TOOL_USAGE_WINDOW_JUDGMENT.condition);
+const WINDOW_ACTION_SET = new Set(TOOL_USAGE_WINDOW_JUDGMENT.action);
+const WINDOW_ASK_REASON_SET = new Set(TOOL_USAGE_WINDOW_JUDGMENT.reason);
 const REASON_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 const REASON_MAXIMUM_LENGTH = 64;
 /** 不带类型前缀的 UUID 是会话句柄的形状，而它恰好也合 kebab-case 的词法：`reason` 里有这样一段就不写。 */
@@ -227,18 +268,100 @@ function outcomeFields(outcome) {
         ...(reasonAdmitted ? { reason: outcome.reason } : {}),
     };
 }
+function admitted(set, value) {
+    return typeof value === "string" && set.has(value);
+}
+/**
+ * inspect 查看的窗口在配置里的槽（路线图第 8 节裁决第 4 项，2026-12-07 修改）：角色，产品窗口再加它的仓库 id（带
+ * 类型的标识，按 ADR-0034 决定 2 的规则写、报告不打印）；工作树 pod 的窗口带 `@worktree`，主 pod 的不带。取自结果
+ * 自己的角色与启动意图，从不是窗口、pod 或会话的标识。
+ */
+function windowSlotOf(inspection) {
+    const intent = ownMember(inspection, "launchIntent");
+    const placement = ownMember(intent, "podPlacement");
+    const role = ownMember(inspection, "role");
+    if (placement !== "primary" && placement !== "worktree")
+        return null;
+    const mark = placement === "worktree" ? "@worktree" : "";
+    if (role === "controller" || role === "design" || role === "test")
+        return `${role}${mark}`;
+    const root = ownMember(intent, "root");
+    const repository = role === "product" && ownMember(root, "kind") === "repository"
+        ? parseWakeflowDurableIdOfKindOrNull(ownMember(root, "rootId"), "repository")
+        : null;
+    return repository === null ? null : `product:${repository}${mark}`;
+}
+/** inspect 返回的判断：`condition/action`，请使用者时再加 `/reason`；任何一个不在封闭集里就整个不写。 */
+function judgmentOf(inspection) {
+    const judgment = ownMember(inspection, "judgment");
+    const condition = ownMember(judgment, "condition");
+    const action = ownMember(judgment, "action");
+    const reason = ownMember(judgment, "reason");
+    if (!admitted(WINDOW_CONDITION_SET, condition) || !admitted(WINDOW_ACTION_SET, action)) {
+        return null;
+    }
+    if (reason === null)
+        return `${condition}/${action}`;
+    return admitted(WINDOW_ASK_REASON_SET, reason) ? `${condition}/${action}/${reason}` : null;
+}
+/** 导入记提交证据的计数：不为零的按表的次序写成 `键=个数`；成员不在、或任何一个计数不合法为 null。 */
+function commitsOf(result) {
+    const recording = ownMember(result, "commitRecording");
+    const pairs = [];
+    for (const key of TOOL_USAGE_COMMIT_COUNTS) {
+        const count = ownMember(recording, key);
+        if (typeof count !== "number" || !Number.isInteger(count))
+            return null;
+        if (count < 0 || count > COMMIT_COUNT_MAXIMUM)
+            return null;
+        if (count > 0)
+            pairs.push(`${key}=${String(count)}`);
+    }
+    return pairs.length === 0 ? null : pairs.join(",");
+}
+/**
+ * 从成功的结果里抄的四样（1.4.12）：窗口 inspect 的槽与判断，每个带 `next` 的结果的前沿（只认内核前沿表里的键）与
+ * 责任方，导入的提交计数。取值不在封闭词汇里的那一项不写；前沿与责任方成对写，任何一个不认得两项都不写（行里有
+ * 责任方而没有前沿说的是显示了"没有前沿"）。
+ */
+function resultFields(call) {
+    if (!call.outcome.ok)
+        return {};
+    const { result } = call.outcome;
+    const inspection = call.tool === "wakeflow_register_window_binding" &&
+        ownMember(result, "kind") === "WakeflowWindowBindingInspection";
+    const window = inspection ? windowSlotOf(result) : null;
+    const judgment = inspection ? judgmentOf(result) : null;
+    const next = ownMember(result, "next");
+    const frontier = ownMember(next, "frontier");
+    const owner = ownMember(next, "owner");
+    const commits = call.tool === "wakeflow_import_target_result" ? commitsOf(result) : null;
+    return {
+        ...(window === null ? {} : { window }),
+        ...(judgment === null ? {} : { judgment }),
+        ...(!admitted(NEXT_OWNER_SET, owner)
+            ? {}
+            : frontier === null
+                ? { nextOwner: owner }
+                : typeof frontier === "string" && Object.hasOwn(NEXT_FRONTIER_TABLE, frontier)
+                    ? { next: frontier, nextOwner: owner }
+                    : {}),
+        ...(commits === null ? {} : { commits }),
+    };
+}
 function wholeMilliseconds(value) {
     return Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), 86_400_000) : 0;
 }
 /**
  * 一次调用的那一行（含行尾换行）。成员次序固定；`dropped` 是本进程在上一条写成的行之后没能写下的条数，
- * 为零时不带。按构造一行远小于上限；万一超过就不给出这一行（null），由调用方计入 `dropped`。
+ * 为零时不带。按构造一行小于上限；万一超过，先去掉从结果里抄的几样再写一次，让这次调用仍有它的一行，还超过才不
+ * 给出（null），由调用方计入 `dropped`。`maximumBytes` 只给测试在上限处试这一步。
  */
-export function renderToolUsageLine(call, process, at, dropped) {
+export function renderToolUsageLine(call, process, at, dropped, maximumBytes = TOOL_USAGE_LINE_MAXIMUM_BYTES) {
     const operation = operationOf(call.tool, call.request);
     const demand = demandOf(call);
     const version = process.version !== null && VERSION_PATTERN.test(process.version) ? process.version : null;
-    const line = `${JSON.stringify({
+    const render = (copied) => `${JSON.stringify({
         v: 1,
         at: at.toISOString(),
         ms: wholeMilliseconds(call.milliseconds),
@@ -246,11 +369,16 @@ export function renderToolUsageLine(call, process, at, dropped) {
         ...(operation === null ? {} : { op: operation }),
         ...outcomeFields(call.outcome),
         ...(demand === null ? {} : { demand }),
+        ...copied,
         ...callerFields(call, process),
         version,
         ...(dropped > 0 ? { dropped } : {}),
     })}\n`;
-    return encodeUtf8(line, "$usage").byteLength > TOOL_USAGE_LINE_MAXIMUM_BYTES ? null : line;
+    for (const line of [render(resultFields(call)), render({})]) {
+        if (encodeUtf8(line, "$usage").byteLength <= maximumBytes)
+            return line;
+    }
+    return null;
 }
 /** 这个宿主在这个月的记录文件。 */
 function monthFileRef(hostId, at) {

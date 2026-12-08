@@ -30,10 +30,10 @@ export function defineDemandAppendTool(contract, spec) {
     }, value, () => undefined, async (scope, binding) => {
         const appended = await afterMutationRefresh(binding.workspaceRoot, execution.signal, async () => {
             const result = await appendDemandCommand(scope, binding.envelope, binding.requestDigest, binding.input, spec, { writer: execution.writer ?? null, signal: execution.signal });
-            const aggregate = spec.settle === undefined
-                ? result.aggregate
+            const settled = spec.settle === undefined
+                ? result
                 : await spec.settle(scope, result.outcome, result.aggregate);
-            return { ...result, aggregate };
+            return { ...result, aggregate: settled.aggregate, outcome: settled.outcome };
         });
         const routed = await deriveDemandRouteNext(scope.authority.demandRoot, scope.authority.ledgerRoot, { ...scope.authority.loaded, aggregate: appended.aggregate }, { errorPath: "$request.demandId", signal: execution.signal });
         const blockers = spec.nextBlockers?.(appended.outcome) ?? [];

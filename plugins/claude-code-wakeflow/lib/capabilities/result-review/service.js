@@ -15,7 +15,7 @@ import { demandTestCarriedSources, demandTestStepViews, } from "../../governance
 import { decideTargetResultReviewInDemandAggregateState } from "../../governance/demand/model/demand-aggregate-state-review.js";
 import { computeDemandAggregateStateDigest } from "../../governance/demand/model/demand-aggregate-state-wire.js";
 import { observeConfiguredRepositoryCommitKind } from "../../governance/evidence/managed-evidence-commit-observation.js";
-import { recordManagedCommitEvidence } from "../../governance/evidence-publication/managed-evidence-commit-recording.js";
+import { recordManagedCommitEvidence, } from "../../governance/evidence-publication/managed-evidence-commit-recording.js";
 import { acceptanceCriterionLabel } from "../../governance/ledger/requirement-acceptance.js";
 import { renderDemandAttention } from "../../governance/observation/demand-attention-text.js";
 import { judgeDemand } from "../../governance/observation/demand-judgment.js";
@@ -175,6 +175,12 @@ async function windowRecords(context, windowId, since) {
         recordedAt: record.recordedAt,
     }));
 }
+const COMMIT_RECORDING_COUNT = Object.freeze({
+    recorded: "recorded",
+    "already-recorded": "alreadyRecorded",
+    unobserved: "unobserved",
+    blocked: "blocked",
+});
 function deliveryTargetOf(context, deliveryId) {
     return (deliveryBearingTargetOf(context.authority.loaded.aggregate.state, deliveryId) ??
         fail("not-found", "delivery-unknown", "$request.deliveryId"));
@@ -520,15 +526,15 @@ async function assertReportedCommitsKnown(context, result) {
 /**
  * 结果落账之后，把上报的提交各记成一条受管证据（ADR-0028 决定 4）：Controller 被回调唤醒时证据已经在，
  * 不必再导出 diff、预览、应用。记不下来不影响已经落账的结果——那个提交在评审单元里显示为未核实，
- * Controller 照旧可以自己登记；只有取消原样抛出。同一个提交重放时是 already-recorded。返回这一次有没有
- * 新登记：有的话事件流比导入那次提交多走了几格。
+ * Controller 照旧可以自己登记；只有取消原样抛出。同一个提交重放时是 already-recorded。返回每个上报的提交落到了
+ * 哪一类（`CommitRecording`；测试结果为 null）：有新登记的话事件流比导入那次提交多走了几格。
  */
 async function recordReportedCommitEvidence(context, result) {
     const reported = reportedCommitsOf(result);
     if (reported === null)
-        return false;
+        return null;
     const { clock, signal, writer } = context.execution;
-    let appended = false;
+    const counts = { recorded: 0, alreadyRecorded: 0, unobserved: 0, blocked: 0, failed: 0 };
     for (const commitOid of reported.commitOids.slice(0, AUTO_COMMIT_EVIDENCE_MAXIMUM)) {
         try {
             const recording = await recordManagedCommitEvidence(context.workspaceRoot, result.demandId, { repositoryId: reported.repositoryId, commitOid }, {
@@ -536,26 +542,29 @@ async function recordReportedCommitEvidence(context, result) {
                 ...(signal === undefined ? {} : { signal }),
                 writer: writer ?? null,
             });
-            appended ||= recording.status === "recorded";
+            counts[COMMIT_RECORDING_COUNT[recording.status]] += 1;
         }
         catch (error) {
             if (signal?.aborted === true)
                 throw error;
-            return appended;
+            counts.failed += 1;
+            break;
         }
     }
-    return appended;
+    const tried = Object.values(counts).reduce((sum, count) => sum + count, 0);
+    return Object.freeze({ ...counts, skipped: reported.commitOids.length - tried });
 }
 /**
- * 导入落账之后的收尾：上报的提交记成证据；又登记了证据就重读当前聚合，让 `next` 与磁盘上的评审快照对得上
- * （回执仍是导入那次提交的）；回调许可一经签发（含重放），prompt 就以文件落在 Demand 根下，目标侧助手按
+ * 导入落账之后的收尾：上报的提交记成证据，计数交给结果；又登记了证据就重读当前聚合，让 `next` 与磁盘上的评审
+ * 快照对得上（回执仍是导入那次提交的）；回调许可一经签发（含重放），prompt 就以文件落在 Demand 根下，目标侧助手按
  * `promptRef` 读取并核对摘要（K6）。
  */
 async function settleImport(context, outcome, aggregate) {
-    const appended = await recordReportedCommitEvidence(context, outcome.result);
+    const commitRecording = await recordReportedCommitEvidence(context, outcome.result);
+    const appended = (commitRecording?.recorded ?? 0) > 0;
     const current = appended ? ((await context.events.current()) ?? aggregate) : aggregate;
     await materializeDeliveryPermitPrompt(context.authority.demandRoot, "callback", outcome.callback.callbackId, outcome.callback.portablePrompt, signalOptions(context.execution.signal));
-    return current;
+    return { aggregate: current, outcome: Object.freeze({ ...outcome, commitRecording }) };
 }
 /** 落地记录比导入还晚（两个进程的钟不一致）时区间不成立，按读不全处理。 */
 function intervalHolds(from, until) {
@@ -615,7 +624,12 @@ async function replayImport(context, event) {
         fail("precondition-failed", "binding-changed", "$request.idempotencyKey");
     }
     await releaseFence(context, event.data.result.assignment.windowId, event.data.result.delivery.fence);
-    return Object.freeze({ result: event.data.result, callback: event.data.callback, window });
+    return Object.freeze({
+        result: event.data.result,
+        callback: event.data.callback,
+        window,
+        commitRecording: null,
+    });
 }
 async function decideImport(context, input, binding) {
     const target = deliveryTargetOf(context, input.deliveryId);
@@ -665,9 +679,10 @@ async function decideImport(context, input, binding) {
         pending: { result, callback: issued.callback, window: issued.window, envelope },
     };
 }
-function importBody({ result, callback, window }) {
+function importBody({ result, callback, window, commitRecording }) {
     return {
         result,
+        commitRecording,
         callback: {
             callbackId: callback.callbackId,
             permit: {
@@ -699,7 +714,7 @@ export const IMPORT_TARGET_RESULT_SPEC = {
     decide: decideImport,
     committed: async (context, { result, callback, window, envelope }) => {
         await releaseFence(context, envelope.route.windowId, result.delivery.fence);
-        return Object.freeze({ result, callback, window });
+        return Object.freeze({ result, callback, window, commitRecording: null });
     },
     replay: (context, _input, _commit, event) => replayImport(context, event),
     settle: settleImport,

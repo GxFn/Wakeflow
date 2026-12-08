@@ -55,7 +55,7 @@ async function materializedPermit(context, permit, aggregate) {
     else {
         await materializeDeliveryPermitPrompt(context.authority.demandRoot, "delivery", permit.envelope.deliveryId, permit.envelope.portablePrompt, signalOptions(context.execution.signal));
     }
-    return aggregate;
+    return { aggregate, outcome: permit };
 }
 /** 结局请求里由 Controller 报告、结局记录带着的成员（W，层次计划 §10.2）。 */
 const OUTCOME_MEMBERS = new Set(["attempt", "readback", "observedAt"]);

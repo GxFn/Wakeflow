@@ -255,8 +255,8 @@
     },
     {
       "path": "lib/application/command/demand-append-tool.js",
-      "bytes": 3376,
-      "sha256": "sha256:5f30313ac76ffe96fc670d9ac0759e72ffb4724776af9181e137d4616b7170b4",
+      "bytes": 3409,
+      "sha256": "sha256:1b3fcf44458ec44d788fa84326e0771d828621dace0a39b97375ae3d77d4a03a",
       "mode": "0644",
       "scope": "shared"
     },
@@ -388,8 +388,8 @@
     },
     {
       "path": "lib/capabilities/delivery/service.js",
-      "bytes": 68934,
-      "sha256": "sha256:a730701ed13aa0dd30f4a7f00bfae5df2bce04a39726ffc222126204b49a4505",
+      "bytes": 68955,
+      "sha256": "sha256:681a59bc79a7e32ece7f93a7ecfa310ad73654dd922d943d6d205cb8ffb44cfb",
       "mode": "0644",
       "scope": "shared"
     },
@@ -633,8 +633,8 @@
     },
     {
       "path": "lib/capabilities/result-review/service.js",
-      "bytes": 77520,
-      "sha256": "sha256:c302b1fbbec12ab12bb79b2d5dcf3cfdfc67446befa14fdad80f355b28c6e202",
+      "bytes": 78289,
+      "sha256": "sha256:70cdafbba3cc16279e09c63f636813f48e1479ba0d8cfeaac2675e7346a8e8d5",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1004,8 +1004,8 @@
     },
     {
       "path": "lib/contracts/generated/entrypoints/wakeflow-target-result-import-result.generated.js",
-      "bytes": 20254,
-      "sha256": "sha256:3c5e7f8e2e4405be7946b5c8d0550d3524b8f8ef0a6e5c01a25a88964d6d0466",
+      "bytes": 21393,
+      "sha256": "sha256:d0e8c2c3179881edcc3abbf150e2b8c09a7fc5cbafa2ef0fb9af0663dd9f702a",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1584,6 +1584,13 @@
       "scope": "shared"
     },
     {
+      "path": "lib/contracts/vocabulary/wakeflow-window-judgment.js",
+      "bytes": 2054,
+      "sha256": "sha256:9b21ce40a27b99bea31fb81a58cb5d55d983592025881b5ae5b37d9bca07fc71",
+      "mode": "0644",
+      "scope": "shared"
+    },
+    {
       "path": "lib/entrypoints/codex-wakeflow-mcp.js",
       "bytes": 1358,
       "sha256": "sha256:bfc45eb29f4e2f219cc46b5b22477522b2c4902dac580146d0daf8cd752e8f45",
@@ -1683,8 +1690,8 @@
     },
     {
       "path": "lib/entrypoints/wakeflow-tool-usage-record.js",
-      "bytes": 17688,
-      "sha256": "sha256:aea2cd89ea04395fc0539cc7b34cd9d3fcb9e13ac0118c9dab802980a0b50fff",
+      "bytes": 24255,
+      "sha256": "sha256:0297f5dd10c404c117802e5dfb4a5da551b58f5c7d0e7302f5ee1853c2aef8cd",
       "mode": "0644",
       "scope": "shared"
     },

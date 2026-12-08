@@ -5,6 +5,10 @@ import { scanPrivacyText } from "../../src/kernel/privacy-scan.js";
 import { modelTestOptions } from "../../tooling/testing/model-options.js";
 import { persistModelCounterexample } from "../support/model-counterexample.js";
 
+/**
+ * 级别 0（纯逻辑）：隐私扫描的命令模型（§13.169）；1.4.12 T0a 起经 `fc.check` 运行、失败经运行结果落盘。
+ */
+
 interface Model {
   credential: boolean;
   opaque: boolean;
@@ -82,33 +86,31 @@ test(`privacy command model: seed=${options.seed}, runs=${options.numRuns}`, (t)
       fc.nat({ max: 2048 }),
     )
     .map(([operation, position]) => new TextCommand(operation, position));
-  try {
-    fc.assert(
-      fc.property(
-        fc.commands([command], {
-          maxCommands: 24,
-          ...(options.replayPath === undefined ? {} : { replayPath: options.replayPath }),
-        }),
-        (commands) => {
-          fc.modelRun(
-            () => ({
-              model: { credential: false, opaque: false },
-              real: { text: "" },
-            }),
-            commands,
-          );
-        },
-      ),
-      {
-        seed: options.seed,
-        numRuns: options.numRuns,
-        ...(options.path === undefined ? {} : { path: options.path }),
+  const details = fc.check(
+    fc.property(
+      fc.commands([command], {
+        maxCommands: 24,
+        ...(options.replayPath === undefined ? {} : { replayPath: options.replayPath }),
+      }),
+      (commands) => {
+        fc.modelRun(
+          () => ({
+            model: { credential: false, opaque: false },
+            real: { text: "" },
+          }),
+          commands,
+        );
       },
-    );
-  } catch (error: unknown) {
-    // 反例落盘到 .build/model/，带本次 seed；回放用 WAKEFLOW_MODEL_SEED 与 WAKEFLOW_MODEL_PATH。
-    const file = persistModelCounterexample(process.cwd(), "privacy-command-model", options, error);
-    if (file !== null) t.diagnostic(`counterexample persisted: ${file}`);
-    throw error;
-  }
+    ),
+    {
+      seed: options.seed,
+      numRuns: options.numRuns,
+      ...(options.path === undefined ? {} : { path: options.path }),
+    },
+  );
+  if (!details.failed) return;
+  // 反例落盘到 .build/model/，带本次 seed；回放用 WAKEFLOW_MODEL_SEED 与 WAKEFLOW_MODEL_PATH。
+  const file = persistModelCounterexample(process.cwd(), "privacy-command-model", details);
+  if (file !== null) t.diagnostic(`counterexample persisted: ${file}`);
+  throw new Error(fc.defaultReportMessage(details), { cause: details.errorInstance });
 });

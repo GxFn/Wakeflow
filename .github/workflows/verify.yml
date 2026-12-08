@@ -62,8 +62,6 @@ jobs:
         env:
           WAKEFLOW_PROFILE: ${{ matrix.profile }}
           WAKEFLOW_TEST_CONCURRENCY: "2"
-          # 轮换的模型种子（open-items 批次 5）：每次运行一个新种子，种子进公共报告的 modelTests；反例落盘随制品上传。
-          WAKEFLOW_MODEL_SEED: ${{ github.run_number }}
           # Only a leg that names its own Node version runs the gate off the pin.
           WAKEFLOW_ALLOW_UNPINNED_NODE: ${{ matrix.node != 'pinned' && '1' || '' }}
         run: |

@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUILD_LOCK_TOKEN_VARIABLE, BuildLockError, withBuildLock } from "../build-lock.js";
 import { type ImpactedTestSelection, selectImpactedTests } from "../testing/impacted-tests.js";
-import { modelTestOptions } from "../testing/model-options.js";
+import { modelTestOptions, requireStandardModelOptions } from "../testing/model-options.js";
 import { resolveTestConcurrency } from "../testing/run-typescript-tests.js";
 import { inspectTestRecording } from "../testing/test-recording.js";
 import { privateDirectory, readBoundedFile, sha256, writeReport } from "./files.js";
@@ -202,6 +202,8 @@ export async function verifyRepository(rootInput: string, request: VerificationR
   // 整门只在 `.nvmrc` 钉住的 Node 上跑（open-items D14）：在选测试、取输入摘要、建运行目录之前就停。
   // 其余档位不拒绝，只在摘要与 stderr 里说明。
   const node = request.profile === "gate" ? requirePinnedNode(root) : inspectNodePin(root);
+  // 整门的回执代表标准的一次运行（`wf timings apply` 读它）：放大倍数、点名的性质与回放路径只给本地的聚焦运行。
+  if (request.profile === "gate") requireStandardModelOptions(process.env);
   if (node.matches === false)
     process.stderr.write(
       `wakeflow verify: running on Node ${node.running}; ${NODE_PIN_FILE} pins ${node.pinned}\n`,

@@ -52,11 +52,12 @@ test("CI retains separate platform/profile results, pins actions and uploads onl
   ok(run.includes('wf -- verify "$WAKEFLOW_PROFILE"'));
   ok(run.includes("wf -- ci export --summary .build/ci-private/summary.json"));
   equal(/(?:live attempt|create_thread|release:check|npm publish|install:check)/u.test(run), false);
-  // 模型种子按运行号轮换，反例因此可回放；本地默认种子不受影响。
+  // 门的模型种子是固定的缺省值（1.4.12 T0a）：工作流里不设任何模型选项，轮换的种子只在本地的聚焦运行里用。
   const verifyStep = steps.find((step) =>
     String(step.run ?? "").includes('wf -- verify "$WAKEFLOW_PROFILE"'),
   );
-  equal(object(verifyStep?.env).WAKEFLOW_MODEL_SEED, "${{ github.run_number }}");
+  ok(verifyStep !== undefined);
+  equal(/WAKEFLOW_MODEL_/u.test(yaml), false);
   equal(object(verifyStep?.env).WAKEFLOW_TEST_CONCURRENCY, "2");
 
   // handoff 作业：完整历史检出、同样钉死的 action、只跑只读交接检查。
@@ -164,7 +165,7 @@ test("CI retains separate platform/profile results, pins actions and uploads onl
 });
 
 test("model options are bounded, reproducible and reject malformed replay requests", () => {
-  deepEqual(modelTestOptions({}), { seed: 20261003, numRuns: 200 });
+  deepEqual(modelTestOptions({}), { seed: 20261003, numRuns: 200, scale: 1 });
   equal(modelTestOptions({ WAKEFLOW_MODEL_REPLAY_PATH: "A+/:/" }).replayPath, "A+/:/");
   deepEqual(
     modelTestOptions({
@@ -173,7 +174,7 @@ test("model options are bounded, reproducible and reject malformed replay reques
       WAKEFLOW_MODEL_PATH: "12:0:3",
       WAKEFLOW_MODEL_REPLAY_PATH: "AAAAABAAE:VF",
     }),
-    { seed: -123, numRuns: 10, path: "12:0:3", replayPath: "AAAAABAAE:VF" },
+    { seed: -123, numRuns: 10, scale: 1, path: "12:0:3", replayPath: "AAAAABAAE:VF" },
   );
   for (const input of [
     { WAKEFLOW_MODEL_SEED: "NaN" },

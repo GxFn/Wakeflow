@@ -17,6 +17,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { runToolingCli } from "../../../tooling/cli.js";
 import { applyTestDurations } from "../../../tooling/scaffold/scaffold.js";
+import { ModelOptionsError } from "../../../tooling/testing/model-options.js";
 import { proposeTestDurations } from "../../../tooling/testing/test-duration-report.js";
 import { exportCiVerification, verifyCiBundle } from "../../../tooling/verification/export-ci.js";
 import { sha256 } from "../../../tooling/verification/files.js";
@@ -31,7 +32,9 @@ import { killChildProcess, waitForChildPid } from "../../support/child-process.j
  * Git fixture leave private receipts, and the public CI export re-checks completeness from the facts
  * the receipt records (open-items W35: a quick `--changed` run that selects no tests is complete).
  * The gate profile starts only on the Node that `.nvmrc` pins (open-items D14); the refusal is
- * shown on the function and once through the real CLI process.
+ * shown on the function and once through the real CLI process. It also starts only with the
+ * standard model options (1.4.12 T0a: the default seed and runs, scale 1, no named property, no
+ * replay path).
  */
 
 const RUNNER = fileURLToPath(
@@ -256,6 +259,51 @@ test("the gate refuses a Node other than the pinned one before doing any work; t
   } finally {
     if (allow === undefined) delete process.env.WAKEFLOW_ALLOW_UNPINNED_NODE;
     else process.env.WAKEFLOW_ALLOW_UNPINNED_NODE = allow;
+  }
+});
+
+test("the gate refuses non-standard model options before doing any work; quick runs with them and its receipt records the scale and the named property", async (t) => {
+  const root = fixture(t);
+  const cancelled = new AbortController();
+  cancelled.abort();
+  const start = (profile: "gate" | "quick") =>
+    verifyRepository(root, {
+      profile,
+      files: profile === "quick" ? ["tests/case.test.ts"] : [],
+      signal: cancelled.signal,
+    });
+  const values = {
+    WAKEFLOW_MODEL_SEED: "7",
+    WAKEFLOW_MODEL_RUNS: "1000",
+    WAKEFLOW_MODEL_SCALE: "25",
+    WAKEFLOW_MODEL_ONLY: "some-property",
+    WAKEFLOW_MODEL_PATH: "3:1",
+    WAKEFLOW_MODEL_REPLAY_PATH: "A:B",
+  } as const;
+  const names = Object.keys(values) as (keyof typeof values)[];
+  const saved = names.map((name) => process.env[name]);
+  try {
+    for (const name of names) {
+      for (const other of names) delete process.env[other];
+      process.env[name] = values[name];
+      await rejects(
+        start("gate"),
+        (error: unknown) => error instanceof ModelOptionsError && error.message.includes(name),
+      );
+      equal(existsSync(path.join(root, ".build/verification")), false);
+    }
+    for (const other of names) delete process.env[other];
+    process.env.WAKEFLOW_MODEL_SCALE = "25";
+    process.env.WAKEFLOW_MODEL_ONLY = "some-property";
+    const quick = await start("quick");
+    const { modelTests } = JSON.parse(readFileSync(path.join(root, quick.receipt), "utf8"));
+    deepEqual([modelTests.scale, modelTests.only], [25, "some-property"]);
+  } finally {
+    for (const [index, name] of names.entries()) {
+      const value = saved[index];
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   }
 });
 

@@ -3,7 +3,6 @@ import { test } from "node:test";
 
 import {
   type ClearedSessionRecordFacts,
-  clearedSessionRecordKey,
   createClearedSessionLinkBuilder,
 } from "../../../src/application/observation/cleared-session-link.js";
 import {
@@ -19,6 +18,7 @@ import {
   SESSION_A,
   SESSION_B,
   SESSION_X,
+  sinceLatestEnd,
 } from "../../application/observation/cleared-session.fixture.js";
 
 /**
@@ -39,21 +39,6 @@ function statusSuccessor(
   const builder = createClearedSessionLinkBuilder(64);
   for (const record of records) builder.add(record);
   return builder.build().successorOf(SESSION_A, bound);
-}
-
-/** 助手喂给片段的那一段：绑定会话最近一条 session-end 与按记录先后排在它之后的全部记录。 */
-function sinceLatestEnd(
-  records: readonly ClearedSessionRecordFacts[],
-): readonly ClearedSessionRecordFacts[] {
-  const ends = records
-    .filter((record) => record.sessionId === SESSION_A && record.event === "session-end")
-    .sort((left, right) =>
-      clearedSessionRecordKey(left).localeCompare(clearedSessionRecordKey(right)),
-    );
-  const end = ends.at(-1);
-  if (end === undefined) return [];
-  const endKey = clearedSessionRecordKey(end);
-  return [end, ...records.filter((record) => clearedSessionRecordKey(record) > endKey)];
 }
 
 test("同一组记录：片段与 status 给出同一个接续，片段只看最近一条结束之后的那一段也一样", () => {

@@ -355,6 +355,16 @@ const LANDING_CASES: readonly LandingCase[] = [
     helper: ["second", "digest"],
   },
   {
+    // 1.4.12 T0a 评审 S3：普查的照写一份在标识这一支上的先后也钉在发布的助手上。
+    name: "the same permit's altered prompt recorded twice",
+    records: [
+      prompt("first", "2026-11-30T10:01:00.000Z", ALTERED),
+      prompt("second", "2026-11-30T10:03:00.000Z", ALTERED),
+    ],
+    server: ["first", "identity"],
+    helper: ["second", "identity"],
+  },
+  {
     name: "a record of another session",
     records: [prompt("other", "2026-11-30T10:01:00.000Z", PROMPT, OTHER_SESSION)],
     server: null,
@@ -468,6 +478,7 @@ test("落地记录：同一组记录经助手与服务端的三个调用方，�
   // "签发之前的记录"上不同；同一份 prompt 记了两次时都说落地了，只是指向不同的记录。这里钉住它，不改规则。
   deepEqual(differing, [
     "the same permit's prompt recorded twice",
+    "the same permit's altered prompt recorded twice",
     "a record before the permit was issued",
     "an intact record before the permit was issued and an altered one after",
   ]);

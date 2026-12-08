@@ -61,6 +61,7 @@ import {
 import { listFaultSuites, runFaultSuite } from "./testing/fault-suites.js";
 import { triageFlakyTests } from "./testing/flaky.js";
 import { selectImpactedTests } from "./testing/impacted-tests.js";
+import { ModelOptionsError } from "./testing/model-options.js";
 import { proposeTestDurations } from "./testing/test-duration-report.js";
 import { reportTestLevels } from "./testing/test-levels.js";
 import { exportCiVerification, verifyCiBundle } from "./verification/export-ci.js";
@@ -1031,14 +1032,15 @@ if (isMainModule(import.meta.url)) {
                   error instanceof LiveError ||
                   error instanceof CaptureError ||
                   error instanceof BuildLockError ||
-                  error instanceof NodePinError
+                  error instanceof NodePinError ||
+                  error instanceof ModelOptionsError
                 ? error.code
                 : "tooling-input-or-execution-unavailable",
         })}\n`,
       );
-      // 整门在别的 Node 上被拒绝时说出两个版本与开关；其余错误不回显输入。
+      // 整门在别的 Node 上或带着非标准的模型选项被拒绝时说出原因与开关；其余错误不回显输入。
       process.stderr.write(
-        error instanceof NodePinError
+        error instanceof NodePinError || error instanceof ModelOptionsError
           ? `wakeflow tooling: ${error.message}\n`
           : "wakeflow tooling: check arguments and repository inputs; use --help for supported commands.\n",
       );

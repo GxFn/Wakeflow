@@ -1,4 +1,7 @@
-import type { ClearedSessionRecordFacts } from "../../../src/application/observation/cleared-session-link.js";
+import {
+  type ClearedSessionRecordFacts,
+  clearedSessionRecordKey,
+} from "../../../src/application/observation/cleared-session-link.js";
 import type { HostHookEvent } from "../../../src/kernel/hook-observations.js";
 
 /**
@@ -13,6 +16,25 @@ export const SESSION_A = "aaaaaaaa-1111-4111-8111-111111111111";
 export const SESSION_B = "bbbbbbbb-2222-4222-8222-222222222222";
 export const SESSION_C = "cccccccc-3333-4333-8333-333333333333";
 export const SESSION_X = "dddddddd-4444-4444-8444-444444444444";
+
+/**
+ * 助手喂给片段的那一段（`cleared-session-records.mjs`）：会话最近一条 session-end 与按记录键（文件名的先后）排在它
+ * 之后的全部记录；没有结束时为空。向量测试与 T0a 的性质测试共用。
+ */
+export function sinceLatestEnd(
+  records: readonly ClearedSessionRecordFacts[],
+  sessionId: string = SESSION_A,
+): ClearedSessionRecordFacts[] {
+  let end: ClearedSessionRecordFacts | null = null;
+  for (const record of records) {
+    if (record.sessionId !== sessionId || record.event !== "session-end") continue;
+    if (end === null || clearedSessionRecordKey(record) > clearedSessionRecordKey(end))
+      end = record;
+  }
+  if (end === null) return [];
+  const endKey = clearedSessionRecordKey(end);
+  return [end, ...records.filter((record) => clearedSessionRecordKey(record) > endKey)];
+}
 
 /** 一天里的第 n 秒（毫秒精度的 ISO 形，与内核记录同一种写法）。 */
 function at(second: number): string {

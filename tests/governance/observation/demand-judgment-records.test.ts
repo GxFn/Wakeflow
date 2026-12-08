@@ -40,11 +40,11 @@ import {
  * later; when a decision knows the facts (stamp null, below, at and above 1.4.8, and each new member); the
  * supplement label from the record digest; bound evidence from the decision and from the report; which test
  * targets count (a retest replaces its generation, a continuation makes both history); the questions the archive
- * page lists for a real escalated archive (question, options, answer, the times Wakeflow recorded). Level 1
- * (component): nothing
- * is written, but every case reads the golden-replay corpora from disk and audits whole event streams, the work of
- * the golden replay test (level 1), and the byte-pin fixture is imported; `wf test levels` classifies the file the
- * same way, and it stays far inside the level-1 budget.
+ * page lists for a real escalated archive (question, options, answer, the times Wakeflow recorded). Level 0
+ * (pure): nothing is written and no process starts; the cases read the golden-replay corpora and the byte-pin
+ * fixture, which the testing standard counts as repository text at level 0, and audit whole event streams in
+ * memory. `wf test levels` classifies the file the same way. At about two seconds it is over the level-0 budget
+ * and stays on the over-budget list.
  */
 
 const CORPUS_ROOT = path.join(

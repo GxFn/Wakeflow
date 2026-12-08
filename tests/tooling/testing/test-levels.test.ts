@@ -12,8 +12,10 @@ import {
 } from "../../../tooling/testing/test-levels.js";
 
 /**
- * `wf test levels`（§13.206 D6）：按测试开发标准 §2 从静态事实归级，对照预算、标签与 `.load` 后缀报偏差。
- * 夹具树覆盖每一级与每一种偏差；真实仓库只断言不变量，不钉当前清单。
+ * 级别 4（维护者工具；临时目录里的夹具树，不起子进程）：`wf test levels`（§13.206 D6）按测试开发标准 §2 从静态
+ * 事实归级，对照预算、标签与 `.load` 后缀报偏差。夹具树覆盖每一级与每一种偏差，以及导入的夹具只看一跳（1.4.12
+ * 工具道：做文件系统工作或起子进程的夹具抬高导入它的测试，纯的不抬高，读不到的照旧算文件系统）；真实仓库只断言不变量，不钉
+ * 当前清单。
  */
 
 function write(root: string, relative: string, text: string): void {
@@ -40,11 +42,34 @@ function fixture(t: TestContext): string {
     "tests/capabilities/x/service.test.ts",
     'import { test } from "node:test";\nimport { f } from "./service.fixture.js";\ntest("c", () => {});\ntest("d", () => {});\n',
   );
-  write(root, "tests/capabilities/x/service.fixture.ts", "export const f = 1;\n");
+  // 做文件系统工作的夹具抬高导入它的测试；纯的夹具不抬高，它自己再导入的夹具不读（只看一跳）；读不到的夹具照旧
+  // 算文件系统。
+  write(
+    root,
+    "tests/capabilities/x/service.fixture.ts",
+    'import { mkdtempSync } from "node:fs";\nexport const f = () => mkdtempSync("x");\n',
+  );
+  write(
+    root,
+    "tests/capabilities/x/pure.fixture.ts",
+    'import { f } from "./service.fixture.js";\nexport const p = 1;\nexport const q = f;\n',
+  );
   write(
     root,
     "tests/capabilities/x/decide.test.ts",
-    'import { test } from "node:test";\ntest("e", () => {});\n',
+    'import { test } from "node:test";\nimport { p } from "./pure.fixture.js";\ntest("e", () => {});\n',
+  );
+  write(
+    root,
+    "tests/governance/x/gone.test.ts",
+    'import { test } from "node:test";\nimport { g } from "./gone.fixture.js";\ntest("o", () => {});\n',
+  );
+  // 只起子进程的夹具：子进程的记号同样从夹具里读。
+  write(root, "tests/governance/x/git.fixture.ts", 'export const r = () => runGit("status");\n');
+  write(
+    root,
+    "tests/governance/x/history.test.ts",
+    'import { test } from "node:test";\nimport { r } from "./git.fixture.js";\ntest("p", () => {});\n',
   );
   write(
     root,
@@ -117,12 +142,25 @@ test("测试级别报告：按目录与静态事实归级，预算按级别、�
   equal(levelOf("tests/scenarios/chain.test.ts"), 3);
   equal(levelOf("tests/tooling/cli.test.ts"), 4);
   equal(levelOf("tests/artifacts/plugin.test.ts"), 5);
+  equal(levelOf("tests/governance/x/gone.test.ts"), 1);
+  equal(levelOf("tests/governance/x/history.test.ts"), 1);
+  const reasonOf = (file: string) => report.files.find((record) => record.file === file)?.reason;
+  equal(
+    reasonOf("tests/governance/x/history.test.ts"),
+    "subprocess in a fixture in a component directory",
+  );
+  equal(
+    reasonOf("tests/capabilities/x/service.test.ts"),
+    "disposable filesystem in a fixture in a capability directory",
+  );
+  equal(reasonOf("tests/capabilities/x/decide.test.ts"), "no filesystem or process facts");
+  equal(reasonOf("tests/kernel/store.test.ts"), "disposable filesystem in a component directory");
   deepEqual(
     report.levels.map((level) => [level.name, level.files]),
     [
       // wrong.load.test.ts 没有任何文件系统或子进程事实，所以是 0 级——后缀不改变级别，只触发后缀不一致。
       [TEST_LEVEL_NAMES[0], 3],
-      [TEST_LEVEL_NAMES[1], 2],
+      [TEST_LEVEL_NAMES[1], 4],
       [TEST_LEVEL_NAMES[2], 2],
       [TEST_LEVEL_NAMES[3], 2],
       [TEST_LEVEL_NAMES[4], 2],
@@ -161,6 +199,8 @@ test("测试级别报告：混合文件、.load 后缀与标签的不一致、�
     "tests/capabilities/x/decide.test.ts",
     "tests/entrypoints/tool.test.ts",
     "tests/foundation/filesystem/lock.test.ts",
+    "tests/governance/x/gone.test.ts",
+    "tests/governance/x/history.test.ts",
     "tests/hosts/claude-code/asset.test.ts",
     "tests/tooling/cli.test.ts",
   ]);

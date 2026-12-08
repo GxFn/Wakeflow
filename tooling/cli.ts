@@ -43,6 +43,12 @@ import {
 } from "./metrics/demand-metrics.js";
 import { measureNextAdherence, type NextAdherenceReport } from "./metrics/next-adherence.js";
 import { measureStorageCalls, type StorageMetrics } from "./metrics/storage-metrics.js";
+import {
+  measureTranscriptTime,
+  renderTranscriptTime,
+  type TranscriptTimeReport,
+  transcriptInstant,
+} from "./metrics/transcript-time.js";
 import { measureUsage, type UsageReport } from "./metrics/usage-metrics.js";
 import {
   renderUsageReport,
@@ -116,7 +122,7 @@ npm run wf -- scaffold node --section 13.N --title TITLE [--apply]
 npm run wf -- scaffold requirement (--root WORKSPACE | --design DIR) --name NAME --title TITLE [--apply]
 npm run wf -- timings apply --receipt .build/verification/run-ID/receipt.json
 npm run wf -- metrics archive --dir ARCHIVE_REVISION_DIR
-npm run wf -- metrics transcript --input SESSION_JSONL [--since ISO_TIME] [--until ISO_TIME]
+npm run wf -- metrics transcript --input SESSION_JSONL [--since ISO_TIME] [--until ISO_TIME] [--time [--json]]
 npm run wf -- metrics storage --candidate PLUGIN_ARTIFACT --root DISPOSABLE_WORKSPACE [--tool wakeflow_NAME] [--arguments JSON] [--runs N]
 npm run wf -- metrics usage --root WORKSPACE [--since ISO_TIME] [--until ISO_TIME] [--timeline N|latest] [--scoreboard N|latest] [--candidate PLUGIN_ARTIFACT] [--json]
 npm run wf -- metrics demands --ledger LEDGER_ROOT [--candidate PLUGIN_ARTIFACT] [--json]
@@ -140,6 +146,7 @@ Mcp call starts a new stdio process on a verified artifact copy and calls one pu
 Cache refresh runs the host CLI only with --yes (uninstall, then install) and compares the cache manifest with the committed artifact; windows still need a restart or resume.
 Test flaky repeats one focused run N times under the build lock and never retries a failure away. Test levels classifies every test file by the testing standard's six levels from static facts and the duration table, naming over-budget, mixed and mis-suffixed files; it runs nothing. Atlas drift only reads the map subproject's own check.
 Metrics usage reads one workspace's private usage records (one line per public tool call, ADR-0034) and its archives, and prints numbers only: Demands are numbered by first appearance, and no Demand id or path is printed. It prints text; --json prints the same numbers as JSON. --scoreboard prints only one Demand's four numbers (stops for the user, targets accepted on their first result, median review time, publish to archive).
+Metrics transcript counts the tool calls in one host record (JSON); with --time it prints the time table of one sub-agent record instead: the wall time split into model (request to last block), model requests sent again, compaction, tools (per tool name, Bash split into npm, git and other), calls a person approved, waits by origin and an unattributed remainder, every millisecond counted once, with counts and the ten longest steps. Both read the record in chunks and print counts, tool names and durations only, never an id, path, command or content.
 Metrics demands and next read every archive of one ledger only through the compiled runtime of a plugin artifact (default: the committed Claude Code artifact), verified against its manifest: strict commit sequence, audit, judgment and route, no parser of their own. Demands computes the measurement catalogue's rows B1-B3, B5, C1-C6, D2, D4, D7 and F10; next replays each stream commit by commit for A1 and A2. Both are read-only, number Demands by archive time and print no identifier; --json carries Demand ids, so keep it under .build/.
 Scaffold writes a failing test skeleton, a gate-log section header or a Design draft pair (requirement.md and landing.md from the Design skill's own skeletons) only with --apply; timings apply rewrites the tracked duration table, which is a new repository input.
 `;
@@ -207,6 +214,7 @@ function flags(args: readonly string[]): Map<string, string[]> {
         "--slots",
         "--typed",
         "--compare",
+        "--time",
       ].includes(key) ||
       values.has(key)
     )
@@ -223,6 +231,7 @@ function flags(args: readonly string[]): Map<string, string[]> {
         "--json",
         "--begin",
         "--end",
+        "--time",
       ].includes(key)
         ? collected.length !== 0
         : collected.length === 0 || (key !== "--files" && collected.length !== 1)
@@ -900,7 +909,10 @@ async function runCatalogueMetrics(
   };
 }
 
-/** 1.4 的三个度量（归档里的手写字节数与两段时长，会话记录里的工具调用数）、存储调用数与用量报告。只读。 */
+/**
+ * 1.4 的三个度量（归档里的手写字节数与两段时长，会话记录里的工具调用数；`--time` 给一份 agent 记录的时间表）、
+ * 存储调用数与用量报告。只读。
+ */
 function runMetricsCommand(
   action: string | undefined,
   options: Map<string, string[]>,
@@ -908,6 +920,8 @@ function runMetricsCommand(
 ):
   | DemandArchiveMetrics
   | SessionCallMetrics
+  | TranscriptTimeReport
+  | ToolingText
   | Promise<UsageReport | ToolingText>
   | Promise<ArchivedDemandReport | NextAdherenceReport | ToolingText>
   | Promise<WorkspaceCensus | CatalogueTable | ToolingText>
@@ -939,16 +953,33 @@ function runMetricsCommand(
   if (action === "archive" && options.size === 1 && directory !== undefined)
     return measureArchivedDemand(path.resolve(root, directory));
   const input = options.get("--input")?.[0];
+  const time = options.has("--time");
+  const allowed = ["--input", "--since", "--until", ...(time ? ["--time", "--json"] : [])];
   if (
     action !== "transcript" ||
     input === undefined ||
-    [...options.keys()].some((key) => !["--input", "--since", "--until"].includes(key))
+    [...options.keys()].some((key) => !allowed.includes(key))
   )
     invalid();
-  return measureSessionTranscript(path.resolve(root, input), {
+  const window = {
     since: options.get("--since")?.[0] ?? null,
     until: options.get("--until")?.[0] ?? null,
-  });
+  };
+  if (!time) return measureSessionTranscript(path.resolve(root, input), window);
+  if (
+    [window.since, window.until].some(
+      (value) => value !== null && Number.isNaN(transcriptInstant(value)),
+    )
+  )
+    invalid();
+  const report = measureTranscriptTime(path.resolve(root, input), window);
+  if (options.has("--json")) return report;
+  return {
+    kind: "WakeflowToolingText",
+    schemaVersion: 1,
+    status: report.status,
+    text: renderTranscriptTime(report),
+  };
 }
 
 type CommandHandler = (

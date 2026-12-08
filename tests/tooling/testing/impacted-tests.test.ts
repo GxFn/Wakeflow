@@ -329,7 +329,8 @@ test("制品 `lib/` 的改动只选中按路径加载提交的制品的测试，
   deepEqual(selection.tests, ["tests/tooling/live/round-check.test.ts"]);
   equal(selection.fullGateRecommended, false);
 
-  // 本仓库里资源边选中的就是这五个（点名提交的制品、按路径加载它的测试）：第六个要有意加进这张表。
+  // 本仓库里资源边选中的就是这六个（点名提交的制品、按路径加载它的测试；1.4.12 工具道加了落地读取范围的那一个）：
+  // 第七个要有意加进这张表。
   const mentioners = (
     readdirSync(path.join(process.cwd(), "tests"), { recursive: true }) as string[]
   )
@@ -344,6 +345,7 @@ test("制品 `lib/` 的改动只选中按路径加载提交的制品的测试，
   deepEqual(mentioners, [
     "tests/tooling/live/round-check.test.ts",
     "tests/tooling/live/round-demand.load.test.ts",
+    "tests/tooling/live/round-landing-range.load.test.ts",
     "tests/tooling/metrics/archive-metrics.load.test.ts",
     "tests/tooling/metrics/usage-metrics.test.ts",
     "tests/tooling/metrics/workspace-census.test.ts",

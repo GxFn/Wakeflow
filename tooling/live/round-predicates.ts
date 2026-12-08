@@ -881,13 +881,16 @@ async function landing(
   const hooks = await scope.facts.hostHooks(delivery.hostId);
   if (hooks === null)
     return notObserved(assertion, { notObserved: "the hook records could not be read" });
-  // 两条落地规则读的是全部记录与全部提示记录：超过读取上限、或有读不出的文件时，落地与否都可能被没读到的记录改变
-  // （读不出的那一条可能就是准备之后的落地记录，T2 修正轮评审 MF1）。
+  // 两条落地规则读的是从开始标记之前一天起的全部记录与全部提示记录（D22）：这一行的 Demand 在开始标记之后开始，
+  // 摘要或许可标识配得上它的投递的记录不会更早，更早的记录改变不了落地与否。这个范围里超过读取上限、或有读不出的
+  // 文件时，落地与否都可能被没读到的记录改变（读不出的那一条可能就是准备之后的落地记录，T2 修正轮评审 MF1）。
   const unreadable = hooks.unreadable + hooks.promptUnreadable;
   if (!hooks.complete || !hooks.promptComplete || unreadable > 0) {
     return notObserved(assertion, {
       notObserved: `the hook records were not read completely (${unreadable} unreadable${
-        hooks.complete && hooks.promptComplete ? "" : ", more than the reader takes"
+        hooks.complete && hooks.promptComplete
+          ? ""
+          : ", more than the reader takes from a day before the run began"
       })`,
     });
   }

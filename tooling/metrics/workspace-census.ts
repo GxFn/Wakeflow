@@ -284,13 +284,18 @@ function groupBySession(
   return groups;
 }
 
+/**
+ * 一个宿主的全部记录与全部提示记录。普查不给 `since`，读保留期里的一切；`wf live check` 的落地规则给它自己读 hook
+ * 记录的起点（D22）：内核先按文件名去掉早于它的记录再计上限，`complete` 说的是这个范围。
+ */
 export async function readHostHooks(
   runtime: ArchiveRuntime,
   root: RuntimeRoot,
   hostId: string,
+  since?: string,
 ): Promise<HostHooks> {
-  const inventory = await runtime.readHookRecords(root, hostId, undefined);
-  const prompts = await runtime.readHookRecords(root, hostId, "user-prompt-submit");
+  const inventory = await runtime.readHookRecords(root, hostId, undefined, since);
+  const prompts = await runtime.readHookRecords(root, hostId, "user-prompt-submit", since);
   return {
     records: inventory.records,
     unreadable: inventory.unreadable,

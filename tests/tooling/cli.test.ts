@@ -123,6 +123,8 @@ test("wf 新命令的接线：impact tests、handoff --no-artifacts、release bu
     ["metrics", "archive"],
     ["metrics", "archive", "--dir", "x", "--since", "y"],
     ["metrics", "transcript", "--dir", "x"],
+    ["metrics", "transcript", "--input", "x", "--json"],
+    ["metrics", "transcript", "--input", "x", "--time", "--dir", "y"],
     ["metrics", "other", "--input", "x"],
     ["metrics", "storage"],
     ["metrics", "storage", "--candidate", "x"],

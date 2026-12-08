@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { forEachTranscriptEntry, toolUsesIn } from "./host-transcript.js";
 
 /**
  * Wakeflow Tooling / Metrics：1.4 开发计划第 1 节的三个度量。
@@ -253,12 +254,6 @@ function wakeflowToolName(name: string): string | undefined {
   return tail.startsWith("wakeflow_") ? tail : undefined;
 }
 
-interface ToolUse {
-  readonly id: string;
-  readonly name: string;
-  readonly command: string;
-}
-
 interface TimeWindow {
   readonly since: string | null;
   readonly until: string | null;
@@ -269,35 +264,19 @@ function inWindow(timestamp: string, window: TimeWindow): boolean {
   return window.until === null || timestamp <= window.until;
 }
 
-function toolUsesOf(line: string, window: TimeWindow): readonly ToolUse[] {
-  let entry: unknown;
-  try {
-    entry = JSON.parse(line);
-  } catch {
-    return [];
-  }
-  if (stringAt(entry, "type") !== "assistant") return [];
-  if (!inWindow(stringAt(entry, "timestamp"), window)) return [];
-  return listAt(recordAt(entry, "message"), "content")
-    .filter((item) => stringAt(item, "type") === "tool_use")
-    .map((item) => ({
-      id: stringAt(item, "id"),
-      name: stringAt(item, "name"),
-      command: stringAt(recordAt(item, "input"), "command"),
-    }));
-}
-
 /**
  * 一份宿主会话记录（JSONL）里的工具调用数。`since` 与 `until` 是 ISO 时间，只数两者之间的（含端点）；
- * 同一个调用在记录里重复出现时按调用标识去重。输出里没有任何标识或正文。
+ * 同一个调用在记录里重复出现时按调用标识去重。输出里没有任何标识或正文。记录经它唯一的读者读
+ * （`host-transcript.ts`，逐块读，大过字符串上限的记录也读得了）。
  */
 export function measureSessionTranscript(file: string, window: TimeWindow): SessionCallMetrics {
   const seen = new Set<string>();
   const byTool: Record<string, number> = {};
   let helper = 0;
   let other = 0;
-  for (const line of readFileSync(file, "utf8").split("\n")) {
-    for (const use of toolUsesOf(line, window)) {
+  forEachTranscriptEntry(file, (entry) => {
+    if (!inWindow(stringAt(entry, "timestamp"), window)) return;
+    for (const use of toolUsesIn(entry)) {
       if (seen.has(use.id)) continue;
       seen.add(use.id);
       const wakeflow = wakeflowToolName(use.name);
@@ -305,7 +284,7 @@ export function measureSessionTranscript(file: string, window: TimeWindow): Sess
       else if (use.name === "Bash" && HELPER_COMMAND.test(use.command)) helper += 1;
       else other += 1;
     }
-  }
+  });
   const wakeflowTotal = Object.values(byTool).reduce((sum, count) => sum + count, 0);
   return {
     kind: "WakeflowSessionCallMetrics",

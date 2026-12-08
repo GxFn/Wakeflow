@@ -74,8 +74,9 @@ export interface TestLevelsReport {
 const MCP_PATTERN =
   /wakeflow-public-mcp-server\.fixture\.js|createCodexWakeflowMcpServer|createClaudeCodeWakeflowMcpServer/u;
 const FILESYSTEM_PATTERN =
-  /mkdtempSync|disposableRoot\(|createPreparedWorkspaceStore|DISPOSABLE_ROOT_OPTIONS|useDisposableDurability\(\)|RootedDirectory\.open\(|\.fixture\.js"/u;
+  /mkdtempSync|disposableRoot\(|createPreparedWorkspaceStore|DISPOSABLE_ROOT_OPTIONS|useDisposableDurability\(\)|RootedDirectory\.open\(/u;
 const PROCESS_PATTERN = /from "node:child_process"|runGit\(|writeFakeCli\(/u;
+const FIXTURE_IMPORT_PATTERN = /from "(\.{1,2}\/[^"]*\.fixture)\.js"/gu;
 const TEST_CALL_PATTERN = /^\s*(?:test|it)\(/gmu;
 const TAG_PATTERN = /loadSensitive\(/gu;
 const CAPABILITY_DIRECTORIES = /^tests\/(?:capabilities|workspace|hosts|configuration)\//u;
@@ -103,7 +104,28 @@ function collectTestSources(root: string): readonly string[] {
   return files.sort();
 }
 
-function classify(file: string, text: string): Readonly<{ level: TestLevel; reason: string }> {
+/**
+ * 测试导入的夹具各自的源文字，只看一跳：夹具自己再导入的夹具不读。读不到的夹具（不在、不是 `.fixture.ts`）为 null，
+ * 按做文件系统的工作算，与收窄之前"导入夹具即一次性文件系统"的归级相同。
+ */
+function fixtureTexts(root: string, file: string, text: string): readonly (string | null)[] {
+  return [...text.matchAll(FIXTURE_IMPORT_PATTERN)].map((match) => {
+    try {
+      return readFileSync(
+        path.resolve(path.dirname(path.join(root, file)), `${match[1] as string}.ts`),
+        "utf8",
+      );
+    } catch {
+      return null;
+    }
+  });
+}
+
+function classify(
+  file: string,
+  text: string,
+  fixtures: readonly (string | null)[],
+): Readonly<{ level: TestLevel; reason: string }> {
   if (file.startsWith("tests/scenarios/")) return { level: 3, reason: "scenario chain" };
   if (file.startsWith("tests/tooling/")) return { level: 4, reason: "tooling directory" };
   if (/^tests\/(?:artifacts|codegen|release)\//u.test(file)) {
@@ -112,12 +134,20 @@ function classify(file: string, text: string): Readonly<{ level: TestLevel; reas
   if (file.startsWith("tests/entrypoints/") || MCP_PATTERN.test(text)) {
     return { level: 3, reason: "public tools through an MCP client" };
   }
-  const filesystem = FILESYSTEM_PATTERN.test(text);
-  const subprocess = PROCESS_PATTERN.test(text);
-  if (!filesystem && !subprocess) return { level: 0, reason: "no filesystem or process facts" };
-  const facts = [filesystem ? "disposable filesystem" : null, subprocess ? "subprocess" : null]
-    .filter((fact) => fact !== null)
-    .join(" + ");
+  // 夹具只带进它自己做的文件系统与子进程工作（同样的两类记号）；纯的夹具不抬高导入它的测试。
+  const sign = (pattern: RegExp, name: string): string | null => {
+    if (pattern.test(text)) return name;
+    const inFixture = fixtures.some((fixture) =>
+      fixture === null ? pattern === FILESYSTEM_PATTERN : pattern.test(fixture),
+    );
+    return inFixture ? `${name} in a fixture` : null;
+  };
+  const filesystem = sign(FILESYSTEM_PATTERN, "disposable filesystem");
+  const subprocess = sign(PROCESS_PATTERN, "subprocess");
+  if (filesystem === null && subprocess === null) {
+    return { level: 0, reason: "no filesystem or process facts" };
+  }
+  const facts = [filesystem, subprocess].filter((fact) => fact !== null).join(" + ");
   if (CAPABILITY_DIRECTORIES.test(file))
     return { level: 2, reason: `${facts} in a capability directory` };
   return { level: 1, reason: `${facts} in a component directory` };
@@ -142,7 +172,7 @@ function recordFor(
   durations: ReadonlyMap<string, number>,
 ): TestLevelRecord {
   const text = readFileSync(path.join(root, file), "utf8");
-  const { level, reason } = classify(file, text);
+  const { level, reason } = classify(file, text, fixtureTexts(root, file, text));
   const chain = file.startsWith("tests/scenarios/");
   const loadSuffix = file.endsWith(".load.test.ts");
   return Object.freeze({

@@ -37,10 +37,11 @@ import type { LiveRound, LiveRow } from "./round-vocabulary.js";
  * 写法读（`kind: WakeflowWorkClaimForcedRelease`，只取窗口与时刻）。绑定与认领只来自标记的快照：判定从不读"此刻"。
  *
  * - **每种来源读全了没有**（"判决只能建立在读到的东西上"）：hook 记录从开始标记之前一天读起（内核超过读取上限时
- *   留下文件名最早的那些，从开始标记读起让这一轮自己的记录在里面），超过上限或有读不出的文件为没读全；用量有写入方
- *   丢掉的、读不出的行或写满的月文件为没读全；助手的记录（运行时至多读 256 条、读不出的不报）按目录里的文件名个数
- *   比对；强制释放的回执超过读取上限或有读不出的为没读全；有一个 Demand 读不出（或没有一个事件）时，按次序点名的
- *   Demand 未观察。判决怎么用它在 `round-predicates.ts` 的 `verdictOnRead`。
+ *   留下文件名最早的那些，从开始标记读起让这一轮自己的记录在里面），超过上限或有读不出的文件为没读全；落地规则读的
+ *   全部记录与全部提示记录从同一个起点读（D22：这一轮的 Demand 都在开始标记之后开始，配得上它们投递的记录不会
+ *   更早）；用量有写入方丢掉的、读不出的行或写满的月文件为没读全；助手的记录（运行时至多读 256 条、读不出的
+ *   不报）按目录里的文件名个数比对；强制释放的回执超过读取上限或有读不出的为没读全；有一个 Demand 读不出（或没有
+ *   一个事件）时，按次序点名的 Demand 未观察。判决怎么用它在 `round-predicates.ts` 的 `verdictOnRead`。
  * - **段**：从这一行的标记到下一条标记。最后一行之后没有结束标记时这一行未观察（"没有结束标记"），段是空的也未
  *   观察。标记带了驱动者打的那句话的摘要时，起点移到 Controller 槽的会话里、标记之后 120 秒内且早于下一条标记的、
  *   摘要相同的那条提示记录上；否则用驱动者的时刻，回执写明是哪一种。
@@ -248,7 +249,7 @@ export async function readCheckFacts(
     hostHooks: (hostId) => {
       let found = hostHooks.get(hostId);
       if (found === undefined) {
-        found = readHostHooks(runtime.archive, root, hostId).catch(() => null);
+        found = readHostHooks(runtime.archive, root, hostId, since).catch(() => null);
         hostHooks.set(hostId, found);
       }
       return found;

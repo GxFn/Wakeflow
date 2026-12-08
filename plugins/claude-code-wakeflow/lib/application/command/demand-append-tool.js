@@ -35,7 +35,7 @@ export function defineDemandAppendTool(contract, spec) {
                 : await spec.settle(scope, result.outcome, result.aggregate);
             return { ...result, aggregate };
         });
-        const routed = await deriveDemandRouteNext(scope.authority.demandRoot, { ...scope.authority.loaded, aggregate: appended.aggregate }, { errorPath: "$request.demandId", signal: execution.signal });
+        const routed = await deriveDemandRouteNext(scope.authority.demandRoot, scope.authority.ledgerRoot, { ...scope.authority.loaded, aggregate: appended.aggregate }, { errorPath: "$request.demandId", signal: execution.signal });
         const blockers = spec.nextBlockers?.(appended.outcome) ?? [];
         return contract.admitResult({
             kind: spec.kind,

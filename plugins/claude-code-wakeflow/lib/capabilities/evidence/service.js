@@ -411,7 +411,7 @@ async function recoverEvidence(context, demandId) {
 }
 /** 变更后的 `next` 直接来自当前 Controller 路由；证据记录本身不改变前沿。 */
 async function nextAfterMutation(context, demandId) {
-    return withDemandContext(context, demandId, (demand) => deriveDemandRouteNext(demand.demandRoot, demand.loaded, {
+    return withDemandContext(context, demandId, (demand) => deriveDemandRouteNext(demand.demandRoot, demand.ledgerRoot, demand.loaded, {
         errorPath: "$request.demandId",
         signal: context.options.signal,
     }));

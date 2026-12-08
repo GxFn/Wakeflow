@@ -39,6 +39,13 @@ export function currentTestTargetsOf(state) {
     return state.targetTasks.filter((target) => target.workType === "test" && !historical.includes(target.targetTaskId));
 }
 /**
+ * 实现规划仍被接纳：没有待消费的复测，当前测试代际里也没有 test 目标——测试一旦开始，这一代不再接受新的实现包。
+ * 聚合的规划转换与 Controller 路由的规划缺口读这同一条（tasking 的准入另按目标逐条点名同样的两件事）。
+ */
+export function implementationPlanningAdmitted(state) {
+    return state.pendingTestRetest === undefined && currentTestTargetsOf(state).length === 0;
+}
+/**
  * Demand 当前的目标：没有被替换的实现目标，加上当前测试代际里没有收尾的 test 目标（产品缺陷修复或合同替换收掉的
  * 代际不算，`isClosedTestGenerationPhase`）。验收覆盖（只数其中已接受的）、required-evidence 门与完成的转换
  * 读的是这同一份：后来的记录替换掉的包不再算数（1.4.11 B7b）。

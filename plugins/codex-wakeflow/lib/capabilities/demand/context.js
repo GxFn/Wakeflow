@@ -150,7 +150,7 @@ async function archivedNext(context, demandId, archive) {
 export async function nextAfterMutation(context, demandId) {
     const handle = await openDemandHandle(context, demandId, { reload: true });
     if (handle !== null) {
-        return deriveDemandRouteNext(handle.demandRoot, handle.loaded, {
+        return deriveDemandRouteNext(handle.demandRoot, context.ledgerRoot, handle.loaded, {
             errorPath: "$demandRoot",
             signal: context.signal,
         });

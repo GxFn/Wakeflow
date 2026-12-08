@@ -90,9 +90,9 @@ A small one-repository change the user asks you for directly skips steps 3 to
 
 Call `wakeflow_plan_target_task`. You write the goal, the boundary, the
 completion expectation and the acceptance anchors; Wakeflow derives the window,
-the environment and the baselines. Anchors must point at acceptance-criteria
-items that exist in the package - an invented one is refused. When the package
-asks for user review of the plan, show it before apply. Depth: `references/planning-and-delivery.md`.
+the environment and the baselines. Anchors must name criteria the package has -
+an invented one is refused; a planning step's `uncovered` lists the unanchored ones.
+Show the plan before apply if the package asks for user review. Depth: `references/planning-and-delivery.md`.
 
 ### Step 7 - Prepare the delivery
 

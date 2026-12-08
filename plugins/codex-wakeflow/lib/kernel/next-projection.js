@@ -123,6 +123,9 @@ export const NEXT_FRONTIER_TABLE = Object.freeze({
     "requirement-authoring": { owner: "user", tool: null },
     // 接手的工具随记录的种类而变，由调用处从 `DEMAND_RECOVERY_TOOLS` 取。
     "demand-recovery": { owner: "controller", tool: null },
+    // 一个 Demand 的规划事实读不出（需求或 supplement 的成员核对不上、活目标的包不在，1.4.12 批 N1）：路由不带
+    // 它们建，下一步是去 verify 看哪一处读不出；阻塞项带读不出的原因。
+    "planning-facts-unreadable": { owner: "controller", tool: "wakeflow_verify" },
 });
 function isWakeflowFrontier(kind) {
     return Object.hasOwn(NEXT_FRONTIER_TABLE, kind);
@@ -196,15 +199,23 @@ function subjectOf(route, first) {
     };
 }
 /**
- * `work-available` 时的下一步：第一个目标没有被阻塞项点名的前沿（open-items H15）。路由的前沿按目标标识排序（顺序
- * 进路由摘要，这里不动它），第一个可能正是一个搁置着的目标——它在等，别的目标还能动，`next` 不该指着它的评审决定。
- * 没有目标的前沿（Demand 一级）不会被点名；每个前沿都被点名时照旧取第一个。
+ * `work-available` 时的下一步。规则（1.4.12 批 N1，只写在这里）：能动的目标前沿里先取责任方是 Controller 的那个，没有
+ * 就取第一个能动的；一个目标前沿都没有时（还没有目标，或目标都已接受、取代）才取路由的第一个前沿，即 Demand 一级的
+ * 那个（例如规划缺口）。能动指目标没有被阻塞项点名（open-items H15）；路由的前沿按目标标识排序（顺序进路由摘要，这里
+ * 不动它）。规划缺口属于整个 Demand、说不出该落在哪个仓库，目标还开着时它只列出、不被选中：在那个目标的仓库里
+ * 那时规划会被拒（`lineage-replacement-required`），或只能取代一个只差做完的目标；别的仓库里规划是接纳的，路由却
+ * 说不出缺的条目属于它。目标前沿都被点名时路由是 blocked，走不到这里；万一走到，照旧取第一个。表里没有的种类归
+ * Controller。
  */
 function movableFrontier(route, first) {
     const named = new Set(route.blockers.flatMap((blocker) => blocker.targetTaskId === undefined ? [] : [blocker.targetTaskId]));
-    if (named.size === 0)
+    const targetFrontiers = route.frontiers.filter((frontier) => frontier.target !== undefined);
+    if (targetFrontiers.length === 0)
         return first;
-    return (route.frontiers.find((frontier) => frontier.target === undefined || !named.has(frontier.target.targetTaskId)) ?? first);
+    const movable = targetFrontiers.filter((frontier) => frontier.target !== undefined && !named.has(frontier.target.targetTaskId));
+    const controllerOwned = movable.find((frontier) => !isWakeflowFrontier(frontier.kind) ||
+        NEXT_FRONTIER_TABLE[frontier.kind].owner === "controller");
+    return controllerOwned ?? movable[0] ?? first;
 }
 export function deriveNextProjection(route) {
     const blockers = Object.freeze(route.blockers.map((blocker) => blocker.kind));

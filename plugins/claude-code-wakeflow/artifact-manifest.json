@@ -152,8 +152,8 @@
     },
     {
       "path": "skills/wakeflow-controller/SKILL.md",
-      "bytes": 16256,
-      "sha256": "sha256:e76753083c72a0bc755604ae5bab010c1aacf9ef4968b7e97e1c1667fe444ee4"
+      "bytes": 16273,
+      "sha256": "sha256:1b4e45dcdd388f6f782fce0b7ea506890d08484672fa8b9cc36edccc3cb70973"
     },
     {
       "path": "skills/wakeflow-controller/references/desktop-flow.md",
@@ -177,8 +177,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/planning-and-delivery.md",
-      "bytes": 25666,
-      "sha256": "sha256:a4d4cb2b25391e2f9fe2981ac0a84e676655b7ef695952e10f0c8a7362bbaddc"
+      "bytes": 26136,
+      "sha256": "sha256:8d41acabffb5e9828be89caaedc191212d11aed0e74c911eaeb22c3f7dbb7f19"
     },
     {
       "path": "skills/wakeflow-controller/references/refusals.md",
@@ -332,8 +332,8 @@
     },
     {
       "path": "lib/application/command/demand-append-tool.js",
-      "bytes": 3348,
-      "sha256": "sha256:b38aba40af1826130555b989d34c44e9661469489b25e0515d5bd5b4193d5b59",
+      "bytes": 3376,
+      "sha256": "sha256:5f30313ac76ffe96fc670d9ac0759e72ffb4724776af9181e137d4616b7170b4",
       "mode": "0644",
       "scope": "shared"
     },
@@ -353,8 +353,8 @@
     },
     {
       "path": "lib/application/observation/active-projection-facts.js",
-      "bytes": 15192,
-      "sha256": "sha256:5e407237424519cec645e57589e367b97f77e17ca498494403e7c901512b635e",
+      "bytes": 15145,
+      "sha256": "sha256:76d4941da8f44bda273329e0c76efb7b0b865aea404b30be136ab3be4e6a469a",
       "mode": "0644",
       "scope": "shared"
     },
@@ -437,8 +437,8 @@
     },
     {
       "path": "lib/application/observation/workspace-observation.js",
-      "bytes": 37733,
-      "sha256": "sha256:2529e60cda04faf08f8be780878be301f1173ef18a294046c68af8a443e56659",
+      "bytes": 37813,
+      "sha256": "sha256:bfdad7122546fab1d7b7ee987d991e0f2a40787f14443ebd4f89310e34dfdc58",
       "mode": "0644",
       "scope": "shared"
     },
@@ -486,8 +486,8 @@
     },
     {
       "path": "lib/capabilities/demand/context.js",
-      "bytes": 6829,
-      "sha256": "sha256:b0da3118018cef8bdcc6705d2bf37909c845f181da9ee0097f231db0d5e0877c",
+      "bytes": 6849,
+      "sha256": "sha256:55c5dda0ca51fe1e6905568bdd13cca496221b0d215f1f860c453d01fe4d8e41",
       "mode": "0644",
       "scope": "shared"
     },
@@ -584,8 +584,8 @@
     },
     {
       "path": "lib/capabilities/evidence/service.js",
-      "bytes": 21158,
-      "sha256": "sha256:7d11b5987f0f2b58e2dcf4fdc33590c034bd91aefaab978f7371a3eb03166c8b",
+      "bytes": 21177,
+      "sha256": "sha256:bf012b5b614d11af3fc6f0bff48777914ccafdf3412d43731a01f87ed9819b6a",
       "mode": "0644",
       "scope": "shared"
     },
@@ -612,8 +612,8 @@
     },
     {
       "path": "lib/capabilities/observation/service.js",
-      "bytes": 81649,
-      "sha256": "sha256:5b21fe08aa7030de4d086fd33546ec3496b21673e1f60177a0c7a644be4a131d",
+      "bytes": 81683,
+      "sha256": "sha256:a4bae0472167260629163c281338113d24529e5b3c3dd00ecdb8f1b6b3828805",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1067,8 +1067,8 @@
     },
     {
       "path": "lib/contracts/generated/entrypoints/wakeflow-status-result.generated.js",
-      "bytes": 38846,
-      "sha256": "sha256:43604d5d3da3c1024543ce7e8609dcc5a23734dfd82c8b98d5ad07651f51a631",
+      "bytes": 39514,
+      "sha256": "sha256:6cceec5e8689d8dde06a33cb5c6ed1a653f1f4a6fcfddfbb16c186bd6dafa1fd",
       "mode": "0644",
       "scope": "shared"
     },
@@ -2334,8 +2334,8 @@
     },
     {
       "path": "lib/governance/controller/demand-controller-route.js",
-      "bytes": 17216,
-      "sha256": "sha256:746912947f653544b75a0573386f9cf0311cb98a85545f911eea1229ddd1f7ce",
+      "bytes": 23991,
+      "sha256": "sha256:27de0c972a31caa90c91e84c8d2c70706ff73d9970433301c96bee8be5565f03",
       "mode": "0644",
       "scope": "shared"
     },
@@ -2376,8 +2376,8 @@
     },
     {
       "path": "lib/governance/demand/demand-acceptance-coverage.js",
-      "bytes": 7136,
-      "sha256": "sha256:c74764c032f914f29d4e28ec9123b4788ad999c440676ff6b764698a7b93f753",
+      "bytes": 7860,
+      "sha256": "sha256:0f51632b4fc2fe813be4582509132f976fa74a2b2bce0a3515cf7c65c18365d5",
       "mode": "0644",
       "scope": "shared"
     },
@@ -2431,6 +2431,13 @@
       "scope": "shared"
     },
     {
+      "path": "lib/governance/demand/demand-planning-facts.js",
+      "bytes": 2502,
+      "sha256": "sha256:0ba8ec9069db218b9d5bda1d4d6bc943680e36463c156fad92e93e06f11cfb7c",
+      "mode": "0644",
+      "scope": "shared"
+    },
+    {
       "path": "lib/governance/demand/demand-post-acceptance-route.js",
       "bytes": 16123,
       "sha256": "sha256:44f56ff992275fe9cb8f4a826e6418fb518f8315bc5944964beeca317b7708ac",
@@ -2446,8 +2453,8 @@
     },
     {
       "path": "lib/governance/demand/demand-result-review-snapshot.js",
-      "bytes": 14184,
-      "sha256": "sha256:cc2fedf564f2c83efba82b6b6e7388f8d8c34b6ab4755819fe72483b353e3c37",
+      "bytes": 14897,
+      "sha256": "sha256:158d5bbdf160de4920f2a2de027a023c21bbc1969a07a3198b42eb11572767c1",
       "mode": "0644",
       "scope": "shared"
     },
@@ -2656,15 +2663,15 @@
     },
     {
       "path": "lib/governance/demand/model/demand-aggregate-state-lifecycle.js",
-      "bytes": 18986,
-      "sha256": "sha256:85c02e7b71e6687c4f8cc1aec0947b5b07fcb7f3b7bac7bd58cbee5155d5febc",
+      "bytes": 18967,
+      "sha256": "sha256:4a475a30f9b0a681c15ccfa847dfffafd8c9d03440f704b1a9b503e5d8131b14",
       "mode": "0644",
       "scope": "shared"
     },
     {
       "path": "lib/governance/demand/model/demand-aggregate-state-model.js",
-      "bytes": 4192,
-      "sha256": "sha256:ef150fc4226c9f77311c0efcc1be2caff637e132e4640005d711de5383eb90fa",
+      "bytes": 4662,
+      "sha256": "sha256:c3beba708b810df31d25ed5ec74b909fe4f5635a69984653333cd2db12288187",
       "mode": "0644",
       "scope": "shared"
     },
@@ -3496,8 +3503,8 @@
     },
     {
       "path": "lib/kernel/next-projection.js",
-      "bytes": 11775,
-      "sha256": "sha256:afa7aa8f65c482970e9f76fa749fef4b3e06d5477ed05e2e948ef7b3ff9b3d45",
+      "bytes": 12980,
+      "sha256": "sha256:d6573d21613abd891a54a5f5629ea1cd9b4b407e5408a1d696b46c1c9e5ee9a0",
       "mode": "0644",
       "scope": "shared"
     },
@@ -7808,8 +7815,8 @@
     },
     {
       "path": "skills/wakeflow-controller/SKILL.md",
-      "bytes": 16256,
-      "sha256": "sha256:e76753083c72a0bc755604ae5bab010c1aacf9ef4968b7e97e1c1667fe444ee4",
+      "bytes": 16273,
+      "sha256": "sha256:1b4e45dcdd388f6f782fce0b7ea506890d08484672fa8b9cc36edccc3cb70973",
       "mode": "0644",
       "scope": "agent-text"
     },
@@ -7843,8 +7850,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/planning-and-delivery.md",
-      "bytes": 25666,
-      "sha256": "sha256:a4d4cb2b25391e2f9fe2981ac0a84e676655b7ef695952e10f0c8a7362bbaddc",
+      "bytes": 26136,
+      "sha256": "sha256:8d41acabffb5e9828be89caaedc191212d11aed0e74c911eaeb22c3f7dbb7f19",
       "mode": "0644",
       "scope": "agent-text"
     },

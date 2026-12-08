@@ -24,12 +24,12 @@ import { scanWakeflowLegacyResidue, } from "../../workspace/wakeflow-legacy-resi
 import { inspectWakeflowWindowHostBindingInventory } from "../../workspace/window-runtime/wakeflow-window-host-binding-store.js";
 import { compileWakeflowWindowHostBindingStoreAuthority } from "../../workspace/window-runtime/wakeflow-window-host-binding-store-authority.js";
 import { inspectWakeflowWindowRuntimeProjectionSet } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
-import { buildDemandControllerRoute, } from "../../governance/controller/demand-controller-route.js";
+import { routeAndNextOf, } from "../../governance/controller/demand-controller-route.js";
 import { closeDemandOperationRoot, openDemandOperationRoot, } from "../../governance/demand/demand-operation-authority-context.js";
 import { loadDemandEventSourcingRootAuthority, } from "../../governance/demand/event-sourcing/demand-event-sourcing-root-authority.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
 import { derivePodState } from "../../governance/pod/pod-state.js";
-import { readDemandResultReviewSnapshot, } from "../../governance/demand/demand-result-review-snapshot.js";
+import { readDemandResultReviewSources, } from "../../governance/demand/demand-result-review-snapshot.js";
 import { observeArchivedDemands, } from "../../governance/observation/archived-demand-observation.js";
 import { WAKEFLOW_OBSERVATION_POLICY, } from "./observation-policy.js";
 import { observeRepositoryPointers, } from "./repository-pointer-observation.js";
@@ -120,21 +120,22 @@ async function listActiveDemandIds(root, signal) {
     })
         .sort();
 }
-async function observeDemand(root, store, demandId, signal) {
+async function observeDemand(root, ledgerRoot, store, demandId, signal) {
     let demandRoot = null;
     try {
         demandRoot = await openDemandOperationRoot(root, demandId);
         const loaded = await loadDemandEventSourcingRootAuthority(demandRoot, store, signalOptions(signal));
-        const reviewSnapshot = await readDemandResultReviewSnapshot(demandRoot, signalOptions(signal));
-        const route = buildDemandControllerRoute(loaded, reviewSnapshot);
+        const sources = await readDemandResultReviewSources(demandRoot, signalOptions(signal));
+        const { route, next } = await routeAndNextOf(ledgerRoot, loaded, sources, signal);
         return Object.freeze({
             demandId,
             status: "observed",
             issue: null,
             cause: null,
             loaded,
-            reviewSnapshot,
+            reviewSnapshot: sources.snapshot,
             route,
+            next,
         });
     }
     catch (error) {
@@ -149,6 +150,7 @@ async function observeDemand(root, store, demandId, signal) {
             loaded: null,
             reviewSnapshot: null,
             route: null,
+            next: null,
         });
     }
     finally {
@@ -160,7 +162,7 @@ async function observeDemands(root, ledgerRoot, signal) {
     const store = new LedgerAuthorityStore(ledgerRoot);
     const demands = [];
     for (const demandId of await listActiveDemandIds(root, signal)) {
-        demands.push(await observeDemand(root, store, demandId, signal));
+        demands.push(await observeDemand(root, ledgerRoot, store, demandId, signal));
     }
     return Object.freeze(demands);
 }

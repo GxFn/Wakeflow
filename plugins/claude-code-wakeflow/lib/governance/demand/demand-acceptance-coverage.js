@@ -62,7 +62,7 @@ export async function readRequirementPackageItems(ledgerRoot, lineage, signal) {
     }
 }
 /** 任务包引用的那条验收项的标签：引用必须指向已核对的某个需求包的验收标准一节，否则是引用漂移。 */
-function coveredCriterionLabel(packages, requirementRef) {
+export function coveredCriterionLabel(packages, requirementRef) {
     const referenced = packages.find((entry) => entry.recordDigest === requirementRef.recordDigest);
     if (referenced === undefined || requirementRef.sectionAnchor !== "acceptance-criteria") {
         fail("precondition-failed", "coverage-reference-drift", "$coverage");
@@ -70,20 +70,32 @@ function coveredCriterionLabel(packages, requirementRef) {
     return acceptanceCriterionLabel(referenced.requirementId, requirementRef.itemId);
 }
 /**
- * 从不可变需求与已接受目标派生覆盖，不改变聚合或旧状态摘要。验收全集是源需求的条目加上历次
- * requirement-supplement 续接并入的 supplement 包的条目（Q7 裁决）；引用按记录摘要认包，supplement 包的条目
- * 写作 `<requirementId>/ac-N`。
+ * Demand 的验收全集：源需求的条目加上历次 requirement-supplement 续接并入的 supplement 包的条目（Q7 裁决），按并入
+ * 顺序，每份从已核对的不可变正文读出（漂移的三种拒绝指到 `$coverage`）。覆盖门与 Controller 路由的规划缺口读这一份。
  */
-export async function readDemandAcceptanceCoverage(demandRoot, ledgerRoot, loaded, signal) {
+export async function readDemandCoveragePackages(ledgerRoot, loaded, signal) {
     const options = signal === undefined ? {} : { signal };
     const store = new LedgerAuthorityStore(ledgerRoot);
-    const state = loaded.aggregate.state;
     const packages = [
         await coveragePackage(store, ledgerRoot, loaded.identity.source, null, options),
     ];
-    for (const supplement of state.supplements ?? []) {
+    for (const supplement of loaded.aggregate.state.supplements ?? []) {
         packages.push(await coveragePackage(store, ledgerRoot, supplement, supplement.requirementId, options));
     }
+    return Object.freeze(packages);
+}
+/** 验收全集的标签，按需求包与条目的顺序：源需求的写作 `ac-N`，supplement 包的写作 `<requirementId>/ac-N`。 */
+export function coverageCriterionLabels(packages) {
+    return Object.freeze(packages.flatMap((entry) => entry.itemIds.map((itemId) => acceptanceCriterionLabel(entry.requirementId, itemId))));
+}
+/**
+ * 从不可变需求与已接受目标派生覆盖，不改变聚合或旧状态摘要。验收全集见 `readDemandCoveragePackages`；引用按记录
+ * 摘要认包。
+ */
+export async function readDemandAcceptanceCoverage(demandRoot, ledgerRoot, loaded, signal) {
+    const options = signal === undefined ? {} : { signal };
+    const state = loaded.aggregate.state;
+    const packages = await readDemandCoveragePackages(ledgerRoot, loaded, signal);
     const implemented = new Set();
     const tested = new Set();
     // 当前目标里已接受的（required-evidence 门读同一份当前目标，1.4.11 B7b）。
@@ -101,7 +113,7 @@ export async function readDemandAcceptanceCoverage(demandRoot, ledgerRoot, loade
         }
     }
     const required = loaded.authority.testingDecision.mode === "real-environment" ? tested : implemented;
-    const criteria = packages.flatMap((entry) => entry.itemIds.map((itemId) => acceptanceCriterionLabel(entry.requirementId, itemId)));
+    const criteria = coverageCriterionLabels(packages);
     return Object.freeze({
         total: criteria.length,
         implementationCovered: Object.freeze(criteria.filter((label) => implemented.has(label))),

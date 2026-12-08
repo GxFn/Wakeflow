@@ -1,6 +1,6 @@
 import { isClosedTestGenerationPhase, TEST_CONTRACT_DECISION_OPTIONS, TEST_CONTRACT_REPLACEMENT_OPTION, } from "../../../contracts/vocabulary/wakeflow-target-phases.js";
 import { computeTaskPackageDigest } from "../../tasking/task-package.js";
-import { currentTargetsOf, currentTestTargetsOf, fail, } from "./demand-aggregate-state-model.js";
+import { currentTargetsOf, currentTestTargetsOf, fail, implementationPlanningAdmitted, } from "./demand-aggregate-state-model.js";
 import { compareText, computeDemandAggregateStateDigest, parseDemandAggregateState, } from "./demand-aggregate-state-wire.js";
 /** `lifecycle.demand-escalated.v1`：活动 Demand 进入等待决定；同一时刻只能有一个未回答的升级。 */
 export function escalateDemandAggregateState(current, escalation, escalationEventId) {
@@ -280,9 +280,8 @@ function planTestTargetTask(current, taskPackage) {
 }
 /** 规划一个实现目标：没有待复测、没有测试目标；带替代谱系时把被替代的目标标成 superseded。 */
 function planImplementationTargetTask(current, taskPackage) {
-    if (current.pendingTestRetest !== undefined || currentTestTargetsOf(current).length > 0) {
+    if (!implementationPlanningAdmitted(current))
         fail("transition", "$state/targetTasks");
-    }
     const superseded = applyLineage(current, taskPackage);
     const nextTargetTasks = [
         ...current.targetTasks.map((entry) => entry.targetTaskId === superseded ? supersedeTarget(entry, taskPackage.targetTaskId) : entry),

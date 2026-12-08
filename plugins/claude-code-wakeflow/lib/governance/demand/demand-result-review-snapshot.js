@@ -203,13 +203,13 @@ export function buildDemandResultReviewSnapshotFromHistory(sources) {
     });
 }
 /**
- * 完整审计一个已经打开的Demand Event Sourcing根，并返回零写的当前结果审查快照。
+ * 完整审计一个已经打开的Demand Event Sourcing根，返回审计出的历史与由它建的零写快照。
  */
-export async function readDemandResultReviewSnapshot(root, options) {
+export async function readDemandResultReviewSources(root, options) {
     const signal = options?.signal;
-    let sources;
+    let history;
     try {
-        sources = await new DemandEventSourcingRepository(root).auditTargetResultHistory(signal === undefined ? undefined : { signal });
+        history = await new DemandEventSourcingRepository(root).auditTargetResultHistory(signal === undefined ? undefined : { signal });
     }
     catch (error) {
         if (error instanceof DemandEventSourcingRepositoryError) {
@@ -222,7 +222,13 @@ export async function readDemandResultReviewSnapshot(root, options) {
         }
         throw error;
     }
-    return buildDemandResultReviewSnapshotFromHistory(sources);
+    return Object.freeze({ history, snapshot: buildDemandResultReviewSnapshotFromHistory(history) });
+}
+/**
+ * 完整审计一个已经打开的Demand Event Sourcing根，并返回零写的当前结果审查快照。
+ */
+export async function readDemandResultReviewSnapshot(root, options) {
+    return (await readDemandResultReviewSources(root, options)).snapshot;
 }
 /**
  * 工具读快照的唯一入口：快照重建不出时（快照自己的错误或它下面任何模块的错误）只有一个公开回答，
@@ -230,8 +236,15 @@ export async function readDemandResultReviewSnapshot(root, options) {
  * （`causeReason`，open-items G17）。中止与非模块错误照原样上抛。
  */
 export async function readDemandResultReviewSnapshotAt(root, path, signal) {
+    return answeredAt(path, () => readDemandResultReviewSnapshot(root, signal === undefined ? undefined : { signal }));
+}
+/** 同一个公开回答（`io-failure/result-review-snapshot`，位置是 `path`），交回历史与快照两样。 */
+export async function readDemandResultReviewSourcesAt(root, path, signal) {
+    return answeredAt(path, () => readDemandResultReviewSources(root, signal === undefined ? undefined : { signal }));
+}
+async function answeredAt(path, read) {
     try {
-        return await readDemandResultReviewSnapshot(root, signal === undefined ? undefined : { signal });
+        return await read();
     }
     catch (error) {
         if (error instanceof ModuleError) {

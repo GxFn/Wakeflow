@@ -1,6 +1,5 @@
 import { inspectActiveProjectionTargets, renderActiveProjectionFiles, } from "../../workspace/active-projection/active-projection.js";
 import { WakeflowError } from "../../kernel/error.js";
-import { deriveNextProjection } from "../../kernel/next-projection.js";
 import { currentTestTargetsOf, } from "../../governance/demand/model/demand-aggregate-state-model.js";
 import { openUserQuestionsOf } from "../../governance/observation/demand-user-questions.js";
 import { repositoryBranchesComplete } from "./repository-pointer-observation.js";
@@ -108,10 +107,13 @@ export function unmergedAcceptedFacts(observation) {
     return Object.freeze([...active, ...archived]);
 }
 function demandFacts(demand, podName, windowTitles) {
-    if (demand.loaded === null || demand.route === null || demand.reviewSnapshot === null)
+    if (demand.loaded === null ||
+        demand.route === null ||
+        demand.next === null ||
+        demand.reviewSnapshot === null)
         return null;
     const state = demand.loaded.aggregate.state;
-    const next = deriveNextProjection(demand.route);
+    const next = demand.next;
     return Object.freeze({
         demandId: demand.demandId,
         title: demand.loaded.identity.title,

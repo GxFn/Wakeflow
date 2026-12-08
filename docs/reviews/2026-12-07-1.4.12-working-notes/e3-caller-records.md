@@ -31,8 +31,8 @@ Read-only check, 2026-12-07 (Opus, effort high). Nothing was changed anywhere ex
 - Records: 829 lines in `calls-2026-11.jsonl` + `calls-2026-12.jsonl`, 0 malformed;
   2026-11-30T04:29Z .. 2026-12-07T09:28Z. Versions: 1.4.6 50, 1.4.7 105, 1.4.8 32, 1.4.9 32, 1.4.10 167,
   1.4.11 443. Days with calls: 11-30, 12-01, 12-02, 12-07.
-- Config now: one pod, `main`, placement `primary`; 8 windows (controller `window_afa4699e…`, design
-  `window_c8e06eef…`, 5 product, test `window_016a1774…`). `pods/` receipt dir empty.
+- Config now: one pod, `main`, placement `primary`; 8 windows (controller, design
+ , 5 product, test). `pods/` receipt dir empty.
 
 | role | pod | recognised | calls | tools |
 |---|---|---|---|---|
@@ -56,7 +56,7 @@ Read-only check, 2026-12-07 (Opus, effort high). Nothing was changed anywhere ex
   05:41:07 (both from controller/primary), closed by two close preview/apply pairs 06:49:43-06:50:55
   (those four calls unrecognised). It is gone from the config now. Traces of it: the helper launched ONE
   window at 05:41:35 into a product-repository git worktree (cwd ending `wakeflow-r1411`), tmux session
-  `wakeflow-r1411`; panes records name it `window_9f8066f3…`, the only window id in any record that the
+  `wakeflow-r1411`; panes records name it, the only window id in any record that the
   config no longer has; one `register` at 05:41:43 and one `decommission` at 06:50:39 match it. Its role
   is product (a worktree cwd; `derivePodWorktrees` gives worktrees to product windows only). No helper,
   hook or binding record names any other pod window: the pod's Controller (and Design, Test) were never
@@ -68,8 +68,8 @@ Read-only check, 2026-12-07 (Opus, effort high). Nothing was changed anywhere ex
 
 - Records: 89 lines in `calls-2026-12.jsonl`, 0 malformed; 2026-12-02T01:12Z .. 2026-12-07T11:31Z.
   Versions: 1.4.9 27 (12-02), 1.4.10 5 + 1.4.11 57 (all 12-07, from 09:53Z).
-- Config now: one pod, `main`, `primary`; 5 windows (controller `window_cbba9873…`, design
-  `window_35f33971…`, product `window_499c06f1…` and `window_2f82fa6c…`, test `window_3cf6dfd0…`).
+- Config now: one pod, `main`, `primary`; 5 windows (controller, design
+ , product and, test).
   `pods/` receipt dir empty. No helper/hook record names a window outside the config.
 
 | role | pod | recognised | calls | tools |

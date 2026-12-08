@@ -118,3 +118,13 @@ H31, L03 E3, L03 C1, the caller's pod once ruled.
   Answered 2026-12-07: yes for both ("按你建议的，两处都默认自己的执行组").
 - Told, not asked (changeable): decision 4 (an ask instead of a rendered archive), decision 7 (nothing at dispatch),
   decision 8 (no effort step), decision 6 (`--text` stays).
+
+## Amendments (2026-12-07, when the batch briefs were written)
+
+- **Decision 11 lands with its use, in E3b.** The batch table put the helper's no-phrase form of `--undo-clear` in E3c
+  and its use by the judgment in E3b, which runs first: a judgment step would have named a helper form that does not
+  exist yet, and E3b's walk-out test runs the real helper. The form (tmux helper, `helpers:build`) moves to E3b.
+- **Decision 17 is dropped for this version.** The step input's `condition` had one reader, the desktop renderer's
+  archive step, and decision 4 removed that step. Nothing in 1.4.12 reads the judgment's condition below the
+  application layer, so the member is not added and the list of conditions stays where it is. It moves to the
+  contracts vocabulary with the batch that gives it a reader (register X44, the candidate archive step).

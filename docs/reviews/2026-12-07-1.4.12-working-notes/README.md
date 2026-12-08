@@ -16,6 +16,6 @@
 | [t0b-second-look.md](./t0b-second-look.md) | 1.4.12 T0b - second look at the fix pass | 87 |
 | [e3-design.md](./e3-design.md) | 1.4.12 batch E3 - design note: windows, pods and the desktop transport | 335 |
 | [e3-critique.md](./e3-critique.md) | Critique of the E3 design note (adversarial, read-only) | 220 |
-| [e3-decisions.md](./e3-decisions.md) | E3: the maintainer's decisions on the design note and its critique (2026-12-07) | 120 |
+| [e3-decisions.md](./e3-decisions.md) | E3: the maintainer's decisions on the design note and its critique (2026-12-07) | 130 |
 | [e3-caller-records.md](./e3-caller-records.md) | E3a fact check: has a worktree pod's Controller ever been recognised by the server? | 99 |
 | [codex-host-worktree-study.md](./codex-host-worktree-study.md) | Codex host and product worktrees - what the host can do today (read-only study, 2026-12-07) | 114 |

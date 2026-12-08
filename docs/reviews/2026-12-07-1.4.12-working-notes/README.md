@@ -31,3 +31,5 @@
 | [t0c-test-second-look.md](./t0c-test-second-look.md) | 第 T0c 批改正之后的复看：再改三处才落地（第二次记结局的处置；给 E1a 与 E3b 的笔记） | 148 |
 | [r-review.md](./r-review.md) | 第 R 批（用量行记下工具说了什么）的独立评审：3 处必须改（槽里的仓库部分与裁决 4 不合、第二个读者把 verify 的 next 当成 Demand 的一步、新测试写了 hook 记录约定拒绝的记录）、3 处应改、5 处小问题 | 180 |
 | [r-second-look.md](./r-second-look.md) | 第 R 批改正之后的复看：再改四处才落地（槽的窗口离开配置之后数到别的窗口、补记里一句错的话、建立 Demand 的应用那一行不带 Demand、三个没有测试能发现的筛子） | 145 |
+| [tooling-review.md](./tooling-review.md) | 工具线（时间去向表、现场判定的读取范围、分级工具）的独立评审：3 处必须改（被工具结束的一轮不算结束、七条没有测试能发现的规则）、5 处应改、6 处小问题 | 172 |
+| [tooling-second-look.md](./tooling-second-look.md) | 工具线改正之后的复看：再改两处才落地（断流的错误条目算作重发的请求；等待的起点没有测试能发现） | 148 |

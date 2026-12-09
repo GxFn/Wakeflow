@@ -1,3 +1,4 @@
+import { callerControllerPodId } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
@@ -57,13 +58,32 @@ export async function activeDemandOnPod(context, podId, excluding) {
         throw error;
     }
 }
-/** 请求缺省指向 primary pod；配置里不存在的 podId 在阻塞项里报出，不在这里抛。 */
+async function openCreateContext(root, execution) {
+    const context = await openSliceContext(root, execution);
+    return Object.freeze({
+        ...context,
+        callerPodId: callerControllerPodId(context.snapshot, execution.caller),
+    });
+}
+/**
+ * 请求的 pod：显式的 `podId` 优先；省略时是认出的 Controller 自己的 pod（`callerControllerPodId`，只给这份配置里
+ * 有的 pod），否则 primary pod——缺省从不报 `pod-unknown`；显式的、配置里不存在的 podId 在阻塞项里报出，不在这里抛。
+ */
 function requestedPod(context, podId) {
-    const requestedPodId = podId ?? context.snapshot.indexes.primaryPod.pod.podId;
-    const pod = Object.hasOwn(context.snapshot.indexes.podById, requestedPodId)
-        ? context.snapshot.indexes.podById[requestedPodId]
-        : undefined;
+    const { podById, primaryPod } = context.snapshot.indexes;
+    const requestedPodId = podId ?? context.callerPodId ?? primaryPod.pod.podId;
+    const pod = Object.hasOwn(podById, requestedPodId) ? podById[requestedPodId] : undefined;
     return Object.freeze({ requestedPodId, pod: pod ?? null });
+}
+/**
+ * 预览说出 Demand 开在哪个 pod，只在它不是 primary pod 时说（与计划同一个 `requestedPod`）：没有这一项的预览是给 primary
+ * pod 的——认不出调用者时也是这样，Controller 由此知道要显式传 `podId`。别的调用者的预览与此前逐字节相同。
+ */
+function previewPod(context, podId) {
+    const { pod } = requestedPod(context, podId);
+    return pod === null || pod.placement === "primary"
+        ? {}
+        : { pod: Object.freeze({ podId: pod.podId, name: pod.name }) };
 }
 /** Demand 身份原样带着的请求成员（W，层次计划 §10.2）。 */
 const DEMAND_TEXT_MEMBERS = new Set(["title", "goal", "completionDefinition"]);
@@ -378,7 +398,7 @@ export const CREATE_DEMAND_SPEC = {
     scope: "shared",
     directApply: true,
     operationIdField: "operationId",
-    open: (root, _request, _host, execution) => openSliceContext(root, execution),
+    open: (root, _request, _host, execution) => openCreateContext(root, execution),
     close: closeSliceContext,
     privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
     plan: planCreate,
@@ -389,9 +409,10 @@ export const CREATE_DEMAND_SPEC = {
         previewKind: "WakeflowDemandCreationPreview",
         mutationKind: "WakeflowDemandCreationMutation",
         schemaVersion: WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
-        previewBody: (_context, request, { facts }) => ({
+        previewBody: (context, request, { facts }) => ({
             demandId: facts.demandId,
             requirementId: request.requirementId,
+            ...previewPod(context, request.podId),
         }),
         mutation: async (context, { outcome }) => ({
             body: { disposition: outcome.disposition, publication: outcome.publication },

@@ -197,7 +197,8 @@ export function registerWakeflowPublicMcpCatalog(server, tools, runtime, options
             try {
                 // 按窗口角色的归属表（ADR-0020 决定 3）：认得出调用方角色而工具不归它时，在任何读写之前拒绝。
                 await authorizeCall?.(tool.name, request, signal);
-                // 这个服务进程属于哪个窗口（1.4.10）：只交给切片作窗口判断的旁证与用量记录的角色，不拒绝任何调用。
+                // 这个服务进程属于哪个窗口（1.4.10）：交给切片作窗口判断的旁证、Controller 缺省的 pod 与用量记录的角色；
+                // 认不出不是拒绝的理由。
                 caller = (await callerWindows?.resolve(requestRoot(request))) ?? null;
                 result = successfulToolResult(await tool.run(runtime, request, Object.freeze({
                     signal,

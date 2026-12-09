@@ -1,5 +1,5 @@
 import path from "node:path";
-import { readWakeflowConfigAuthoritySnapshot, WAKEFLOW_CONFIG_FILE_REF, WAKEFLOW_DETACHED_CONFIG_FILE_REF, } from "../../configuration/wakeflow-config-authority-snapshot.js";
+import { callerControllerPodId, readWakeflowConfigAuthoritySnapshot, WAKEFLOW_CONFIG_FILE_REF, WAKEFLOW_DETACHED_CONFIG_FILE_REF, } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import { closeWakeflowWorkspaceAuthority, openWakeflowWorkspaceAuthority, } from "../../configuration/wakeflow-workspace-authority.js";
 import { parseWakeflowDurableIdOfKindOrNull, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
@@ -37,7 +37,7 @@ import { inspectWakeflowWorkspaceCoreLayout, WakeflowWorkspaceCoreLayoutInspecti
 import { isWakeflowWindowCarriedSessionValueName } from "../../workspace/wakeflow-window-session-values.js";
 import { compileWakeflowWindowLaunchIntents, computeWakeflowWindowLaunchExecutionDigest, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
 import { STATUS_CONTRACT, VERIFY_CONTRACT, WAKEFLOW_OBSERVATION_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
-import { capStatusList, controllerLaunchWindows, controllerRestartWindows, DETACHED_WORKSPACE_NEXT, deriveNextActions, deriveServerRuntime, deriveWorkspaceGates, detachedWorkspaceGates, hostAssetsNeedRepair, nextFromActions, projectionFreshness, STATUS_LIST_MAXIMUMS, summarizeGates, verifyNext, withGateRepairs, } from "./decide.js";
+import { capStatusList, controllerLaunchWindows, controllerRestartWindows, DETACHED_WORKSPACE_NEXT, deriveNextActions, deriveServerRuntime, deriveWorkspaceGates, detachedWorkspaceGates, hostAssetsNeedRepair, callerNextFromActions, projectionFreshness, STATUS_LIST_MAXIMUMS, summarizeGates, verifyNext, withGateRepairs, } from "./decide.js";
 /** status 的残留列表上限（wire 的 maxItems）；超出只报略去的条数。 */
 const MAINTENANCE_RESIDUES_MAXIMUM = 64;
 const RESIDUE_NAME_MAXIMUM = 128;
@@ -386,7 +386,7 @@ async function demandRecoveries(context, journals) {
     const demands = domain.value ?? [];
     const journalIds = new Set(journals?.demandIds ?? []);
     const recoveries = new Map();
-    const ask = async (demandId, reading, streamRevision) => {
+    const ask = async (demandId, reading, streamRevision, podId) => {
         const route = await inspectDemandRecoveryRoute(context.root, context.ledgerRoot, demandId, reading, signalOptions(context.options.signal));
         if (route === null)
             return;
@@ -395,14 +395,15 @@ async function demandRecoveries(context, journals) {
             tool: demandRecoveryTool(route),
             reason: demandRecoveryReason(route),
             streamRevision,
+            podId,
         }));
     };
     for (const demand of demands) {
         if (demand.loaded === null) {
-            await ask(demand.demandId, { root: "unloadable" }, null);
+            await ask(demand.demandId, { root: "unloadable" }, null, null);
         }
         else if (loadedRootNeedsAsking(context, demand.loaded, journalIds)) {
-            await ask(demand.demandId, demandRootReadingOf(demand.loaded), demand.loaded.aggregate.streamRevision);
+            await ask(demand.demandId, demandRootReadingOf(demand.loaded), demand.loaded.aggregate.streamRevision, demand.loaded.identity.podId);
         }
     }
     const active = new Set(demands.map((demand) => demand.demandId));
@@ -411,7 +412,7 @@ async function demandRecoveries(context, journals) {
         withoutRoot.add(owner);
     for (const demandId of [...withoutRoot].sort()) {
         if (!active.has(demandId))
-            await ask(demandId, { root: "absent" }, null);
+            await ask(demandId, { root: "absent" }, null, null);
     }
     return recoveries;
 }
@@ -463,7 +464,11 @@ async function lifecycleResidueNeedsMaintenance(context, journals) {
 }
 function recoveryActions(recoveries) {
     return [...recoveries.values()]
-        .map((recovery) => ({ demandId: recovery.demandId, tool: recovery.tool }))
+        .map((recovery) => ({
+        demandId: recovery.demandId,
+        tool: recovery.tool,
+        podId: recovery.podId,
+    }))
         .sort((left, right) => left.demandId.localeCompare(right.demandId));
 }
 /** status 带 demandId 时的下一步：这个 Demand 的恢复出口；根读得出才带 subject。 */
@@ -1063,6 +1068,7 @@ function nextActionInput(context, runtime, recoveries, lifecycleResidue, routes)
         return [
             {
                 demandId: demand.demandId,
+                podId: demand.loaded.identity.podId,
                 placement,
                 disposition: demand.route.disposition,
                 frontier: next.frontier,
@@ -1111,7 +1117,7 @@ function nextActionInput(context, runtime, recoveries, lifecycleResidue, routes)
         // 比 `claims[].orphan` 窄：只点 release-claim 也会放行的孤儿（`releasableOrphanWorkClaims`），否则这一步会以
         // `claim-active` 被拒；标记与 work-claims 门照旧报那个更宽的事实。
         orphanClaimWindows: releasableOrphanWorkClaims(observation, context.current.hostId).map((claim) => claim.windowId),
-        pendingPackages: pendingPackagesOf(observation.board.value?.states ?? []),
+        pendingPackages: pendingPackagesOf(observation),
         claimablePodIds: claimablePodIdsOf(observation),
         // 读不出的活动 Demand（又没有恢复记录）与域：不是空闲（L12 D2）。
         unavailableDemands: (observation.demands.value ?? [])
@@ -1124,13 +1130,22 @@ function nextActionInput(context, runtime, recoveries, lifecycleResidue, routes)
         projectionPagesUnsafe: projectionPagesUnsafe(context),
     });
 }
-/** 看板顺序里的 pending 包，各带并入的目标与父需求是否撤回了（L12 D5、H37）。 */
-function pendingPackagesOf(states) {
+/**
+ * 看板顺序里的 pending 包，各带并入的目标与父需求是否撤回了（L12 D5、H37）；并入的目标的 pod 取自归档观察已经读过的
+ * 清单（`podIdByDemandId`），没读到就不带——不知道。
+ */
+function pendingPackagesOf(observation) {
+    const states = observation.board.value?.states ?? [];
+    const podIdByDemandId = observation.archives.value?.podIdByDemandId ?? {};
     return pendingInBoardOrder(states).map((state) => {
         const attachTo = supplementAttachTarget(states, state);
+        const podId = typeof attachTo === "string" && Object.hasOwn(podIdByDemandId, attachTo)
+            ? podIdByDemandId[attachTo]
+            : undefined;
         return {
             requirementId: state.requirementId,
             ...(attachTo === undefined ? {} : { attachToDemandId: attachTo }),
+            ...(podId === undefined ? {} : { podId }),
             ...(parentWithdrawalOf(states, state) === null ? {} : { stranded: true }),
         };
     });
@@ -1270,9 +1285,17 @@ async function assembleStatus(context, request) {
         ? NO_DEMAND_RECOVERIES
         : await demandRecoveries(context, journals);
     const routes = windowRoutesOf(context, await windowJudgmentsOf(context, runtime));
-    const actions = context.detached
-        ? []
-        : deriveNextActions(nextActionInput(context, runtime, recoveries, await lifecycleResidueNeedsMaintenance(context, journals), routes));
+    const unscoped = context.detached
+        ? null
+        : nextActionInput(context, runtime, recoveries, await lifecycleResidueNeedsMaintenance(context, journals), routes);
+    // 认出的 Controller 的 pod（ADR-0010 D3）：它自己 pod 的事排在前面、`next` 取它自己 pod 的第一项；别的调用者照旧。
+    const input = unscoped === null
+        ? null
+        : {
+            ...unscoped,
+            callerPodId: callerControllerPodId(context.snapshot, context.options.caller),
+        };
+    const actions = input === null ? [] : deriveNextActions(input);
     const section = await routeSection(context, request.demandId, recoveries);
     const claims = claimViews(observation);
     const repositories = repositoryViews(observation);
@@ -1341,7 +1364,8 @@ async function assembleStatus(context, request) {
         policy: observation.policy,
         route: section.route,
         archive: section.archive,
-        next: section.next ?? (context.detached ? DETACHED_WORKSPACE_NEXT : nextFromActions(actions)),
+        next: section.next ??
+            (input === null ? DETACHED_WORKSPACE_NEXT : callerNextFromActions(input, actions)),
         nextActions: actions,
     };
 }

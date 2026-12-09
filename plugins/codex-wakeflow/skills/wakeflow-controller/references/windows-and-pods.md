@@ -315,9 +315,9 @@ main checkout; every other pod works in a worktree.
    recover before doing anything else.
 
 While a pod is open, its Controller claims its own package from the shared
-board with that pod's `podId` (a claim without one goes to the primary pod)
-and passes its own `demandId` to status: the primary pod's Demand, listed
-first, is not its to advance. One Demand per Controller still holds. Between archiving a pod's Demand
+board and passes its own `demandId` to status. A claim whose preview names no
+pod opens in the primary pod; passing the pod's `podId` chooses another. One
+Demand per Controller still holds. Between archiving a pod's Demand
 and closing the pod, `wakeflow_status` lists the branches its accepted results
 left unmerged (`source: archived`).
 

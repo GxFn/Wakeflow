@@ -25,6 +25,7 @@ export const ARCHIVED_DEMAND_SCAN_MAXIMUM = 64;
 const ARCHIVED_DEMAND_MANIFEST_SCAN_MAXIMUM = 1024;
 const NOTHING_TO_SCAN = Object.freeze({
     demands: Object.freeze([]),
+    podIdByDemandId: Object.freeze({}),
     scanned: 0,
     skipped: 0,
     unreadable: 0,
@@ -86,11 +87,15 @@ export async function observeArchivedDemands(ledgerRoot, candidates, worktreePod
     const manifestScan = ordered.slice(0, limits.manifests);
     let skipped = ordered.length - manifestScan.length;
     const demands = [];
+    const podIdByDemandId = {};
     let scanned = 0;
     let unreadable = 0;
     for (const candidate of manifestScan) {
         try {
             const located = await locateLatestDemandArchive(ledgerRoot, candidate.demandId, signal);
+            if (located !== null && located.podId !== null) {
+                podIdByDemandId[candidate.demandId] = located.podId;
+            }
             if (located === null || located.podId === null || !worktreePodIds.has(located.podId)) {
                 continue;
             }
@@ -107,5 +112,11 @@ export async function observeArchivedDemands(ledgerRoot, candidates, worktreePod
             unreadable += 1;
         }
     }
-    return Object.freeze({ demands: Object.freeze(demands), scanned, skipped, unreadable });
+    return Object.freeze({
+        demands: Object.freeze(demands),
+        podIdByDemandId: Object.freeze(podIdByDemandId),
+        scanned,
+        skipped,
+        unreadable,
+    });
 }

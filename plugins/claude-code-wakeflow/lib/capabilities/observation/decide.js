@@ -173,10 +173,27 @@ function windowRouteActions(windows) {
     const summary = controllerRestartWindows(early).length > 0 ? [tableAction("window-artifact-stale", null)] : [];
     return Object.freeze({ early: [...summary, ...routes(early)], late: routes(late) });
 }
-/** 被打断的 Demand 事务各出一条恢复动作，按 demandId；接手的工具随记录的种类而变。 */
-function demandRecoveryActions(recoveries) {
+/**
+ * 一项 Demand 的事属于认出的 Controller 自己的 pod：没有认出的 Controller 时一切都算；pod 不知道的（根读不出的
+ * 恢复）也算——被打断的事务不对任何 Controller 藏起来。
+ */
+function ownPod(callerPodId, podId) {
+    if (callerPodId === undefined || callerPodId === null)
+        return true;
+    return podId === undefined || podId === null || podId === callerPodId;
+}
+/** 排序键：认出的 Controller 自己 pod 的在前，其余保持原来的次序（没有认出的 Controller 时次序不变）。 */
+function ownPodFirst(callerPodId, left, right) {
+    return Number(!ownPod(callerPodId, left)) - Number(!ownPod(callerPodId, right));
+}
+/**
+ * 被打断的 Demand 事务各出一条恢复动作：认出的 Controller 自己 pod 的在前，再按 demandId；接手的工具随记录的种类
+ * 而变。
+ */
+function demandRecoveryActions(recoveries, callerPodId) {
     return [...recoveries]
-        .sort((left, right) => left.demandId.localeCompare(right.demandId))
+        .sort((left, right) => ownPodFirst(callerPodId, left.podId, right.podId) ||
+        left.demandId.localeCompare(right.demandId))
         .map((recovery) => tableAction(DEMAND_RECOVERY_FRONTIER, recovery.demandId, { tool: recovery.tool }));
 }
 /** 孤儿工作认领各出一条恢复动作，按 windowId（R25）。 */
@@ -190,12 +207,17 @@ function podWindowRegistrationActions(unregisteredWindows) {
         .sort((left, right) => left.windowId.localeCompare(right.windowId))
         .map((window) => tableAction("pod-window-registration", window.windowId));
 }
-/** 活动 Demand 前沿，primary 先、再按 demandId；正在恢复的 Demand 不在这里。 */
-function demandFrontierActions(demands, recovering) {
+/**
+ * 活动 Demand 前沿：认出的 Controller 自己 pod 的在前，再 primary 先、再按 demandId；正在恢复的 Demand 不在这里。
+ */
+function demandFrontierActions(demands, recovering, callerPodId) {
     const actions = [];
     const ordered = demands
         .filter((demand) => !recovering.has(demand.demandId))
         .sort((left, right) => {
+        const own = ownPodFirst(callerPodId, left.podId, right.podId);
+        if (own !== 0)
+            return own;
         if (left.placement !== right.placement)
             return left.placement === "primary" ? -1 : 1;
         return left.demandId.localeCompare(right.demandId);
@@ -220,10 +242,11 @@ function demandFrontierActions(demands, recovering) {
  * 顺序：制品过期（用户）> 宿主资产待修或维护协议欠一步（维护，先于窗口重启）> 窗口路线的前一段（`windowRouteActions`：
  * 过期与持有认领的不在场窗口、被清空、检出没了、换了对话；在投递之前，投递会落进一个证明不了落地或使用者的另一段对话
  * 的窗口；归使用者的那几条不挡 Controller 自己的事）> 维护（只在维护修得了时，L12 D1）> 被打断的 Demand 事务的恢复
- * （按 demandId）> 孤儿工作认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 > 活动 Demand 前沿（primary 先，
- * 再按 demandId）> 读不出的 Demand 与域 > 不在场而不持有认领的窗口 > 待认领需求包（看板顺序）> 空闲时的起草 > 派生
- * 页面的提醒；去重，上限 64。除 Demand 前沿外，每一条的责任方与工具都取自 `next` 表（`tableAction`）。使用者在窗口里
- * 有意改的东西（模型、权限模式）不出动作：status 只在窗口的 `session` 里如实报出它们（使用者 2026-12-01）。
+ * （认出的 Controller 自己 pod 的先，再按 demandId）> 孤儿工作认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 >
+ * 活动 Demand 前沿（认出的 Controller 自己 pod 的先，再 primary 先，再按 demandId）> 读不出的 Demand 与域 > 不在场
+ * 而不持有认领的窗口 > 待认领需求包（看板顺序）> 空闲时的起草 > 派生页面的提醒；去重，上限 64。除 Demand 前沿外，
+ * 每一条的责任方与工具都取自 `next` 表（`tableAction`）。使用者在窗口里有意改的东西（模型、权限模式）不出动作：
+ * status 只在窗口的 `session` 里如实报出它们（使用者 2026-12-01）。
  */
 export function deriveNextActions(input) {
     const actions = [];
@@ -243,12 +266,12 @@ export function deriveNextActions(input) {
     actions.push(...windows.early);
     if (input.maintenance)
         actions.push(maintenance);
-    const recoveries = demandRecoveryActions(input.recoveries ?? []);
+    const recoveries = demandRecoveryActions(input.recoveries ?? [], input.callerPodId);
     actions.push(...recoveries);
     const recovering = new Set(recoveries.map((recovery) => recovery.subject));
     actions.push(...orphanClaimActions(input.orphanClaimWindows ?? []));
     actions.push(...podWindowRegistrationActions(input.unregisteredWindows));
-    actions.push(...demandFrontierActions(input.demands, recovering));
+    actions.push(...demandFrontierActions(input.demands, recovering, input.callerPodId));
     // 读不出的 Demand 与域不是"空闲"（1.4.12 批 E2a，L12 D2）：去 verify 看哪一处读不出。
     for (const demandId of [...(input.unavailableDemands ?? [])].sort()) {
         actions.push(tableAction("demand-unavailable", demandId));
@@ -297,6 +320,29 @@ export function capStatusList(entries, maximum) {
         entries: Object.freeze(entries.slice(0, maximum)),
         omitted: Math.max(0, entries.length - maximum),
     });
+}
+/**
+ * 认出的 Controller 的 `next`：动作里它自己 pod 的第一项。别的 pod 的 Demand 的事（前沿、决定、恢复，以及并入别的 pod
+ * 已归档 Demand 的 supplement 包）照列而不作头；需求包的认领只在它的 pod 能认领时作头（`claimablePodIds` 有它，或
+ * 名单读不出）；pod 不知道的事与其余动作（制品、维护、窗口路线、认领恢复、登记、读不出的、起草）对谁都可以作头。
+ * 没有这样一项时是没有它的一步（`NO_NEXT`）。别的调用者取头项（`nextFromActions`）。
+ */
+export function callerNextFromActions(input, actions) {
+    const callerPodId = input.callerPodId ?? null;
+    if (callerPodId === null)
+        return nextFromActions(actions);
+    const others = new Set([
+        ...[...input.demands, ...(input.recoveries ?? [])]
+            .filter((entry) => !ownPod(callerPodId, entry.podId))
+            .map((entry) => entry.demandId),
+        ...input.pendingPackages
+            .filter((entry) => !ownPod(callerPodId, entry.podId))
+            .map((entry) => entry.requirementId),
+    ]);
+    const claimable = input.claimablePodIds ?? null;
+    const canClaim = claimable === null || claimable.includes(callerPodId);
+    return nextFromActions(actions.filter((action) => !(action.subject !== null && others.has(action.subject)) &&
+        (action.reason !== "requirement-claim" || canClaim)));
 }
 /** 不带 demandId 的 `next`：头项动作；没有动作即无前沿。 */
 export function nextFromActions(actions) {

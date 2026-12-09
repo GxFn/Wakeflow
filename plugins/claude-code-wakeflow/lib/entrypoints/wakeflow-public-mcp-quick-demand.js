@@ -3,14 +3,16 @@ import { PREPARE_DELIVERY_TOOL } from "../capabilities/delivery/tool.js";
 import { CREATE_DEMAND_TOOL } from "../capabilities/demand/tool.js";
 import { INSPECT_BOARD_TOOL, PUBLISH_REQUIREMENT_TOOL } from "../capabilities/requirement/tool.js";
 import { PLAN_TARGET_TASK_TOOL } from "../capabilities/tasking/tool.js";
-import { failWakeflowConfigAuthority, readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../configuration/wakeflow-config-authority-snapshot.js";
+import { callerControllerPodId, failWakeflowConfigAuthority, readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../configuration/wakeflow-config-authority-snapshot.js";
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../foundation/crypto/sha256.js";
 import { RootedDirectory, RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
 import { signalOptions } from "../foundation/node/abort-signal.js";
 import { truncateToCodePoints } from "../foundation/text/bounded-text.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
+import { parseWakeflowDurableIdOfKindOrNull } from "../contracts/identity/wakeflow-durable-id.js";
 import { assertNoActiveDemand } from "../governance/demand/publication/demand-active-guard.js";
+import { readPodWorktreeReceipt } from "../governance/pod/pod-worktree-receipts.js";
 import { fail, failWithBlockers, toWakeflowError, WakeflowError } from "../kernel/error.js";
 import { isMarkdownFenceLine } from "../kernel/markdown-sections.js";
 import { nextAt } from "../kernel/next-projection.js";
@@ -141,13 +143,19 @@ function documentsOf(language, title, request, criteria, repositoryLabel) {
     ].join("\n");
     return Object.freeze({ requirement, landing });
 }
-/** 结构性前提：仓库在配置里、主 pod 里恰好一个根是它的 product 窗口、有设计面、有 Controller 窗口。 */
-function topologyOf(snapshot, repositoryId) {
+/**
+ * 结构性前提：仓库在配置里、计划的 pod 开着（关闭中的 pod 在发布之前就报 `pod-closing`，与建 Demand 同一个原因）、
+ * 它里面恰好一个根是这个仓库的 product 窗口、有设计面、有 Controller 窗口。计划的 pod 是认出的 Controller 自己的
+ * pod（`callerControllerPodId`），否则主 pod。
+ */
+function topologyOf(snapshot, repositoryId, callerPodId) {
     const model = snapshot.model;
     const blockers = [];
-    const pod = model.pods.find((entry) => entry.placement === "primary") ?? null;
+    const pod = model.pods.find((entry) => callerPodId === null ? entry.placement === "primary" : entry.podId === callerPodId) ?? null;
     if (pod === null)
         blockers.push("primary-pod-missing");
+    else if (pod.lifecycle !== "open")
+        blockers.push(`pod-closing:${pod.podId}`);
     const repository = model.topology.repositories.find((entry) => entry.repositoryId === repositoryId);
     if (repository === undefined)
         blockers.push("repository-unknown");
@@ -170,10 +178,46 @@ function topologyOf(snapshot, repositoryId) {
         designSurfaceId: surface?.surfaceId ?? null,
         controllerWindowId: controller?.windowId ?? null,
         podId: pod?.podId ?? null,
+        podName: pod?.name ?? null,
+        worktree: pod?.placement === "worktree",
         blockers: Object.freeze(blockers),
     });
 }
-function planOf(snapshot, request) {
+/**
+ * 工作树 pod 里这个仓库的检出：pod 自己的回执（准备投递要的同一份）。没有回执时预览报
+ * `worktree-receipt-missing:<repositoryId>`（与 pod 工具的阻碍同形）——准备投递会以同一个原因拒绝；回执与当前绑定
+ * 是否同代由准备投递核对。主 pod 为 null。
+ */
+async function checkoutOf(root, topology, repositoryId, context) {
+    if (!topology.worktree || topology.podId === null || topology.podName === null) {
+        return Object.freeze({ checkout: null, blockers: topology.blockers });
+    }
+    const podId = parseWakeflowDurableIdOfKindOrNull(topology.podId, "pod");
+    const repository = parseWakeflowDurableIdOfKindOrNull(repositoryId, "repository");
+    const directory = await openRoot(root);
+    try {
+        const receipt = podId === null || repository === null
+            ? null
+            : await readPodWorktreeReceipt(directory, context.host.current.hostId, podId, repository, signalOptions(context.execution.signal));
+        return Object.freeze({
+            checkout: Object.freeze({
+                podName: topology.podName,
+                branch: receipt?.branch ?? null,
+                receiptDigest: receipt?.receiptDigest ?? null,
+            }),
+            blockers: Object.freeze([
+                ...topology.blockers,
+                ...(receipt === null && repository !== null
+                    ? [`worktree-receipt-missing:${repositoryId}`]
+                    : []),
+            ]),
+        });
+    }
+    finally {
+        await directory.close();
+    }
+}
+function planOf(snapshot, request, topology, checkout) {
     const language = snapshot.model.presentation.language;
     const title = singleLine(request.title, 120);
     const goal = paragraph(request.request);
@@ -181,21 +225,29 @@ function planOf(snapshot, request) {
         itemId: `ac-${index + 1}`,
         text: singleLine(entry, CRITERION_MAXIMUM_CODE_POINTS),
     }));
-    const topology = topologyOf(snapshot, request.repositoryId);
     const documents = documentsOf(language, title, goal, criteria, topology.repositoryName ?? request.repositoryId);
     return Object.freeze({
         language,
         title,
         request: goal,
         repositoryId: request.repositoryId,
-        ...topology,
+        repositoryName: topology.repositoryName,
+        designSurfaceId: topology.designSurfaceId,
+        controllerWindowId: topology.controllerWindowId,
+        podId: topology.podId,
+        checkout: checkout.checkout,
+        blockers: checkout.blockers,
         criteria: Object.freeze(criteria),
         ...documents,
     });
 }
-/** 计划摘要只盖调用方确认的内容与解析出来的拓扑；确认时间不在里面，所以预览与应用算出同一个值。 */
+/**
+ * 计划摘要只盖调用方确认的内容与解析出来的拓扑；确认时间不在里面，所以预览与应用算出同一个值。工作树 pod 的
+ * 计划还盖它的检出（回执摘要），主 pod 的计划没有这一项。
+ */
 function planDigestOf(plan) {
     return computeCanonicalJsonSha256Digest({
+        ...(plan.checkout === null ? {} : { checkout: plan.checkout }),
         kind: "WakeflowQuickDemandPlan",
         schemaVersion: 1,
         language: plan.language,
@@ -227,11 +279,9 @@ function publish(root, plan, body, confirmedAt, context) {
         inlineDocuments: { requirement: plan.requirement, landing: plan.landing },
     });
 }
-/** 主 pod 此刻有活动的 Demand（或有没收尾的 pod 事务）时，快速 Demand 不可用。 */
-async function idleBlockers(root, podId, context) {
-    let directory;
+async function openRoot(root) {
     try {
-        directory = await RootedDirectory.open(root, "$request.root");
+        return await RootedDirectory.open(root, "$request.root");
     }
     catch (error) {
         if (error instanceof RootedDirectoryError) {
@@ -239,6 +289,10 @@ async function idleBlockers(root, podId, context) {
         }
         throw error;
     }
+}
+/** 计划的 pod 此刻有活动的 Demand（或有没收尾的 pod 事务）时，快速 Demand 不可用。 */
+async function idleBlockers(root, podId, context) {
+    const directory = await openRoot(root);
     try {
         await assertNoActiveDemand(directory, context.execution.signal, null, podId);
         return Object.freeze([]);
@@ -254,16 +308,7 @@ async function idleBlockers(root, podId, context) {
     }
 }
 async function readSnapshot(root, context) {
-    let directory;
-    try {
-        directory = await RootedDirectory.open(root, "$request.root");
-    }
-    catch (error) {
-        if (error instanceof RootedDirectoryError) {
-            fail("invalid-request", "workspace-root", "$request.root", { cause: error });
-        }
-        throw error;
-    }
+    const directory = await openRoot(root);
     try {
         return await readWakeflowConfigAuthoritySnapshot(directory, signalOptions(context.execution.signal));
     }
@@ -320,6 +365,11 @@ function previewResult(plan, blockers) {
             requirement: plan.requirement,
             landing: plan.landing,
             steps: [...STEPS],
+            ...(plan.checkout === null || plan.podId === null
+                ? {}
+                : {
+                    pod: { podId: plan.podId, name: plan.checkout.podName, branch: plan.checkout.branch },
+                }),
         },
         next: waitingNext(blockers),
     });
@@ -373,7 +423,7 @@ async function claimingDemandOf(root, requirementId, context) {
     }
 }
 /**
- * 应用之前再核一次工作区是否空闲——预览之后可能有别的 Demand 被认领了。在发布之前核，免得留下一份
+ * 应用之前再核一次计划的 pod 是否空闲——预览之后可能有别的 Demand 被认领了。在发布之前核，免得留下一份
  * 没人认领的需求包。唯一的例外是重放：占着 pod 的就是认领了这份需求包的那个快速 Demand 自己。
  */
 async function assertIdleOrOwn(request, plan, requirementId, context) {
@@ -515,7 +565,12 @@ async function runQuickDemand(host, value, execution = {}) {
     if (request.mode !== "preview")
         execution.beforeMutation?.();
     const context = Object.freeze({ host, execution });
-    const plan = planOf(await readSnapshot(request.root, context), request);
+    const snapshot = await readSnapshot(request.root, context);
+    // 认出的 Controller 在它自己的 pod 里起；别的调用者与认不出的调用者在主 pod。认领走建 Demand 的缺省 pod，问的是
+    // 同一句（`callerControllerPodId`），所以不再显式传 `podId`。
+    const topology = topologyOf(snapshot, request.repositoryId, callerControllerPodId(snapshot, execution.caller));
+    const checkout = await checkoutOf(request.root, topology, request.repositoryId, context);
+    const plan = planOf(snapshot, request, topology, checkout);
     if (request.mode === "apply")
         return apply(request, plan, context);
     return previewResult(plan, await previewBlockers(request.root, plan, context));

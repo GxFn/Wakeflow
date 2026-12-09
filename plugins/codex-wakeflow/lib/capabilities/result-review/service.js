@@ -46,7 +46,7 @@ import { DELIVERY_LANDING_SILENCE_MILLISECONDS } from "../../governance/delivery
 import { resolveWakeflowHostView, } from "../../workspace/host/wakeflow-host.js";
 import { readWakeflowSessionRecords, readWakeflowWindowBindings, resolveWakeflowWindowRoute, } from "../../workspace/host/wakeflow-window-route.js";
 import { INSPECT_TARGET_RESULT_REVIEW_CONTRACT, WAKEFLOW_RESULT_REVIEW_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
-import { collectEvidenceReferences, deriveAnchorResultBlockers, deriveCallbackLanding, deriveCredentialBlockers, deriveDelegatedItemBlockers, deriveImplementationAllowedDecisions, deriveImplementationDecisionBlockers, derivePrivacyRules, deriveResumptionBlockers, deriveTargetCompletion, deriveTestAllowedDecisions, deriveTestDecisionBlockers, findReviewEscalationEventId, implementationPhaseForDecision, locateEvidenceReference, planEvidenceLocator, reportTexts, stringLeavesOf, summarizeResultForCallback, testContractDecisionOptions, testPhaseForDecision, } from "./decide.js";
+import { collectEvidenceReferences, deriveAnchorResultBlockers, deriveCallbackLanding, deriveCompletionQuiet, deriveCredentialBlockers, deriveDelegatedItemBlockers, deriveImplementationAllowedDecisions, deriveImplementationDecisionBlockers, derivePrivacyRules, deriveResumptionBlockers, deriveTargetCompletion, deriveTestAllowedDecisions, deriveTestDecisionBlockers, findReviewEscalationEventId, implementationPhaseForDecision, locateEvidenceReference, planEvidenceLocator, reportTexts, stringLeavesOf, summarizeResultForCallback, testContractDecisionOptions, testPhaseForDecision, } from "./decide.js";
 import { renderWakeControllerPrompt } from "./prompt.js";
 /** 评审切片的路由与绑定读取拒绝都指向请求的 Demand（公共字节自 1.3 起如此）。 */
 const WINDOW_ERROR_PATH = "$request.demandId";
@@ -836,11 +836,12 @@ async function loadReviewEvidence(context, unit) {
     ]);
     return Object.freeze({
         targetCompletion: deriveTargetCompletion(completion.records, result.report.reportedAt, completion.sessionReplaced),
+        completionQuiet: deriveCompletionQuiet(completion.records, result.report.reportedAt, nowFrom(context.execution)),
         callbackLanding: deriveCallbackLanding(callbackRecords, { promptDigest: callback.promptDigest, permitId: callback.callbackId }, callback.issuedAt),
         callbackRecords,
     });
 }
-function testUnitView(history, unit, targetCompletion) {
+function testUnitView(history, unit, evidence) {
     const { target, aggregateTarget } = unit;
     if (target.taskPackage.workType !== "test" ||
         target.targetResult.workType !== "test" ||
@@ -856,8 +857,10 @@ function testUnitView(history, unit, targetCompletion) {
         steps,
         admission: Object.freeze({
             outcome: result.report.outcome,
-            targetCompletion,
+            targetCompletion: evidence.targetCompletion,
             steps,
+            attemptStepIds: workSet,
+            completionQuiet: evidence.completionQuiet,
             attemptCount: aggregateTarget.testAttempts.length,
             maxAttempts: target.taskPackage.testContract.maxAttempts,
             previouslyFlakyStepIds: Object.freeze((previous?.steps ?? [])
@@ -1043,7 +1046,7 @@ async function inspectReview(context, request) {
         // 回调的静默阈值就是投递落地的那一个（S5）。
         silenceMilliseconds: DELIVERY_LANDING_SILENCE_MILLISECONDS,
     });
-    const testView = testUnitView(history, unit, evidence.targetCompletion);
+    const testView = testUnitView(history, unit, evidence);
     const resumptionBasis = resumptionBasisView(unit);
     const reportedCommits = await reportedCommitViews(context, unit.target.targetResult);
     const sessionPrompts = sessionPromptsOf(history, unit.target.targetResult.targetResultId);
@@ -1483,7 +1486,7 @@ function escalationWithFixedOptions(context, request, testView) {
 async function decideTest(context, request) {
     const sources = await loadDecisionSources(context, request, "test");
     assertControllerAuthority(context, sources);
-    const testView = testUnitView(sources.history, sources.unit, sources.evidence.targetCompletion);
+    const testView = testUnitView(sources.history, sources.unit, sources.evidence);
     if (testView === null || sources.unit.target.targetResult.workType !== "test") {
         fail("precondition-failed", "work-type", "$request.targetResultId");
     }

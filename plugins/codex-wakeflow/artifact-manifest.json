@@ -145,8 +145,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/review-and-completion.md",
-      "bytes": 32787,
-      "sha256": "sha256:bb78eb23c567df49eddd424579625c26e8d790a2475c6c62c057bfebc7a66aa9"
+      "bytes": 32859,
+      "sha256": "sha256:605243f2c5613367bac14f1e4a6147d1bbd419c0f6d655455bb8b1c1b5b4aa4b"
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
@@ -339,8 +339,8 @@
     },
     {
       "path": "lib/application/observation/window-judgment.js",
-      "bytes": 8602,
-      "sha256": "sha256:642efc01f8ac0ea1bdfdd935a3b64cc3baf42f57a044289ede67a224833f8fce",
+      "bytes": 8777,
+      "sha256": "sha256:6b386ac8f66c23459912534c9453f8d8f03a3f6e94d3c5b43942b717c3d857d2",
       "mode": "0644",
       "scope": "shared"
     },
@@ -633,8 +633,8 @@
     },
     {
       "path": "lib/capabilities/result-review/decide.js",
-      "bytes": 33047,
-      "sha256": "sha256:cece6c679a4f97fd1a9a907bcc97a1440b8dbef9a2e031c75943b924cf4003a2",
+      "bytes": 36719,
+      "sha256": "sha256:c27ef79e63aaf365bc0f129ee28a6d3680211395b38dfb9b651ced2569b3f927",
       "mode": "0644",
       "scope": "shared"
     },
@@ -647,8 +647,8 @@
     },
     {
       "path": "lib/capabilities/result-review/service.js",
-      "bytes": 82334,
-      "sha256": "sha256:8223f8b7ce97cacbe12f1e3dec001dd743f5e14d50dc547dce61195c96b94b2a",
+      "bytes": 82556,
+      "sha256": "sha256:c1ad3e8c0da6e1d50ef1ce4e78407af7dd4e4e489ead11793d9f9f94f4b93138",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1032,8 +1032,8 @@
     },
     {
       "path": "lib/contracts/generated/entrypoints/wakeflow-target-result-review-inspection-result.generated.js",
-      "bytes": 53168,
-      "sha256": "sha256:b985d9f98c2ecab0b4cef0bdf9c3e1b8c2322b3cbfcbe0cd1974ec493ac03eef",
+      "bytes": 53385,
+      "sha256": "sha256:27aec0dba66024eadc2cc35d87a7f1f8ec3dca0b3e7e6f06e6ecfc1a3881aa5e",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1053,8 +1053,8 @@
     },
     {
       "path": "lib/contracts/generated/entrypoints/wakeflow-test-review-decision-request.generated.js",
-      "bytes": 12796,
-      "sha256": "sha256:664aeaefcbfe962c0df3322174541c423037bb304235184c116f2f17593c5ae6",
+      "bytes": 12879,
+      "sha256": "sha256:c1893fa470d437e371d7bf70bc1983d858611034bcc804bfa4d87140b8497618",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1424,8 +1424,8 @@
     },
     {
       "path": "lib/contracts/generated/governance/review/controller-implementation-review-decision.generated.js",
-      "bytes": 14487,
-      "sha256": "sha256:e98040e2b94af40eb2330f679f7880b2fe04f171beee0961de38d46d266e81e0",
+      "bytes": 14503,
+      "sha256": "sha256:ee93b45885f563d3e07a6329dd52903c203e104adc823d990ce0032a82eb2d1a",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1438,8 +1438,8 @@
     },
     {
       "path": "lib/contracts/generated/governance/review/controller-test-review-decision.generated.js",
-      "bytes": 15575,
-      "sha256": "sha256:3bed9cc70a85162043151863bfc2b5a353fa268ed4f298d387ddc7b2d0e8f137",
+      "bytes": 15591,
+      "sha256": "sha256:b74d5742a9fe656d9f492ccd6cb86874e26207a4cf5dc77813fbf75529390f05",
       "mode": "0644",
       "scope": "shared"
     },
@@ -3069,8 +3069,8 @@
     },
     {
       "path": "lib/governance/result/test-step-view.js",
-      "bytes": 5575,
-      "sha256": "sha256:040b20db7150e950290c89a66fe0e52f7e6712e4424a6946375ca5c08b8c39b0",
+      "bytes": 6106,
+      "sha256": "sha256:ba27f72589cfffa478a91677ce4dcb42adb36071727f6aac59d0ce12b00babea",
       "mode": "0644",
       "scope": "shared"
     },
@@ -7570,8 +7570,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/review-and-completion.md",
-      "bytes": 32787,
-      "sha256": "sha256:bb78eb23c567df49eddd424579625c26e8d790a2475c6c62c057bfebc7a66aa9",
+      "bytes": 32859,
+      "sha256": "sha256:605243f2c5613367bac14f1e4a6147d1bbd419c0f6d655455bb8b1c1b5b4aa4b",
       "mode": "0644",
       "scope": "agent-text"
     },

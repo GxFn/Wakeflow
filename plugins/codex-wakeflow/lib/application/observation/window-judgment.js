@@ -13,7 +13,8 @@ export const WINDOW_CONDITIONS = Object.freeze([
 ]);
 /**
  * 投递落地之后静多久才让它继续（第 8 行）。暂定十分钟：短于设计 4.4 的一次性唤醒（约二十分钟），长于一轮正常
- * 回答的停顿；现场量过之后再调。
+ * 回答的停顿；现场量过之后再调。结果评审也读它：完成记录没来时，再做一遍等读的会话静满这一段才准入
+ * （`deriveCompletionQuiet`，1.4.12 E1c），调它时两处一起动。
  */
 export const WINDOW_STALL_QUIET_MILLISECONDS = 10 * 60 * 1000;
 /**

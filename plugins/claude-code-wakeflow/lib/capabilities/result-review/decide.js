@@ -1,3 +1,4 @@
+import { WINDOW_STALL_QUIET_MILLISECONDS } from "../../application/observation/window-judgment.js";
 import { parseWakeflowDurableIdOfKind, WakeflowDurableIdError, } from "../../contracts/identity/wakeflow-durable-id.js";
 import { isContractReplacementNameable, RERUNNABLE_TEST_FAILURE_CLASSIFICATIONS, } from "../../contracts/vocabulary/test-step-vocabulary.js";
 import { TEST_CONTRACT_KEEP_OPTION, TEST_CONTRACT_REPLACEMENT_OPTION, } from "../../contracts/vocabulary/wakeflow-target-phases.js";
@@ -168,12 +169,19 @@ export function derivePrivacyRules(texts) {
     }
     return Object.freeze([...kinds].sort());
 }
-/** 完成证据：目标会话在 `reportedAt` 之后的第一条 Stop 或 turn-complete 记录（§13.87 D2）。 */
+/**
+ * 完成证据：读的那些会话在 `reportedAt` 之后按时间的第一条一轮结束（Stop 或 turn-complete，§13.87 D2）或会话结束
+ * （`session-end`，任何结束原因，清空也算：会话自己结束了，1.4.12 E1c）。
+ */
+const TARGET_COMPLETION_EVENTS = new Set(["stop", "turn-complete", "session-end"]);
+function isTargetCompletionRecord(entry) {
+    return TARGET_COMPLETION_EVENTS.has(entry.event);
+}
 export function deriveTargetCompletion(records, reportedAt, sessionReplaced = false) {
     const reported = Date.parse(reportedAt);
-    const record = [...records]
-        .filter((entry) => (entry.event === "stop" || entry.event === "turn-complete") &&
-        Date.parse(entry.recordedAt) >= reported)
+    const record = records
+        .filter(isTargetCompletionRecord)
+        .filter((entry) => Date.parse(entry.recordedAt) >= reported)
         .sort((left, right) => Date.parse(left.recordedAt) - Date.parse(right.recordedAt))[0];
     if (record === undefined) {
         return Object.freeze({ status: sessionReplaced ? "session-replaced" : "pending" });
@@ -181,9 +189,18 @@ export function deriveTargetCompletion(records, reportedAt, sessionReplaced = fa
     return Object.freeze({
         status: "confirmed",
         recordId: record.recordId,
-        event: record.event === "stop" ? "stop" : "turn-complete",
+        event: record.event,
         observedAt: record.recordedAt,
     });
+}
+/**
+ * 读的那些会话在报告之后静够了（1.4.12 E1c）：报告与它之后的最后一条记录离现在至少窗口判断的 `stalled` 那段静
+ * （`WINDOW_STALL_QUIET_MILLISECONDS`：长于一轮正常回答的停顿）。每次读与准入时按时钟推出，不存、不设定时器；
+ * `pending` 里再做一遍等到这时才准入。
+ */
+export function deriveCompletionQuiet(records, reportedAt, now) {
+    const latest = Math.max(Date.parse(reportedAt), ...records.map((entry) => Date.parse(entry.recordedAt)));
+    return Date.parse(now) - latest >= WINDOW_STALL_QUIET_MILLISECONDS;
 }
 /**
  * 回调落地：Controller 会话在签发之后的 `user-prompt-submit` 记录，摘要与回调许可相符，或带着回调
@@ -349,16 +366,61 @@ function failedViews(views) {
 }
 /**
  * 不是有效通过的步骤：失败的，加上未决的（没有记录，也没有有效通过的来源，1.4.12 E1）——needs-review 报告可以漏报，
- * 漏报的步骤既不算通过也接受不了，只能点名补跑（W23）。重跑范围必须恰好覆盖它们，下一次尝试的工作集就是它们。
+ * 漏报的步骤既不算通过也接受不了，只能点名补跑（W23）。重跑范围必须恰好覆盖它们，下一次尝试的工作集就是它们——
+ * 每一步都通过而完成记录没确认时除外：那时再做一遍这次尝试（`rerunWork`，1.4.12 E1c）。
  */
 function pendingViews(views) {
     return views.filter((view) => view.verdict === null ? view.baseline === null : view.verdict !== "pass");
+}
+/**
+ * 重跑要再跑的步骤：通常是不是有效通过的那些。每一步都是有效通过、完成记录却没有确认（`pending` 或
+ * `session-replaced`）时，窗口现在的会话把这次尝试再做一遍（1.4.12 E1c）：恰为这次尝试的工作集（没有时是合同的
+ * 每一步），只在这个状态里代替 `no-pending-step` 与 `step-scope`；新的尝试有它自己的完成记录，容量照旧。确认之后
+ * 是空的（`no-pending-step`）。
+ */
+function rerunWork(view, pending) {
+    if (pending.length > 0 || view.targetCompletion.status === "confirmed") {
+        return pending.map((step) => step.stepId);
+    }
+    return view.attemptStepIds ?? view.steps.map((step) => step.stepId);
+}
+/**
+ * 再做一遍还得等：`pending` 里读的会话还没静够（`completionQuiet`），窗口也许还在这一轮里，它的一轮结束随时会来；
+ * 这时拒绝的原因与接受一样是 `target-completion-pending`，允许集与这一批之前相同。`session-replaced` 不等：那条
+ * 记录来不了。
+ */
+function redoWaits(view, pending) {
+    return (pending.length === 0 && view.targetCompletion.status === "pending" && !view.completionQuiet);
+}
+/**
+ * 记录的判断关系（`controller-test-review-decision.ts`）在这里逐项点名拒绝，不落成记录的关系错误（1.4.12 E1c）：
+ * 判断要 `inconclusive` 或 `insufficient`，带了检查要至少一条失败或未决，阻塞原因要空着。
+ */
+function rerunJudgmentBlockers(request) {
+    const { assessment, independentChecks: checks, blockingReasons } = request;
+    const blockers = [];
+    if (assessment !== undefined &&
+        assessment.conclusion !== "inconclusive" &&
+        assessment.evidenceSufficiency !== "insufficient") {
+        blockers.push("rerun-assessment:not-inconclusive-or-insufficient");
+    }
+    if (checks !== undefined &&
+        !checks.some((check) => check.outcome === "failed" || check.outcome === "inconclusive")) {
+        blockers.push("rerun-checks:no-failed-or-inconclusive");
+    }
+    if (blockingReasons !== undefined && blockingReasons.length > 0) {
+        blockers.push("rerun-blocking-reasons:not-empty");
+    }
+    return blockers;
 }
 function rerunBlockers(request, view) {
     const blockers = [];
     const failed = failedViews(view.steps);
     const pending = pendingViews(view.steps);
-    if (pending.length === 0)
+    const work = rerunWork(view, pending);
+    if (redoWaits(view, pending))
+        blockers.push("target-completion-pending");
+    else if (work.length === 0)
         blockers.push("no-pending-step");
     if (view.attemptCount >= view.maxAttempts)
         blockers.push(`attempt-capacity:${view.attemptCount}`);
@@ -374,21 +436,22 @@ function rerunBlockers(request, view) {
             blockers.push(`flaky-repeat:${step.stepId}`);
         }
     }
-    blockers.push(...rerunScopeBlockers(request.stepIds, pending));
+    blockers.push(...rerunScopeBlockers(request.stepIds, work));
+    blockers.push(...rerunJudgmentBlockers(request));
     return blockers;
 }
 /**
- * 重跑范围只能点名不是有效通过的步骤（有效通过的 `step-scope`），且必须覆盖它们全部（`step-uncovered`）：范围外的
- * 失败或未决步骤下一轮没有判定，也就没有出路。
+ * 重跑范围只能点名要再跑的步骤（别的 `step-scope`），且必须覆盖它们全部（`step-uncovered`）：通常是不是有效通过的
+ * 步骤，范围外的失败或未决步骤下一轮没有判定，也就没有出路；再做一遍时是这次尝试的工作集。
  */
-function rerunScopeBlockers(stepIds, pending) {
+function rerunScopeBlockers(stepIds, work) {
     if (stepIds === undefined)
         return [];
-    const pendingIds = new Set(pending.map((step) => step.stepId));
+    const workIds = new Set(work);
     const scoped = new Set(stepIds);
     return [
-        ...stepIds.filter((stepId) => !pendingIds.has(stepId)).map((stepId) => `step-scope:${stepId}`),
-        ...[...pendingIds]
+        ...stepIds.filter((stepId) => !workIds.has(stepId)).map((stepId) => `step-scope:${stepId}`),
+        ...[...workIds]
             .filter((stepId) => !scoped.has(stepId))
             .map((stepId) => `step-uncovered:${stepId}`),
     ];
@@ -463,7 +526,8 @@ function escalateBlockers(request, view) {
  * 分类到决定的机器规则（D7）：accept 要求并集 pass、没有未决的步骤（每一步都有记录或有效通过的来源，不看标签，
  * 1.4.11 B7b、1.4.12 E1）与完成证据；request-another-attempt
  * 要求失败步骤全部可重跑（environment 只在 blocked 或已回答的 escalate 之后恢复时可重跑，§13.135）、
- * 容量未满、无连续 flaky、范围恰为不是有效通过的步骤（失败的加上未决的，W23、1.4.12 E1）；blocked 要求
+ * 容量未满、无连续 flaky、范围恰为不是有效通过的步骤（失败的加上未决的，W23、1.4.12 E1）——每一步都通过而完成记录
+ * 没有确认时恰为这次尝试的工作集，`pending` 里等读的会话静够了才准入（1.4.12 E1c）；blocked 要求
  * environment 失败或报告整体 blocked；escalate{product-defect} 要求存在 product-defect 步骤且映射只含这些步骤；
  * escalate{harness-defect} 要求点名的步骤都是合同替换能点名的（再跑定不下来的失败步骤，B4、B7b），且结果里没有
  * 产品缺陷（1.4.11 B4）。

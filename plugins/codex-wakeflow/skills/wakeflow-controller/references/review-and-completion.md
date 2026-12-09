@@ -53,8 +53,7 @@ A sub-agent you spawn for a bounded search, a log triage or a summary returns
 advice. It does not inspect in your place, record a decision, write state,
 or stand in for the user's confirmation.
 
-The callback is sent before the target window's turn ends, so a unit read seconds after the callback may still show the target's completion record as
-`pending`. That is timing, not a missing record: read the unit again after the window goes idle instead of deciding around it. Waiting is for `pending` only: `session-replaced` means the window now runs another session and that record can never arrive. For an implementation target the way out is a rework - the window's session looks at the checkout and reports again; its ground is the missing completion record, so leave out independent checks that all passed (they are refused `rework-checks:no-failed`). For a test target only accept waits for that record, so a result whose steps all passed has no decision yet that goes on: escalate, so that the user knows.
+The callback is sent before the target window's turn ends, so a unit read seconds after the callback may still show the target's completion record as `pending`. The window may still be in its turn: wait and read the unit again instead of deciding around it. When the record still has not come, or the status is `session-replaced` (that record can never arrive), the window's current session does the work again: for an implementation target a rework - it looks at the checkout and reports again; its ground is the missing record, so leave out independent checks that all passed (refused `rework-checks:no-failed`); for a test result whose steps all passed, `request-another-attempt` once the unit allows it, naming every step of `attemptScope` (`null`: every contract step), evidence `insufficient`, one `inconclusive` check naming the missing record. At the attempt capacity, escalate.
 The turn in which the callback landed may run from the inspection to the decision in one go; the decision is the stop.
 
 A callback that never arrived (the target says its send was refused, or the user asks why nothing came): the result is already imported and the callback only wakes you, so inspect the unit - its `callback` carries `callbackId` and `status`: `pending`, `landed`, `silent` (no landing ten minutes after it was issued) or `acknowledged`. While it is `pending`, have the target send the same permit again once the cause is gone. Once it is `silent`, call `wakeflow_rearm_delivery` with that `callbackId` as `deliveryId` (refused `callback-pending` or `callback-landed` otherwise), send the returned permit to your own window through the helper so the landing is on record, then review as usual.
@@ -125,8 +124,8 @@ record a run of your own as evidence only when the decision rests on it.
 
 Implementation results take `accept`, `rework`, `blocked` or `escalate`
 through `wakeflow_record_implementation_review_decision`. Accept requires the
-target session's own completion record - you cannot accept work whose window
-never finished its turn - and one of two groundings: a `completed` result,
+target session's own completion record - its turn end or session end after
+the report - and one of two groundings: a `completed` result,
 whose report already ties every anchor to managed evidence, or a
 `needs-review` result together with your own `anchorEvidence`, one entry per
 acceptance anchor naming the managed evidence you recorded for this Demand.
@@ -173,33 +172,33 @@ right and only the report is redone, `unverified` when you could not verify it,
 
 Test results take `accept`, `request-another-attempt`, `blocked` or `escalate`
 through `wakeflow_record_test_review_decision`. The step classifications gate
-the choice: another attempt only for harness defects, flakiness or missing
-evidence and only inside the attempt budget; blocked for environment failures;
-escalate with `product-defect`, which authorizes remediation on the affected
-implementation targets in the same commit, with `needs-decision` for what only
-the user can settle, or with `harness-defect` for a step that is itself wrong
-(below). Once the user has cleared the condition a blocked environment failure
-waited on (the unit resumes with `condition-cleared`), or has answered its
-escalation (`decision-recorded`), those environment steps may take another
-attempt of the same frozen contract, still inside the budget. Like rework,
-another attempt carries at least one `failed` or `inconclusive` independent
-check with an `inconclusive` conclusion or `insufficient` evidence.
+the choice: another attempt only for harness defects, flakiness, missing
+evidence or a missing completion record (above), and only inside the attempt
+budget; blocked for environment failures; escalate with `product-defect`, which
+authorizes remediation on the affected implementation targets in the same
+commit, with `needs-decision` for what only the user can settle, or with
+`harness-defect` for a step that is itself wrong (below). Once the user has
+cleared the condition a blocked environment failure waited on (the unit resumes
+with `condition-cleared`), or has answered its escalation
+(`decision-recorded`), those environment steps may take another attempt of the
+same frozen contract, still inside the budget. Like rework, another attempt
+carries at least one `failed` or `inconclusive` independent check with an
+`inconclusive` conclusion or `insufficient` evidence.
 
 Each step is in one of three states, as the unit's `testSteps` show. A valid
-pass is recorded `pass`, or unrecorded with a `baseline` naming the result
-that saw it pass: an earlier attempt of this target, or an earlier generation
-carried over links that kept the accepted implementations, the environment,
-the setup policy and the step's words unchanged; a step's latest record
-decides. It is never named again (`step-scope:<id>`); accept needs every step
-to be one. A failed step, recorded otherwise, takes its classification's way.
-An undecided step, neither, keeps accept refused (`step-unreported:<id>`,
-whatever the label: an omitted step is never waived) and goes into the next
-attempt with the failed steps (`step-uncovered:<id>`) or the way they take;
-with the budget spent, escalate with `needs-decision`: the user's only act is
-to cancel. An attempt's work set is the contract's steps that are not a valid
-pass when the attempt starts - a rerun's named steps, else every step the link
-does not carry: the prompt's "run only" line, a `completed` import's coverage
-and the unit's `attemptScope` show it.
+pass is recorded `pass`, or unrecorded with a `baseline` naming the result that
+saw it pass: an earlier attempt of this target, or an earlier generation
+carried over links that kept the accepted implementations, the environment, the
+setup policy and the step's words unchanged; a step's latest record decides.
+Only redoing the attempt (above) names it again (`step-scope:<id>`), and then
+only its new record counts; accept needs every step to be one. A failed step,
+recorded otherwise, takes its classification's way. An undecided step, neither,
+keeps accept refused (`step-unreported:<id>`, whatever the label: an omitted
+step is never waived) and goes into the next attempt with the failed steps
+(`step-uncovered:<id>`) or the way they take; with the budget spent, escalate
+with `needs-decision`: the user's only act is to cancel. An attempt's work set
+is a rerun's named steps, else every step the link does not carry: the prompt's
+"run only" line, a `completed` import's coverage and `attemptScope` show it.
 
 For a product-defect escalation, map every failed product-defect step to its
 affected implementation baseline; do not include flakiness, harness, missing

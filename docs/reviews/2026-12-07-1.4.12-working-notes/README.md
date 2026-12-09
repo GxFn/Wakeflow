@@ -39,3 +39,6 @@
 | [e1a-review-b.md](./e1a-review-b.md) | 第 E1a 批的独立评审 B（第 4 至 11 项与文字：完成记录、提交证据、接受、判断、提示容量、阻塞项、观察器、账本）：0 处必须改、4 处应改、5 处小问题 | 198 |
 | [e1a-second-look-a.md](./e1a-second-look-a.md) | 第 E1a 批改正第一步之后的复看 A：再改两处才落地（`binding-changed` 的说明丢了它原本的情形；“先前的会话”只有一处反面的断言） | 149 |
 | [e1a-second-look-b.md](./e1a-second-look-b.md) | 第 E1a 批改正第一步之后的复看 B：再改三处才落地（步骤全部通过的测试结果在 `session-replaced` 里没有出路；清空链超过八步；服务里三条规则没有测试） | 148 |
+| [e1c-design.md](./e1c-design.md) | E1c 的设计说明：完成记录到不了时的出口（H41） | 218 |
+| [e1c-review.md](./e1c-review.md) | E1c 的独立评审 | 172 |
+| [e1c-second-look.md](./e1c-second-look.md) | E1c 的复看 | 68 |

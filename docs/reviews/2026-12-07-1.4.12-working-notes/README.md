@@ -42,3 +42,7 @@
 | [e1c-design.md](./e1c-design.md) | E1c 的设计说明：完成记录到不了时的出口（H41） | 218 |
 | [e1c-review.md](./e1c-review.md) | E1c 的独立评审 | 172 |
 | [e1c-second-look.md](./e1c-second-look.md) | E1c 的复看 | 68 |
+| [e2a-review-a.md](./e2a-review-a.md) | E2a 的独立评审 A：status、next 与 verify | 177 |
+| [e2a-review-b.md](./e2a-review-b.md) | E2a 的独立评审 B：续接之后再关闭 | 199 |
+| [e2a-second-look-a.md](./e2a-second-look-a.md) | E2a 第三步之后的复看 A：再改两处才落地 | 47 |
+| [e2a-second-look-b.md](./e2a-second-look-b.md) | E2a 第三步之后的复看 B：再改两处才落地 | 77 |

@@ -46,3 +46,5 @@
 | [e2a-review-b.md](./e2a-review-b.md) | E2a 的独立评审 B：续接之后再关闭 | 199 |
 | [e2a-second-look-a.md](./e2a-second-look-a.md) | E2a 第三步之后的复看 A：再改两处才落地 | 47 |
 | [e2a-second-look-b.md](./e2a-second-look-b.md) | E2a 第三步之后的复看 B：再改两处才落地 | 77 |
+| [e3b-review.md](./e3b-review.md) | E3b 的独立评审：窗口判断与端点的 next | 175 |
+| [e3b-second-look.md](./e3b-second-look.md) | E3b 修改之后的复看：可以落地 | 59 |

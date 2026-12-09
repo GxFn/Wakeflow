@@ -14,15 +14,22 @@ export const WAKEFLOW_WINDOW_SCREENS = Object.freeze([
     "input-not-empty",
     "unknown",
 ]);
-/** 一个窗口的动作，闭合的一组；手里有认领时的动作是成对的另一个。 */
+/**
+ * 一个窗口的动作，闭合的一组；手里有认领时的动作是成对的另一个。`return-to-session` 回到原来的对话并带上继续的
+ * 那一句，`return-to-session-quietly` 回去而不带（手里的投递还没落地，没有可接着做的）。
+ * `withdraw-delivery-and-launch`：先把还没发送的投递记下结局（发送前被拒），认领随之放掉，再照没有认领时重开、
+ * 重新准备。值只增不改：用量记录按值记下判断，旧记录里的值仍是原来的意思。
+ */
 export const WAKEFLOW_WINDOW_ACTIONS = Object.freeze([
     "ask-user",
     "recover-session",
     "recover-session-and-continue",
     "launch-and-bind",
     "release-claim-and-launch",
+    "withdraw-delivery-and-launch",
     "adopt-session",
     "return-to-session",
+    "return-to-session-quietly",
     "restart-in-place",
     "wait-for-turn",
     "continue",
@@ -34,7 +41,9 @@ export const WAKEFLOW_WINDOW_ACTIONS = Object.freeze([
  * 拒绝那次导入），而这种传输上助手不能原地重启它，旧进程还活着时一句继续的话只落进旧服务——由使用者决定让那个会话
  * 换到当前插件上（桌面：同意归档它，之后的 inspect 恢复它并带上继续的那一句；Codex：重启 app）（1.4.11，V2 L02 D1）。
  * `nudges-exhausted`：投递落地之后已经推过三次继续的话，它又停下了——再推一次也是同样的结果，由使用者看那个窗口
- * 决定下一步（1.4.12 E1a，L07 GP3）。
+ * 决定下一步（1.4.12 E1a，L07 GP3）。`checkout-missing-holding-work`：pod 的检出没了，窗口还持有一份已落地（或落没落地
+ * 读不出）的投递——那份活在没了检出的会话里，放掉认领重开会丢掉它，由使用者决定：取消这个 Demand，或同意关掉那个
+ * 窗口（之后它按不在场的窗口放掉认领、重开并重新准备）。
  */
 export const WAKEFLOW_WINDOW_ASK_REASONS = Object.freeze([
     "observation-unavailable",
@@ -43,6 +52,7 @@ export const WAKEFLOW_WINDOW_ASK_REASONS = Object.freeze([
     "cleared-holding-work",
     "stale-holding-work",
     "nudges-exhausted",
+    "checkout-missing-holding-work",
     "dialog",
     "menu",
     "input-not-empty",

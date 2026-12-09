@@ -555,18 +555,16 @@ function resolvedLaunchValuesOf(context, session) {
 }
 const NO_CLAIM = Object.freeze({
     claimHeld: false,
-    claimExpired: false,
     claimOrphan: false,
-    claimHolderEnded: false,
+    judgmentReleasesClaim: false,
 });
-function claimNextFacts(context, loaded) {
+function claimNextFacts(loaded, judgment = null) {
     if (loaded.claim === null)
         return NO_CLAIM;
     return Object.freeze({
         claimHeld: true,
-        claimExpired: loaded.claimExpired,
         claimOrphan: loaded.claimOrphan,
-        claimHolderEnded: endpointState(context, loaded).holderGone,
+        judgmentReleasesClaim: judgment?.action === "release-claim-and-launch",
     });
 }
 function nextFor(context, bindings, registered, claim) {
@@ -604,6 +602,20 @@ function launchFactsFor(context, observation, loaded) {
             hostVersion: observation.hostVersion ?? null,
         }),
     };
+}
+/**
+ * 重开之后要对使用者说的启动取值：来源不是 `configured` 的那几项，只在登记与换绑的结果里、只在新会话是新启动的
+ * 进程时给一次（清空之后认下的会话接着原来的进程跑，没有重开）。投递不读启动取值：要说的话在重开的这一步说完。
+ * 都是配置的取值、宿主不解析启动取值、或别的操作时为 null。
+ */
+function launchValuesNotConfiguredOf(context, loaded, request) {
+    if (request.operation !== "register" && request.operation !== "replace")
+        return null;
+    if (loaded.sessions.index.continuesInProcess(request.observation.handle.value))
+        return null;
+    const resolved = resolvedLaunchValuesOf(context, loaded.sessionChoices);
+    const named = Object.entries(resolved ?? {}).filter(([, value]) => value.source !== "configured");
+    return named.length === 0 ? null : Object.freeze(Object.fromEntries(named));
 }
 function bindingSummary(binding) {
     return {
@@ -777,7 +789,7 @@ async function inspectionResult(context, loaded, liveness) {
                 launchValues,
             }),
         },
-        next: nextFor(context, loaded.bindings, loaded.binding !== null, claimNextFacts(context, loaded)),
+        next: nextFor(context, loaded.bindings, loaded.binding !== null, claimNextFacts(loaded, judgment)),
     };
 }
 async function readBindingSource(context, ref) {
@@ -1100,6 +1112,7 @@ function mutationResult(context, request, outcome) {
         verification: outcome.verification,
         claim: outcome.claim,
         projection: outcome.projection,
+        launchValuesNotConfigured: outcome.launchValuesNotConfigured,
         next: outcome.next,
     };
 }
@@ -1211,6 +1224,7 @@ async function executeOperation(context, request) {
             verification: null,
             claim,
             projection: null,
+            launchValuesNotConfigured: null,
             next: nextFor(context, loaded.bindings, loaded.binding !== null, NO_CLAIM),
         });
     }
@@ -1222,7 +1236,8 @@ async function executeOperation(context, request) {
         verification: outcome.verification,
         claim: null,
         projection: outcome.projection,
-        next: nextFor(context, outcome.bindings, outcome.binding !== null, claimNextFacts(context, loaded)),
+        launchValuesNotConfigured: launchValuesNotConfiguredOf(context, loaded, request),
+        next: nextFor(context, outcome.bindings, outcome.binding !== null, claimNextFacts(loaded)),
     });
 }
 /**

@@ -4,22 +4,26 @@ import { closeDemandOperationRoot, openDemandOperationRoot, } from "../../govern
 import { classifyTargetSessionPrompts } from "../../governance/result/target-session-prompts.js";
 import { listHelperNudgeRecords } from "../../kernel/helper-observation-file.js";
 import { HOST_HOOK_RECORDS_MAXIMUM, readHostHookObservationRecord, readHostHookObservations, } from "../../kernel/hook-observations.js";
-/** 这一代投递被接受时点名的落地记录；还没被接受、或接受的证据不是 hook 记录时为 null。 */
+/**
+ * 这一代投递被接受时点名的落地记录；没有记下发送时为 null（没发出去）。说不出时为 undefined，不能当成没落地（检出没了
+ * 的那一行会撤回一份没落地的投递，把它记成发送前被拒）：发出去了而结局是 indeterminate——发送证明不了落地，之后没有
+ * 落地记录也证明不了没落地；被接受了却说不出是哪一条——接受的证据不是 hook 记录，或那条记录读不出（过期清掉了、坏了）。
+ */
 async function landingOf(input, outcomes) {
-    const accepted = outcomes
+    const generation = outcomes
         .map((entry) => entry.event.data.outcome)
-        .filter((outcome) => outcome.generation === input.claim.holder.generation &&
-        outcome.disposition === "accepted" &&
-        outcome.evidence.hookRecordId !== null)
-        .at(-1);
-    const recordId = accepted?.evidence.hookRecordId ?? null;
+        .filter((outcome) => outcome.generation === input.claim.holder.generation);
+    const accepted = generation.filter((outcome) => outcome.disposition === "accepted").at(-1);
+    if (accepted === undefined)
+        return generation.at(-1)?.disposition === "indeterminate" ? undefined : null;
+    const recordId = accepted.evidence.hookRecordId;
     if (recordId === null)
-        return null;
+        return undefined;
     const read = await readHostHookObservationRecord(input.root, input.hostId, recordId, {
         ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
     return read === null
-        ? null
+        ? undefined
         : Object.freeze({
             recordId,
             recordedAt: read.record.recordedAt,
@@ -57,6 +61,8 @@ async function readDeliveryFacts(input, demandRoot) {
     const events = demandEventLookup(demandRoot, input.signal);
     const resultImported = (await events.targetResult(input.claim.claimId)) !== null;
     const landing = await landingOf(input, await events.deliveryOutcomes(input.claim.holder.deliveryId));
+    if (landing === undefined)
+        return null;
     if (landing === null) {
         return Object.freeze({
             landing: null,

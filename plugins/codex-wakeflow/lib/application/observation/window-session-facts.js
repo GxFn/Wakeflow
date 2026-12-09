@@ -138,6 +138,7 @@ export function createWindowSessionFactsBuilder(maximum) {
                         ? null
                         : (state.runtimeStart.get(runtimeSession)?.runtime ?? null);
                 },
+                continuesInProcess: (sessionId) => !loadsRuntime(sessionId),
                 movedOnFrom: (sessionId, boundSessionIds) => movedOnIn(state, built, sessionId, boundSessionIds),
             });
         },
@@ -150,5 +151,6 @@ export const NO_WINDOW_SESSION_FACTS = Object.freeze({
     conversed: () => false,
     attentionOf: () => null,
     runtimeOf: () => null,
+    continuesInProcess: () => false,
     movedOnFrom: () => null,
 });

@@ -62,19 +62,35 @@ function recordsSayAwaitingUser(facts) {
 function resumable(facts) {
     return (facts.presence.kind === "absent" && facts.presence.resumable && facts.checkout !== "missing");
 }
-/** 重开并换绑；检出没了而分支还在时启动会拒绝，先请使用者。 */
+/** 检出没了而分支还在：启动会拒绝，先请使用者。 */
+function checkoutBranchBlocks(facts) {
+    return facts.checkout === "missing" && facts.checkoutBranch === "present";
+}
+/** 重开并换绑（不在场的窗口）；手里有认领时先释放它。 */
 function relaunch(facts) {
-    if (facts.checkout === "missing" && facts.checkoutBranch === "present") {
+    if (checkoutBranchBlocks(facts))
         return ask("checkout-branch-exists");
-    }
     return byClaim("launch-and-bind", "release-claim-and-launch")(facts);
 }
-/** 手里的认领是窗口在做的活：它的投递落地了，结果还没导入（版本旧了的那一行；说不出投递事实时不算）。 */
+/** 手里的认领是窗口在做的活：它的投递落地了，结果还没导入（说不出投递事实时不算）。 */
 function deliveredWorkInFlight(facts) {
     return (facts.claimHeld &&
         facts.delivery !== null &&
         facts.delivery.landing !== null &&
         !facts.delivery.resultImported);
+}
+/**
+ * 检出没了的窗口还在或说不出在不在：手里有认领时先看投递。落地了或读不出（发出去而结局未定也是），请使用者；没记下
+ * 发送，先照实记下结局再重开。
+ */
+function relaunchMissingCheckout(facts) {
+    if (checkoutBranchBlocks(facts))
+        return ask("checkout-branch-exists");
+    if (!facts.claimHeld)
+        return plain("launch-and-bind");
+    return facts.delivery === null || facts.delivery.landing !== null
+        ? ask("checkout-missing-holding-work")
+        : plain("withdraw-delivery-and-launch");
 }
 /**
  * 助手原地重启：先确认空闲（Controller 重启自己除外）——屏幕等着使用者就请使用者，在忙就等这一轮结束；从未对话过的
@@ -93,25 +109,33 @@ function restartByHelper(facts) {
     return plain(deliveredWorkInFlight(facts) ? "return-to-session" : "restart-in-place");
 }
 /**
- * 被清空（第 5 行）：没有认领时认下接替的会话；手里有认领时在途的投递属于原来的对话，能回去的传输回去，没有量过
- * 办法的传输请使用者（X37：桌面）。
+ * 被清空（第 5 行）：没有认领时认下接替的会话（不往窗口里打字）；手里有认领时在途的投递属于原来的对话，没有量过
+ * 办法回去的传输请使用者（桌面）；能回去的传输上屏幕等着使用者先请使用者、在忙就等这一轮结束（助手只在空闲时回去，
+ * 否则以 window-busy 拒绝），否则回去，投递已落地时带上继续的那一句。
  */
 function clearedAction(facts) {
     if (!facts.claimHeld)
         return plain("adopt-session");
-    return facts.transport.clearedSessionReturn === "helper"
-        ? plain("return-to-session")
-        : ask("cleared-holding-work");
+    if (facts.transport.clearedSessionReturn !== "helper")
+        return ask("cleared-holding-work");
+    const blocking = awaitingUserReason(facts);
+    if (blocking !== null)
+        return ask(blocking);
+    if (screenOf(facts) === "working")
+        return plain("wait-for-turn");
+    return plain(deliveredWorkInFlight(facts) ? "return-to-session" : "return-to-session-quietly");
+}
+/** 版本旧了的那一行有动作：助手能原地重启，或手里有在做的活。 */
+function staleActs(facts) {
+    return (facts.stale && (facts.transport.restartInPlace === "helper" || deliveredWorkInFlight(facts)));
 }
 /**
- * 宿主下一条消息才换代的传输：不用动，除非窗口持有在做的活——那时在忙等这一轮结束，屏幕等着使用者照它说，否则请
- * 使用者让那个会话换到当前插件上（`stale-holding-work`）。
+ * 宿主下一条消息才换代的传输上只有持有在做的活时走到这里：在忙等这一轮结束，屏幕等着使用者照它说，否则请使用者
+ * 让那个会话换到当前插件上（`stale-holding-work`）。
  */
 function staleAction(facts) {
     if (facts.transport.restartInPlace === "helper")
         return restartByHelper(facts);
-    if (!deliveredWorkInFlight(facts))
-        return plain("none");
     const blocking = awaitingUserReason(facts);
     if (blocking !== null)
         return ask(blocking);
@@ -154,7 +178,7 @@ export const WINDOW_JUDGMENT_TABLE = Object.freeze([
     {
         condition: "absent-resumable",
         holds: resumable,
-        act: byClaim("recover-session", "recover-session-and-continue"),
+        act: (facts) => plain(deliveredWorkInFlight(facts) ? "recover-session-and-continue" : "recover-session"),
     },
     {
         condition: "absent-not-resumable",
@@ -164,7 +188,7 @@ export const WINDOW_JUDGMENT_TABLE = Object.freeze([
     {
         condition: "checkout-missing",
         holds: (facts) => facts.checkout === "missing" && facts.transport.windowLaunch === "helper",
-        act: relaunch,
+        act: relaunchMissingCheckout,
     },
     { condition: "cleared", holds: (facts) => facts.cleared, act: clearedAction },
     {
@@ -172,7 +196,7 @@ export const WINDOW_JUDGMENT_TABLE = Object.freeze([
         holds: (facts) => facts.switched,
         act: () => ask("session-switched"),
     },
-    { condition: "stale", holds: (facts) => facts.stale, act: staleAction },
+    { condition: "stale", holds: staleActs, act: staleAction },
     {
         condition: "stalled",
         holds: stalled,

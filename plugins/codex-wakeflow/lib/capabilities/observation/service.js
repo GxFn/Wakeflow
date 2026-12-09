@@ -17,6 +17,7 @@ import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-s
 import { observeProjectionTargets, unmergedAcceptedFacts, } from "../../application/observation/active-projection-facts.js";
 import { describeDemandArchive, locateLatestDemandArchive, } from "../../governance/demand/demand-archive-locator.js";
 import { deriveOverallStatus, observeWorkspace, orphanWorkClaims, releasableOrphanWorkClaims, } from "../../application/observation/workspace-observation.js";
+import { observeWindowDelivery } from "../../application/observation/window-delivery-facts.js";
 import { assembleWindowFacts, NO_WINDOW_TRANSPORT_FACTS, windowCheckoutFacts, } from "../../application/observation/window-facts.js";
 import { judgeWindow, } from "../../application/observation/window-judgment.js";
 import { deriveWindowRuntime, } from "../../application/observation/window-runtime.js";
@@ -696,19 +697,36 @@ function checkoutSourceOf(observation, windowId, binding) {
         repository: (observation.repositories.value ?? []).find((repository) => repository.repositoryId === worktree.repositoryId) ?? null,
     };
 }
+/** status 读的投递事实：只为检出没了而持有认领的窗口读（理由见 `windowJudgmentsOf`）。 */
+async function statusDeliveryOf(context, hostId, claim, checkout) {
+    if (claim === null || checkout !== "missing")
+        return null;
+    return await observeWindowDelivery({
+        root: context.root,
+        hostId,
+        claim,
+        now: context.observation.observedAt,
+        signal: context.options.signal,
+    });
+}
 /**
  * 每个配置窗口的事实与判断，按拓扑顺序。事实的汇集在 `assembleWindowFacts`：绑定（任一宿主）、该宿主的会话事实、
  * 运行身份、检出、认领，以及传输的行为事实——绑定在本宿主上的窗口用选出的那种传输的，对端宿主的窗口用
- * `NO_WINDOW_TRANSPORT_FACTS`。status 不带观察、不读投递事实，所以要观察的那几行（在场、屏幕、让它继续）这里不成立。
+ * `NO_WINDOW_TRANSPORT_FACTS`。status 不带观察，所以要观察的那几行（在场、屏幕、让它继续）这里不成立。投递事实只为
+ * 检出没了而持有认领的窗口读（与 inspect 同一个读法）：那一行按投递落没落地分成请使用者与 Controller 重开，路线随之
+ * 归不同的人；别的行里投递事实只改步骤，不改路线。
  */
-function windowJudgmentsOf(context, runtime) {
+async function windowJudgmentsOf(context, runtime) {
     const { observation } = context;
     const bindingsObserved = observation.bindings.every((host) => host.status === "observed");
     const boundByHost = new Map(observation.bindings.map((host) => [host.hostId, new Set(host.bindings.map((binding) => binding.handle.value))]));
-    return context.snapshot.model.topology.windows.map((window) => {
+    const judgments = [];
+    for (const window of context.snapshot.model.topology.windows) {
         const binding = windowBindingOf(observation, window.windowId);
         const hostId = binding?.hostId ?? context.current.hostId;
         const hooks = observation.hooks.find((entry) => entry.hostId === hostId);
+        const checkout = windowCheckoutFacts(checkoutSourceOf(observation, window.windowId, binding));
+        const claim = (observation.claims.value?.claims ?? []).find((entry) => entry.windowId === window.windowId) ?? null;
         const facts = assembleWindowFacts({
             binding: binding !== null
                 ? { sessionId: binding.handleValue }
@@ -718,15 +736,16 @@ function windowJudgmentsOf(context, runtime) {
             boundSessionIds: boundByHost.get(hostId) ?? new Set(),
             sessions: hooks?.status === "observed" ? hooks.sessions : NO_WINDOW_SESSION_FACTS,
             stale: windowRuntimeOf(context, binding, bindingsObserved, runtime).status === "stale",
-            checkout: windowCheckoutFacts(checkoutSourceOf(observation, window.windowId, binding)),
-            claimHeld: claimViewOf(observation, window.windowId).status === "held",
-            delivery: null,
+            checkout,
+            claimHeld: claim !== null,
+            delivery: await statusDeliveryOf(context, hostId, claim, checkout.checkout),
             observation: null,
             self: false,
             transport: hostId === context.current.hostId ? context.transport : NO_WINDOW_TRANSPORT_FACTS,
         });
-        return Object.freeze({ windowId: window.windowId, facts, verdict: judgeWindow(facts) });
-    });
+        judgments.push(Object.freeze({ windowId: window.windowId, facts, verdict: judgeWindow(facts) }));
+    }
+    return judgments;
 }
 /** 判断的状况落到 status 的路线组上；别的状况只在版本旧了而由 Controller 重启时算作 `stale`。 */
 const ROUTED_CONDITIONS = Object.freeze({
@@ -1250,7 +1269,7 @@ async function assembleStatus(context, request) {
     const recoveries = context.detached
         ? NO_DEMAND_RECOVERIES
         : await demandRecoveries(context, journals);
-    const routes = windowRoutesOf(context, windowJudgmentsOf(context, runtime));
+    const routes = windowRoutesOf(context, await windowJudgmentsOf(context, runtime));
     const actions = context.detached
         ? []
         : deriveNextActions(nextActionInput(context, runtime, recoveries, await lifecycleResidueNeedsMaintenance(context, journals), routes));
@@ -1680,7 +1699,7 @@ async function assembleVerify(context, request) {
     const journals = context.detached ? EMPTY_JOURNAL_DIRECTORY : await journalDirectory(context);
     const recoveries = await demandRecoveries(context, journals);
     // 窗口的路线与 status 同一份判断：verify 数的重启集合与开窗口的出路都取自它。
-    const routes = windowRoutesOf(context, windowJudgmentsOf(context, readRuntime(context)));
+    const routes = windowRoutesOf(context, await windowJudgmentsOf(context, readRuntime(context)));
     const launches = launchCheckoutsOf(context, routes);
     // 终态只报一门且通过（ADR-0024）：已停用的工作区不再评布局、投影与宿主资产。
     const gates = context.detached

@@ -25,6 +25,10 @@ const PREPARE_AGAIN = Object.freeze({
     kind: "tool",
     tool: "wakeflow_prepare_delivery",
 });
+const RECORD_OUTCOME = Object.freeze({
+    kind: "tool",
+    tool: "wakeflow_record_delivery_outcome",
+});
 /** 先释放认领，再重开并换绑，最后重新准备投递。 */
 function releasingClaim(launch) {
     return (input) => Object.freeze([
@@ -32,6 +36,10 @@ function releasingClaim(launch) {
         ...launch(input),
         PREPARE_AGAIN,
     ]);
+}
+/** 先记下没发送的投递的结局（认领随被拒的结局放掉），再重开并换绑，最后重新准备投递。 */
+function withdrawingDelivery(launch) {
+    return (input) => Object.freeze([RECORD_OUTCOME, ...launch(input), PREPARE_AGAIN]);
 }
 // ---- tmux ----------------------------------------------------------------------
 /** 在新窗格里恢复绑定的会话，记下新位置并打标识。 */
@@ -53,15 +61,20 @@ const TMUX_STEPS = Object.freeze({
     "recover-session-and-continue": (input) => Object.freeze([...tmuxRecover(input), helper("nudge", windowArguments(input), null)]),
     "launch-and-bind": tmuxLaunch,
     "release-claim-and-launch": releasingClaim(tmuxLaunch),
+    "withdraw-delivery-and-launch": withdrawingDelivery(tmuxLaunch),
     "adopt-session": (input) => Object.freeze([
         helper("rebind", windowArguments(input), "inspect-result"),
         registration("replace", "helper-output"),
         helper("mark", windowArguments(input), null),
     ]),
-    // 在原地重启绑定的会话并带上继续的那一句（助手记为 Controller 推的）：被清空而持有工作的窗口回到原来的对话，
-    // 过期而持有在做的活的窗口换到当前插件上接着做（1.4.11）。
+    // 在原地重启绑定的会话并带上继续的那一句（助手记为 Controller 推的）：被清空而持有已落地投递的窗口回到原来的
+    // 对话，过期而持有在做的活的窗口换到当前插件上接着做（1.4.11）。
     "return-to-session": (input) => Object.freeze([
         helper("resume", [...windowArguments(input), "--in-place", "--undo-clear"], "inspect-result"),
+    ]),
+    // 被清空而手里的投递还没落地：回到原来的对话，不带那一句（没有可接着做的），准备好的投递之后照常送。
+    "return-to-session-quietly": (input) => Object.freeze([
+        helper("resume", [...windowArguments(input), "--in-place", "--undo-clear", "--no-continue"], "inspect-result"),
     ]),
     "restart-in-place": (input) => Object.freeze([helper("resume", [...windowArguments(input), "--in-place"], "inspect-result")]),
     "wait-for-turn": () => NOTHING,
@@ -96,14 +109,16 @@ const DESKTOP_STEPS = Object.freeze({
     "recover-session-and-continue": (input) => Object.freeze([UNARCHIVE, ...desktopContinue(input)]),
     "launch-and-bind": desktopLaunch,
     "release-claim-and-launch": releasingClaim(desktopLaunch),
+    "withdraw-delivery-and-launch": withdrawingDelivery(desktopLaunch),
     // 清空之后认下接替的会话（X37）：桌面 id 不变，助手的 `rebind` 按 hook 记录取新会话，`replace` 登记。
     "adopt-session": (input) => Object.freeze([
         helper("rebind", windowArguments(input), "inspect-result"),
         registration("replace", "helper-output"),
     ]),
-    // 判断在桌面上不给这两个动作：回到被清空的对话没有量过的办法（请使用者，cleared-holding-work），原地重启由 app
+    // 判断在桌面上不给这三个动作：回到被清空的对话没有量过的办法（请使用者，cleared-holding-work），原地重启由 app
     // 在下一条消息时自己做（持有在做的活的过期窗口请使用者同意归档，stale-holding-work；归档之后它按不在场、能恢复的窗口恢复并继续）。
     "return-to-session": () => NOTHING,
+    "return-to-session-quietly": () => NOTHING,
     "restart-in-place": () => NOTHING,
     "wait-for-turn": () => NOTHING,
     continue: desktopContinue,

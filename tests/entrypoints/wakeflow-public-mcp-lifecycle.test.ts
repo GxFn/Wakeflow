@@ -484,7 +484,7 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     };
     equal(completion.disposition, "completed");
     equal(completion.package.status, "archived");
-    equal(completion.next.frontier, "demand-continuation");
+    equal(completion.next.frontier, null);
     equal(textContent(completionCall).includes(fixture.workspacePath), false);
     equal(textContent(completionCall).includes(fixture.route.rawHandle), false);
     equal(

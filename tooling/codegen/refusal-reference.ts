@@ -188,6 +188,8 @@ const REASON_NOTES: Readonly<Record<string, string>> = Object.freeze({
     "a complete, cancel or continue of this Demand was cut short. `details.tool` names which one - it may not be the tool you called; recover with it before anything else on this Demand.",
   "lifecycle-journal-unusable":
     "a complete, cancel or continue of this Demand was cut short and its step journal is damaged, belongs to another plan, or is missing, so it cannot be replayed. `details.tool` names the recover that finishes the operation from the workspace state instead - call it with `mode: recover` and `operationId` = `details.operationId`. A continue whose event had not been written is undone: the Demand is back in its archive and can be continued again. Afterwards tell the user the journal could not be used and what the result shows; never edit or delete the journal yourself.",
+  "demand-archived":
+    "this Demand is already archived as `details.outcome`, so it takes no more imports, decisions, deliveries or evidence, and nothing was written. A recovery that `wakeflow_status` names for it comes first. A `completed` Demand that is not research can be continued with `wakeflow_continue_demand`, and only when the user asks for more work on it; a `cancelled` one cannot - nothing is left to do on it. Tell the user, and do not retry.",
   "archive-outcome":
     "the recover you called finishes the other outcome: this Demand is already archived as `details.outcome`. Nothing is left to recover with this tool; read `wakeflow_status` with the Demand id instead of retrying.",
   "lifecycle-state-undecided":

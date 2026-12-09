@@ -160,7 +160,8 @@ const DEMAND_NEXT_APPLIES = Object.freeze([
 
 /**
  * 一个 Demand 自己的 `next` 能点名的前沿：路线的 18 种（status 结果 Schema 的 `frontier`），被打断事务的恢复，规划
- * 事实读不出（1.4.12 批 N1），归档之后的续接。别的前沿（窗口、维护、制品）不是这个 Demand 的下一步。
+ * 事实读不出（1.4.12 批 N1），以及 1.4.12 之前用量行里归档之后的续接。别的前沿（窗口、维护、制品）不是这个 Demand
+ * 的下一步。
  */
 export const DEMAND_NEXT_FRONTIERS = Object.freeze([
   "implementation-task-planning",
@@ -183,6 +184,7 @@ export const DEMAND_NEXT_FRONTIERS = Object.freeze([
   "test-host-effect-rearm",
   "demand-recovery",
   "planning-facts-unreadable",
+  // 1.4.12 起没有产出者；留着让 1.4.12 之前写下的用量行照旧读得出。
   "demand-continuation",
 ]);
 

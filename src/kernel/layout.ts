@@ -138,6 +138,11 @@ export function demandArchiveRef(
   );
 }
 
+/** `demandArchiveRef` 的反面：归档包引用的最后一段就是那次终态提交的流修订号。 */
+export function demandArchiveStreamRevision(archiveRef: PortableResourcePath): number {
+  return Number(archiveRef.slice(archiveRef.lastIndexOf("/") + 1));
+}
+
 /**
  * 一个归档包旁边的人读页面：`<ledger>/archives/<demandId>/<修订号>.md`（1.4 第 3 段）。它在修订目录的旁边
  * 而不是里面——归档包的负载是封存的，多一个文件就是漂移；找归档的两处枚举只认十位数字的目录名。

@@ -80,7 +80,10 @@ import {
   type WindowRuntimeView,
 } from "../../application/observation/window-runtime.js";
 import { NO_WINDOW_SESSION_FACTS } from "../../application/observation/window-session-facts.js";
-import type { ActiveProjectionTargetInspection } from "../../workspace/active-projection/active-projection.js";
+import {
+  ACTIVE_PROJECTION_MODE_DRIFT,
+  type ActiveProjectionTargetInspection,
+} from "../../workspace/active-projection/active-projection.js";
 import type { ReadToolSpec } from "../../application/command/tool-definition.js";
 import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail } from "../../kernel/error.js";
@@ -94,7 +97,10 @@ import {
 import type { WorktreeCheckoutObservation } from "../../governance/pod/pod-worktree-receipts.js";
 import { worktreeDisposalGuidance } from "../../governance/pod/worktree-disposal.js";
 import {
+  type RequirementClaimState,
+  type RequirementWithdrawalCause,
   readRequirementClaimState,
+  requirementWithdrawalCause,
   supplementAttachTarget,
 } from "../../governance/ledger/requirement-board.js";
 import { newestWakeflowArtifactVersion } from "../../kernel/wakeflow-artifact-identity.js";
@@ -128,6 +134,8 @@ import {
 } from "./contract.js";
 import {
   capStatusList,
+  controllerLaunchWindows,
+  controllerRestartWindows,
   DETACHED_WORKSPACE_NEXT,
   type DemandRecoveryAction,
   deriveNextActions,
@@ -142,6 +150,8 @@ import {
   summarizeGates,
   type VerifyGateStatus,
   verifyNext,
+  type WindowRouteInput,
+  withGateRepairs,
   type WorkspaceGateFacts,
 } from "./decide.js";
 
@@ -166,6 +176,11 @@ interface MaintenanceObservation {
   readonly protocol: WakeflowWorkspaceCoreLayoutInspection["local"]["status"] | "unknown";
   /** transactions 目录里的条目（§13.130）；检查读不出时为空。 */
   readonly residues: WakeflowWorkspaceCoreLayoutInspection["local"]["residues"];
+  /**
+   * 协议冲突时私有模式普查只见安全漂移（例如协议目录被改成 0755）：reconcile 先收敛模式（`privateModePlan`），冲突
+   * 挡不下它。只在冲突时普查。
+   */
+  readonly conflictConverges: boolean;
 }
 
 /** status 的残留列表上限（wire 的 maxItems）；超出只报略去的条数。 */
@@ -254,6 +269,7 @@ async function observeMaintenance(
       status: "observed" as const,
       protocol: core.local.status,
       residues: core.local.residues,
+      conflictConverges: core.local.status === "conflict" && (await modesOnlyDrift(root, signal)),
     });
   } catch (error: unknown) {
     if (!(error instanceof WakeflowWorkspaceCoreLayoutInspectionError)) throw error;
@@ -261,7 +277,17 @@ async function observeMaintenance(
       status: "unavailable" as const,
       protocol: "unknown" as const,
       residues: Object.freeze([]),
+      conflictConverges: false,
     });
+  }
+}
+
+async function modesOnlyDrift(root: RootedDirectory, signal: AbortSignal | undefined) {
+  try {
+    return (await inspectWakeflowPrivateModes(root, signalOptions(signal))).status === "safe-drift";
+  } catch (error: unknown) {
+    failIfAborted(error);
+    return false;
   }
 }
 
@@ -373,6 +399,39 @@ function maintenanceReservesWorkspace(maintenance: Readonly<MaintenanceObservati
   );
 }
 
+/**
+ * 维护工具收得了的协议状态（1.4.12 批 E2a）：留着事务（维护的 recover），或协议目录缺了一段（reconcile
+ * 的 `core:local-protocol` 一步，静态预览）。冲突与正在跑的维护不是：前者归使用者，后者等它跑完。
+ */
+function maintenanceProtocolStep(maintenance: Readonly<MaintenanceObservation>): boolean {
+  if (maintenance.status !== "observed") return false;
+  const { protocol } = maintenance;
+  return (
+    protocol === "recovery-required" || protocol === "absent" || protocol === "bootstrap-prefix"
+  );
+}
+
+/**
+ * status 一侧的"维护的计划被整个挡下"：verify 的 `maintenancePlanBlocked` 里 status 握有事实的几条——维护正在跑、维护
+ * 协议冲突（只是模式漂移、reconcile 先收敛的除外）、有活动 Demand 读不出、有窗口运行投影 unsafe；留着事务时那一步是
+ * 维护的 recover，它不经预览，不算挡下。手改的托管块与派生页面之外不安全的私有节点 status 看不到，只有 verify 的
+ * local-layout 门报它们。
+ */
+function maintenancePlanBlocked(context: SliceContext): boolean {
+  const { maintenance, observation } = context;
+  if (maintenance.status === "observed") {
+    if (maintenance.protocol === "recovery-required") return false;
+    if (maintenance.protocol === "busy") return true;
+    if (maintenance.protocol === "conflict" && !maintenance.conflictConverges) return true;
+  }
+  if ((observation.demands.value ?? []).some((demand) => demand.status === "unavailable")) {
+    return true;
+  }
+  return observation.projections.some((host) =>
+    host.windows.some((window) => window.status === "unsafe"),
+  );
+}
+
 /** status 的总体状态：观察层的五个值加终态 `detached`（ADR-0024），终态压过维护与一切。 */
 type StatusOverall = WorkspaceOverallStatus | "detached";
 
@@ -404,18 +463,53 @@ function privateValues(context: SliceContext): Iterable<string> {
 
 // ---- status ----------------------------------------------------------------------
 
-function boardView(observation: Readonly<WorkspaceObservation>) {
-  const board = observation.board.value;
-  const states = board?.states ?? [];
-  const pending = states
+/** 看板自己的顺序：优先级，再发布时间（status 的 `board.pending` 与待认领的动作读同一个顺序，L12 D5）。 */
+function pendingInBoardOrder(
+  states: readonly RequirementClaimState[],
+): readonly RequirementClaimState[] {
+  return states
     .filter((state) => state.status === "pending")
     .sort((left, right) => {
       const priority = (PRIORITY_ORDER[left.priority] ?? 9) - (PRIORITY_ORDER[right.priority] ?? 9);
       return priority !== 0 ? priority : left.publishedAt.localeCompare(right.publishedAt);
-    })
+    });
+}
+
+/** 一个 supplement 包的父需求撤回了没有、为什么（1.4.12 批 E2a，H37）；不是 supplement 或父需求没撤回为 null。 */
+function parentWithdrawalOf(
+  states: readonly RequirementClaimState[],
+  state: RequirementClaimState,
+): RequirementWithdrawalCause | null {
+  if (state.supplements === undefined) return null;
+  const parent = states.find((entry) => entry.requirementId === state.supplements);
+  return parent === undefined ? null : requirementWithdrawalCause(parent);
+}
+
+/** 父需求撤回了的 supplement 包在等什么、出路是什么：被替代时改发给后继，否则撤回它（Design 的一步）。 */
+function parentWithdrawalView(cause: RequirementWithdrawalCause) {
+  if (cause.kind === "superseded") {
+    return {
+      kind: cause.kind,
+      successorId: cause.successorId,
+      wayOut: `Its parent was replaced by ${cause.successorId} and will never complete: in Design, publish this package again as a supplement to ${cause.successorId} with supersedes set to this package, or withdraw it.`,
+    };
+  }
+  return {
+    kind: cause.kind,
+    ...(cause.kind === "demand-cancelled" ? { demandId: cause.demandId } : {}),
+    wayOut:
+      "Its parent was withdrawn and will never complete: in Design, withdraw this package, or publish the work as a new package.",
+  };
+}
+
+function boardView(observation: Readonly<WorkspaceObservation>) {
+  const board = observation.board.value;
+  const states = board?.states ?? [];
+  const pending = pendingInBoardOrder(states)
     .slice(0, PENDING_PACKAGES_MAXIMUM)
     .map((state) => {
       const attachTo = supplementAttachTarget(states, state);
+      const parentWithdrawal = parentWithdrawalOf(states, state);
       return {
         requirementId: state.requirementId,
         title: state.title,
@@ -423,6 +517,9 @@ function boardView(observation: Readonly<WorkspaceObservation>) {
         ...(state.supplements === undefined || attachTo === undefined
           ? {}
           : { supplements: state.supplements, attachTo }),
+        ...(parentWithdrawal === null
+          ? {}
+          : { parentWithdrawal: parentWithdrawalView(parentWithdrawal) }),
       };
     });
   return {
@@ -867,8 +964,23 @@ function windowProjectionOf(
 function derivedPagesNeedRepair(context: SliceContext): boolean {
   const board = context.observation.board.value;
   if (board !== null && board.indexDigest !== board.expectedIndexDigest) return true;
+  const targets = context.projection.value ?? [];
+  // 有 unsafe 的页面时整轮发布零写（`publishActiveProjection`）：兄弟页面的过期维护修不了，出路归使用者（L12 D1）。
+  if (projectionPagesUnsafe(context)) return false;
+  return targets.some(
+    (target) => target.status === "stale" || target.status === "missing" || pageModeDrift(target),
+  );
+}
+
+/** 只是模式漂移的页面：reconcile 先收回模式再重写，不交给使用者。 */
+function pageModeDrift(target: Readonly<{ status: string; reason: string | null }>): boolean {
+  return target.status === "unsafe" && target.reason === ACTIVE_PROJECTION_MODE_DRIFT;
+}
+
+/** 有派生页面被手改或不是私有的普通文件（模式漂移除外）：发布因此零写，status 把出路交给使用者（L12 D1）。 */
+function projectionPagesUnsafe(context: SliceContext): boolean {
   return (context.projection.value ?? []).some(
-    (target) => target.status === "stale" || target.status === "missing",
+    (target) => target.status === "unsafe" && !pageModeDrift(target),
   );
 }
 
@@ -978,88 +1090,60 @@ function windowJudgmentsOf(
   });
 }
 
-interface ClearedWindow {
-  readonly windowId: string;
-  readonly claimHeld: boolean;
-  /** 判断请使用者（持有工作、这种传输回不到原来的对话：桌面的 `cleared-holding-work`）。 */
-  readonly askUser: boolean;
-}
-
-/** status 的窗口路线（名字与次序不变），由判断的状况挑出。 */
+/** status 的窗口路线：每个被点名的窗口带判断的状况与动作，路线由动作定（`windowActionRoute`）。 */
 interface WindowRoutes {
-  readonly stale: NextActionInput["staleWindows"];
-  readonly cleared: readonly Readonly<ClearedWindow>[];
-  readonly checkoutsMissing: readonly string[];
-  /** 换成了别的对话的窗口（L37）：归使用者的路线，不走过期路线。 */
-  readonly switched: readonly string[];
+  readonly routes: readonly Readonly<WindowRouteInput>[];
   /** 被窗口路线点名、摘要档因此也要列出的窗口（过期窗口本来就在摘要里）。 */
   readonly named: ReadonlySet<string>;
 }
 
+/** 判断的状况落到 status 的路线组上；别的状况只在版本旧了而由 Controller 重启时算作 `stale`。 */
+const ROUTED_CONDITIONS: Readonly<Partial<Record<string, WindowRouteInput["condition"]>>> =
+  Object.freeze({
+    "absent-resumable": "absent",
+    "absent-not-resumable": "absent",
+    "checkout-missing": "checkout-missing",
+    cleared: "cleared",
+    switched: "switched",
+  });
+
 /**
- * 判断的状况落到 status 已有的路线上（1.4.10 批 1）：
+ * status 点名哪些窗口（1.4.10 批 1 起），路线怎么走由判断的动作定（1.4.12 批 E2a，G20）：
  *
- * - 被清空（第 5 行）→ `window-session-cleared`，持有认领时不带工具（Y22，与此前相同）；判断请使用者时（桌面上持有
- *   工作，`cleared-holding-work`）归使用者，与 inspect 说的同一个责任方（1.4.11，V3 L04 C2）。
- * - 不在场（第 2、3 行；这一批只有记录说窗口不在的传输上会有，即窗格被关掉的 tmux 窗口，故障表 R1）→ 已有的逐窗口
- *   过期路线：还能恢复的 `stale-window-resume`（它的步骤里窗格不在时就在新窗格里恢复、`relocate`、`mark`，正是
- *   "把会话找回来"），恢复不了的 `stale-window-relaunch`（close、launch、`replace`、`mark`，正是"重开并换绑"）。
- *   版本不旧的窗口不让汇总项 `window-artifact-stale` 出现。
- * - 检出没了（第 4 行，open-items Y26）→ `window-launch`，subject 是这个窗口：启动时助手重建检出，登记工具 `replace`。
- * - 换了会话（第 6 行，open-items L37，1.4.11）→ `window-session-switched`，归使用者、不带工具；版本旧了也不给过期
- *   路线（过期路线会把绑定的会话恢复回来，换掉使用者换进来的那一段），verify 照旧按运行身份把它算进 `windows-stale`。
- *   status 不带观察，所以只有记录认得出的才有这条路线（`switchedByRecords`，准备投递的拒绝读同一条）：绑定会话的
- *   开始记录带着宿主进程号（1.4.7 起的观察器写），同一个进程之后又开始了一个没有绑定、不是由清空来的、还没结束的
- *   会话。更早开始的会话认不出，照旧走下一条；换进来的会话结束之后也不再是这条。
- * - 其余状况（版本旧了、观察不了、不用动）→ 过期而由 Controller 重启的窗口照旧给逐窗口过期路线，规则与此前相同
- *   （`surfaces.runtimeRefresh`）。
+ * - 不在场（第 2、3 行；记录说窗口不在的传输上，即窗格被关掉的 tmux 窗口，故障表 R1）、检出没了（第 4 行，Y26）、
+ *   被清空（第 5 行，Y22）、换了会话（第 6 行，L37；status 不带观察，只有记录认得出的才有，`switchedByRecords`）
+ *   总被点名；
+ * - 其余状况只在版本旧了而由 Controller 重启时点名（`surfaces.runtimeRefresh`，W41），记作 `stale`。
+ *
+ * 不在场的窗口没有在跑的服务：它的 `artifactStale` 恒为 false（E1）。
  */
 function windowRoutesOf(
   context: SliceContext,
   judgments: readonly WindowJudgment[],
 ): Readonly<WindowRoutes> {
   const restart = new Set(staleWindowIdsByRefresh(context).restart);
-  const stale: { windowId: string; conversed: boolean; artifactStale: boolean }[] = [];
-  const cleared: Readonly<ClearedWindow>[] = [];
-  const checkoutsMissing: string[] = [];
-  const switched: string[] = [];
+  const routes: Readonly<WindowRouteInput>[] = [];
   const named = new Set<string>();
   for (const { windowId, facts, verdict } of judgments) {
-    switch (verdict.condition) {
-      case "absent-resumable":
-      case "absent-not-resumable":
-        stale.push({
-          windowId,
-          conversed: verdict.condition === "absent-resumable",
-          artifactStale: facts.stale,
-        });
-        named.add(windowId);
-        break;
-      case "checkout-missing":
-        checkoutsMissing.push(windowId);
-        named.add(windowId);
-        break;
-      case "cleared":
-        cleared.push(
-          Object.freeze({
-            windowId,
-            claimHeld: facts.claimHeld,
-            askUser: verdict.action === "ask-user",
-          }),
-        );
-        named.add(windowId);
-        break;
-      case "switched":
-        switched.push(windowId);
-        named.add(windowId);
-        break;
-      default:
-        if (restart.has(windowId)) {
-          stale.push({ windowId, conversed: facts.conversed, artifactStale: true });
-        }
-    }
+    const routed = ROUTED_CONDITIONS[verdict.condition];
+    if (routed === undefined && !restart.has(windowId)) continue;
+    const condition = routed ?? "stale";
+    // 重启集合里的窗口判断说不用动：status 的判断没有对端宿主的传输事实（`NO_WINDOW_TRANSPORT_FACTS`），也不读投递，
+    // 由重启集合定（与此前相同：对话过的恢复、没对话过的重开）。
+    const idle =
+      routed === undefined && (verdict.action === "none" || verdict.action === "continue");
+    routes.push(
+      Object.freeze({
+        windowId,
+        condition,
+        action: idle ? (facts.conversed ? "restart-in-place" : "launch-and-bind") : verdict.action,
+        artifactStale: condition === "stale",
+        claimHeld: facts.claimHeld,
+      }),
+    );
+    if (routed !== undefined) named.add(windowId);
   }
-  return Object.freeze({ stale, cleared, checkoutsMissing, switched, named });
+  return Object.freeze({ routes, named });
 }
 
 function windowViews(context: SliceContext) {
@@ -1362,8 +1446,15 @@ function hookViews(observation: Readonly<WorkspaceObservation>) {
   }));
 }
 
-function projectionView(projection: SliceContext["projection"]) {
-  const targets = projection.value;
+/**
+ * 派生页面 unsafe 时的出路（1.4.12 批 E2a，L12 D1）：维护与刷新都不碰它们，整轮零写，直到使用者处理。只在有
+ * unsafe 的目标时给出。
+ */
+const PROJECTION_UNSAFE_WAY_OUT =
+  "Pages under .wakeflow-active are derived and none is refreshed while a target is unsafe: restore the Wakeflow marker line of a page marked handwritten, or move it elsewhere or delete it; move or delete a page unsafe for another reason. Wakeflow writes them again on the next refresh.";
+
+function projectionView(context: SliceContext) {
+  const targets = context.projection.value;
   return {
     status: projectionFreshness(targets),
     targets: (targets ?? []).map((target) => ({
@@ -1371,6 +1462,7 @@ function projectionView(projection: SliceContext["projection"]) {
       status: target.status,
       reason: target.reason,
     })),
+    ...(projectionPagesUnsafe(context) ? { wayOut: PROJECTION_UNSAFE_WAY_OUT } : {}),
   };
 }
 
@@ -1382,7 +1474,8 @@ function nextActionInput(
   routes: Readonly<WindowRoutes>,
 ): Readonly<NextActionInput> {
   const { observation, snapshot } = context;
-  const overall = overallOf(context);
+  const blocked = maintenancePlanBlocked(context);
+  const protocolStep = maintenanceProtocolStep(context.maintenance);
   const bound = new Set(
     observation.bindings.flatMap((host) => host.bindings.map((binding) => binding.windowId)),
   );
@@ -1413,22 +1506,21 @@ function nextActionInput(
     artifactServerRefreshOwner: artifactServerRefreshOwnerOf(context),
     // 窗口路线由判断挑出（`windowRoutesOf`）：被清空的窗口只走重新接上的那一条（Y22，过期路线会 --resume 旧会话、
     // 撤销用户的清空），不在场的走逐窗口过期路线，检出没了的走 `window-launch`，换成了别的对话的归使用者（L37）。
-    staleWindows: routes.stale,
-    clearedWindows: routes.cleared,
-    windowCheckoutsMissing: routes.checkoutsMissing,
-    switchedWindows: routes.switched,
+    windowRoutes: routes.routes,
     artifactServerUnavailable:
       context.runtime.artifact !== null &&
       (runtime.view.artifactManifestDigest === null || runtime.view.artifactOnDisk === "unknown"),
     // 缺失或过期的窗口运行投影由 reconcile 重建（G5），所以也把下一步指向维护（G6）；过期的看板索引与
-    // 活动投影、生命周期日志目录里无主的日志与外来的条目同样由维护收拾（B21）。
+    // 活动投影、生命周期日志目录里无主的日志与外来的条目同样由维护收拾（B21）。维护的计划被整个挡下时一条
+    // 都不点名：工具不收的一步不点名。
     maintenance:
-      overall === "maintenance" ||
-      projectionsNeedRepair(observation) ||
-      derivedPagesNeedRepair(context) ||
-      lifecycleResidue,
-    hostAssetsNeedRepair: hostAssetsNeedRepair(observation.assets),
-    maintenanceProtocolPending: overall === "maintenance",
+      !blocked &&
+      (protocolStep ||
+        projectionsNeedRepair(observation) ||
+        derivedPagesNeedRepair(context) ||
+        lifecycleResidue),
+    hostAssetsNeedRepair: !blocked && hostAssetsNeedRepair(observation.assets),
+    maintenanceProtocolPending: !blocked && protocolStep,
     unregisteredWindows:
       bindingsObserved && podsObserved
         ? snapshot.model.topology.windows
@@ -1452,25 +1544,69 @@ function nextActionInput(
     orphanClaimWindows: releasableOrphanWorkClaims(observation, context.current.hostId).map(
       (claim) => claim.windowId,
     ),
-    pendingPackages: (observation.board.value?.states ?? [])
-      .filter((state) => state.status === "pending")
-      .map((state) => {
-        const attachTo = supplementAttachTarget(observation.board.value?.states ?? [], state);
-        return {
-          requirementId: state.requirementId,
-          ...(attachTo === undefined ? {} : { attachToDemandId: attachTo }),
-        };
-      }),
+    pendingPackages: pendingPackagesOf(observation.board.value?.states ?? []),
+    claimablePodIds: claimablePodIdsOf(observation),
+    // 读不出的活动 Demand（又没有恢复记录）与域：不是空闲（L12 D2）。
+    unavailableDemands: (observation.demands.value ?? [])
+      .filter(
+        (demand) =>
+          (demand.route === null || demand.next === null) && !recoveries.has(demand.demandId),
+      )
+      .map((demand) => demand.demandId),
+    unavailableDomains: [
+      ...(observation.demands.status === "observed" ? [] : (["demands"] as const)),
+      ...(observation.board.status === "observed" ? [] : (["board"] as const)),
+    ],
+    projectionPagesUnsafe: projectionPagesUnsafe(context),
   });
 }
 
-/** 已归档 Demand 的下一步：根已退役而日志还在时先把被打断的事务收尾，再谈续接。 */
-function archivedNext(
-  recovery: Readonly<DemandRecovery> | undefined,
-  continuable: boolean,
-): Readonly<NextProjection> {
-  if (recovery !== undefined) return recoveryNext(recovery);
-  return continuable ? nextAt("demand-continuation") : NO_NEXT;
+/** 看板顺序里的 pending 包，各带并入的目标与父需求是否撤回了（L12 D5、H37）。 */
+function pendingPackagesOf(
+  states: readonly RequirementClaimState[],
+): NextActionInput["pendingPackages"] {
+  return pendingInBoardOrder(states).map((state) => {
+    const attachTo = supplementAttachTarget(states, state);
+    return {
+      requirementId: state.requirementId,
+      ...(attachTo === undefined ? {} : { attachToDemandId: attachTo }),
+      ...(parentWithdrawalOf(states, state) === null ? {} : { stranded: true }),
+    };
+  });
+}
+
+/**
+ * 现在能认领一个需求包的 pod，逐 pod 算（L12 D5；批 E3 可以收窄到调用者的 pod）：开着、primary 或已就绪、名下没有
+ * 活动集合里的 Demand 根（`pod-busy` 的同一条：根还在就占着 pod）。pod 或 Demand 读不出、有 Demand 读不出它的 pod
+ * 时为 null——不知道，认领照旧列出，由认领的预览说。比认领的预览窄一处：预览也收还在 `creating` 的 worktree
+ * pod（`deriveCreationBlockers` 不看就绪），这里要它已就绪，所以认领在它就绪之后才列出。
+ */
+function claimablePodIdsOf(observation: Readonly<WorkspaceObservation>): readonly string[] | null {
+  if (observation.pods.status !== "observed" || observation.demands.status !== "observed") {
+    return null;
+  }
+  const occupied = new Set<string>();
+  for (const demand of observation.demands.value ?? []) {
+    if (demand.loaded === null) return null;
+    occupied.add(demand.loaded.identity.podId);
+  }
+  return (observation.pods.value ?? [])
+    .filter(
+      (pod) =>
+        pod.pod.lifecycle === "open" &&
+        (pod.pod.placement === "primary" || pod.state === "ready") &&
+        !occupied.has(pod.pod.podId),
+    )
+    .map((pod) => pod.pod.podId)
+    .sort();
+}
+
+/**
+ * 已归档 Demand 的下一步：根已退役而日志还在时先把被打断的事务收尾；否则没有 Controller 的下一步（1.4.12 批 E2a，
+ * L10 C1）——续接从使用者的愿望开始，路线里没有它。
+ */
+function archivedNext(recovery: Readonly<DemandRecovery> | undefined): Readonly<NextProjection> {
+  return recovery === undefined ? NO_NEXT : recoveryNext(recovery);
 }
 
 /** 活动集合里一个 Demand 的路线一节：路线与 `next` 是同一次观察读出的。 */
@@ -1513,16 +1649,6 @@ async function routeSection(
   if (archive === null) fail("not-found", "demand-unknown", "$request.demandId");
   // 裁决 R8（复审 G7/G1）：归档回执带业务读回——标题、目标、测试模式、证据数、verify 计数、已接受目标的落点。
   const readback = await describeDemandArchive(context.ledgerRoot, archive, context.options.signal);
-  // W34：归档的 next 读需求包的认领类型。完成、需求包仍以本 Demand 归档且不是 research 才指向 continue，
-  // 与 demand 切片 `deriveContinueBlockers` 的包级规则一致（切片不互引，这里从同一轮观察的看板取认领状态；
-  // 看板读不出即认领未知，和 continue 预览的 package-unknown 一样不给前沿）。pod 占用与关闭留给 continue 预览。
-  // 并入的 supplement 包也以本 Demand 归档；续接看的是源需求包（它没有 `supplements`）。
-  const claim =
-    (context.observation.board.value?.states ?? []).find(
-      (state) => state.archive?.demandId === demandId && state.supplements === undefined,
-    ) ?? null;
-  const continuable =
-    archive.outcome === "completed" && claim !== null && claim.demandType !== "research";
   return Object.freeze({
     route: null,
     archive: {
@@ -1539,7 +1665,7 @@ async function routeSection(
       verify: archive.verify,
       acceptedTargets: readback.acceptedTargets,
     },
-    next: archivedNext(recovery, continuable),
+    next: archivedNext(recovery),
   });
 }
 
@@ -1682,7 +1808,7 @@ async function assembleStatus(context: SliceContext, request: StatusRequest) {
       unmergedAccepted: unmergedAccepted.omitted,
       archives: observation.archives.value?.skipped ?? 0,
     },
-    projection: projectionView(context.projection),
+    projection: projectionView(context),
     policy: observation.policy,
     route: section.route,
     archive: section.archive,
@@ -1930,6 +2056,7 @@ async function gateFacts(
   readings: ReadonlyMap<string, Readonly<DemandVerifyReading>>,
   journals: Readonly<LifecycleJournalDirectory> | null,
   recoveries: DemandRecoveries,
+  routes: Readonly<WindowRoutes>,
 ): Promise<Readonly<WorkspaceGateFacts>> {
   const { observation, snapshot } = context;
   const demands = observation.demands.value ?? [];
@@ -1954,7 +2081,8 @@ async function gateFacts(
               onDiskDigest: runtime.onDiskDigest,
               newestSessionStartVersion: runtime.newestSessionStartVersion,
             },
-      staleWindows: staleWindowIdsByRefresh(context).restart,
+      // 只数路线是 Controller 换代的窗口：与 status 的汇总项同一组（不在场的、交给使用者的、被清空的不在内）。
+      staleWindows: [...controllerRestartWindows(routes.routes)],
       refreshPendingWindows: staleWindowIdsByRefresh(context).pending,
       unverifiedWindows: runtimeWindowIds(context, "unverified"),
     },
@@ -2111,10 +2239,18 @@ async function assembleVerify(context: SliceContext, request: VerifyRequest) {
     readings.set(demand.demandId, await readDemandForVerify(context, demand));
   const journals = context.detached ? EMPTY_JOURNAL_DIRECTORY : await journalDirectory(context);
   const recoveries = await demandRecoveries(context, journals);
+  // 窗口的路线与 status 同一份判断：verify 数的重启集合与开窗口的出路都取自它。
+  const routes = windowRoutesOf(context, windowJudgmentsOf(context, readRuntime(context)));
+  const launches = launchCheckoutsOf(context, routes);
   // 终态只报一门且通过（ADR-0024）：已停用的工作区不再评布局、投影与宿主资产。
   const gates = context.detached
     ? detachedWorkspaceGates(WAKEFLOW_DETACHED_CONFIG_FILE_REF, context.snapshot.configDigest)
-    : deriveWorkspaceGates(await gateFacts(context, readings, journals, recoveries));
+    : withGateRepairs(
+        deriveWorkspaceGates(await gateFacts(context, readings, journals, recoveries, routes)),
+        artifactServerRefreshOwnerOf(context),
+        recoveryActions(recoveries),
+        launches,
+      );
   const { ok, summary } = summarizeGates(gates);
   const demandSection =
     request.demandId === undefined
@@ -2138,7 +2274,7 @@ async function assembleVerify(context: SliceContext, request: VerifyRequest) {
     observationDigest: computeGatesDigest(gates),
     next: context.detached
       ? DETACHED_WORKSPACE_NEXT
-      : verifyNext(gates, artifactServerRefreshOwnerOf(context), namedRecoveries),
+      : verifyNext(gates, artifactServerRefreshOwnerOf(context), namedRecoveries, launches),
   };
 }
 
@@ -2158,6 +2294,19 @@ function staleWindowIdsByRefresh(
     (refresh === "controller-in-place" ? restart : pending).push(windowId);
   }
   return Object.freeze({ restart: Object.freeze(restart), pending: Object.freeze(pending) });
+}
+
+/**
+ * 路线是 Controller 开窗口的检出，写成 pod-execution-location 门码的前缀 `<podId>:<repositoryId>`：检出没了的
+ * 码只在这时归 `window-launch`。
+ */
+function launchCheckoutsOf(context: SliceContext, routes: Readonly<WindowRoutes>): string[] {
+  const launches = new Set(controllerLaunchWindows(routes.routes));
+  return (context.observation.pods.value ?? []).flatMap(({ pod }) =>
+    pod.worktrees
+      .filter((worktree) => launches.has(worktree.windowId))
+      .map((worktree) => `${pod.podId}:${worktree.repositoryId}`),
+  );
 }
 
 /** 过期服务进程由谁换代：本进程所属宿主选出的画像的 `surfaces.runtimeRefresh`（C17）。 */

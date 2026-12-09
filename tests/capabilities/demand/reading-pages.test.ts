@@ -1,13 +1,20 @@
-import { deepEqual, equal, ok } from "node:assert/strict";
-import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { deepEqual, equal, notEqual, ok } from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { COMPLETE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
+import { CANCEL_DEMAND_TOOL, COMPLETE_DEMAND_TOOL } from "../../../src/capabilities/demand/tool.js";
 import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { computeDurableAtomicFileStageTargetDigest } from "../../../src/foundation/filesystem/durable-atomic-file-stage-address.js";
+import { filesystemMutation } from "../../../src/foundation/filesystem/filesystem-mutation.js";
 import { RootedDirectory } from "../../../src/foundation/filesystem/rooted-directory.js";
 import { refreshLedgerReadingPagesAfterMaintenance } from "../../../src/application/observation/active-projection-refresh.js";
+import { refreshRequirementBoardIndex } from "../../../src/governance/ledger/requirement-board.js";
 import { refreshLedgerReadingPages } from "../../../src/governance/observation/ledger-reading-pages.js";
+import {
+  demandLifecycleJournalRef,
+  REQUIREMENT_BOARD_INDEX_REF,
+} from "../../../src/kernel/layout.js";
 import {
   cleanupAcceptedDemandCompletionWorkspaceFixture,
   createAcceptedDemandCompletionWorkspaceFixture,
@@ -22,7 +29,8 @@ useDisposableDurability();
  * 一个 Demand 之后，归档修订目录的旁边多出它的一页、账本根上多出历史索引（0644，可进版本库）；页面的内容
  * 来自封存的归档（十段，验收条目的原文来自账本里核对过的需求正文）；旁边的页面不干扰归档的定位；刷新是幂等的；
  * 页面被删、语言被换、渲染器版本变了都由下一次刷新补上；渲染上限用完时那一行不给链接；维护之后的那一步从
- * 工作区根自己找到账本与语言。
+ * 工作区根自己找到账本与语言。收尾里一页派生页面刷新出错，事务照样做完，那一页由下一次刷新补上（1.4.12 E2a，
+ * L10 D2）。
  */
 
 async function complete(root: string, demandId: string): Promise<void> {
@@ -172,4 +180,60 @@ test("完成之后账本里有这个 Demand 的一页与历史索引；内容来
   } finally {
     await cleanupAcceptedDemandCompletionWorkspaceFixture(fixture);
   }
+});
+
+test("收尾里看板索引的刷新出错：取消照样做完、日志删掉，索引留着不是当前的，下一次刷新补上（L10 D2）", async (t) => {
+  const fixture = await createAcceptedDemandCompletionWorkspaceFixture();
+  t.after(() => cleanupAcceptedDemandCompletionWorkspaceFixture(fixture));
+  const { demandId } = fixture;
+  const root = fixture.workspacePath;
+  const indexPath = path.join(root, ...REQUIREMENT_BOARD_INDEX_REF.split("/"));
+  const stale = readFileSync(indexPath, "utf8");
+  ok(stale.includes(`\`${demandId}\``), stale);
+  // 看板索引的写入暂存（名字里带目标的摘要）建不出来，只这一次：看板索引的静默刷新除争用外都上抛。
+  const indexStage = computeDurableAtomicFileStageTargetDigest(REQUIREMENT_BOARD_INDEX_REF).slice(
+    "sha256:".length,
+  );
+  const openExclusive = filesystemMutation.openExclusive;
+  let failures = 0;
+  t.mock.method(
+    filesystemMutation,
+    "openExclusive",
+    async (target: string, flags: number, mode: number) => {
+      if (failures === 0 && path.basename(target).includes(indexStage)) {
+        failures += 1;
+        throw new TypeError("injected board index failure");
+      }
+      return openExclusive.call(filesystemMutation, target, flags, mode);
+    },
+  );
+  const request = { root, demandId, reason: "No longer wanted." } as const;
+  const preview = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "preview",
+  });
+  if (preview.kind !== "WakeflowDemandCancellationPreview" || preview.planDigest === null)
+    throw new Error("Expected a ready cancellation.");
+  const cancelled = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...request,
+    mode: "apply",
+    planDigest: preview.planDigest,
+  });
+  equal(
+    cancelled.kind === "WakeflowDemandCancellationMutation" && cancelled.disposition,
+    "cancelled",
+  );
+  equal(failures, 1);
+  // 事务做完了：日志删掉，没有要 recover 的。索引还是取消之前的那一份。
+  equal(existsSync(path.join(root, ...demandLifecycleJournalRef(demandId).split("/"))), false);
+  equal(readFileSync(indexPath, "utf8"), stale);
+  const workspace = await RootedDirectory.open(root);
+  try {
+    await refreshRequirementBoardIndex(workspace);
+  } finally {
+    await workspace.close();
+  }
+  const rendered = readFileSync(indexPath, "utf8");
+  notEqual(rendered, stale);
+  equal(rendered.includes(`\`${demandId}\``), false, rendered);
 });

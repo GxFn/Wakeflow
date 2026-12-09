@@ -1,7 +1,7 @@
 import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 
-import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
+import { STATUS_TOOL, VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { parseSha256Digest, type Sha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { renderClaudeCodeWindowLaunchValues } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
 import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
@@ -31,6 +31,9 @@ useDisposableDurability();
  *     对话过的 `stale-window-resume`（窗格不在时它的步骤就是在新窗格里恢复），没对话过的
  *     `stale-window-relaunch`；版本不旧时不出汇总项 `window-artifact-stale`（故障表 R1）。桌面会话的结束不说明
  *     窗口不在（空闲的进程会自己退出），不出路线。
+ *
+ * 1.4.12 批 E2a：路线的属主与工具跟随判断的动作（G20：分支还在的检出没了是请使用者）；不在场的窗口版本旧了也不算
+ * 过期、不出汇总项，不持有认领时排在 Demand 前沿之后（L12 E1）。
  */
 
 const INSTALLED = parseSha256Digest(`sha256:${"d".repeat(64)}`);
@@ -219,7 +222,7 @@ test("(c) tmux：绑定会话以清空以外的方式结束、此后没有再开
   equal(summary.listed.includes(product.windowId), false);
 });
 
-test("(c) 不在了又版本旧了：同一条逐窗口路线，汇总项照旧在前；桌面会话的结束不说明窗口不在，不出路线", {
+test("(c) 不在了又版本旧了：同一条逐窗口路线，不算过期、不出汇总项、不让 runtime 门不通过、排在 pod 窗口登记之后（1.4.12 E2a，L12 E1）；桌面会话的结束不说明窗口不在，不出路线", {
   timeout: 90_000,
 }, async (t) => {
   const workspace = await createJudgmentWorkspace(t, CLAUDE);
@@ -229,10 +232,28 @@ test("(c) 不在了又版本旧了：同一条逐窗口路线，汇总项照旧�
   });
   await endSession(workspace, "b1b1b1b1-1111-4111-8111-111111111111", "2026-12-01T09:30:00.000Z");
   const tmux = await statusOf(workspace);
-  deepEqual(tmux.rows.slice(0, 2), [
-    ["controller", null, "window-artifact-stale", null],
+  // 1.4.12 批 E2a（L12 E1）：不在场的窗口没有在跑的服务，版本旧了也不算过期、不出汇总项；不持有认领时排在
+  // Demand 前沿与 pod 窗口登记之后。
+  deepEqual(windowRows(tmux.rows, design.windowId), [
     ["controller", null, "stale-window-resume", design.windowId],
   ]);
+  equal(
+    tmux.rows.some((row) => row[2] === "window-artifact-stale"),
+    false,
+  );
+  const resumeAt = tmux.rows.findIndex((row) => row[3] === design.windowId);
+  equal(
+    tmux.rows.some((row, index) => row[2] === "pod-window-registration" && index > resumeAt),
+    false,
+  );
+  equal(
+    tmux.rows.some((row) => row[2] === "pod-window-registration"),
+    true,
+  );
+  // 它也不让 verify 的 runtime-artifact 门因 windows-stale 不通过。
+  const verify = await VERIFY_TOOL.run(CLAUDE, { root: workspace.root }, JUDGMENT_CLOCK);
+  const runtimeGate = verify.gates.find((gate) => gate.name === "runtime-artifact");
+  equal(runtimeGate?.code?.includes("windows-stale") ?? false, false, runtimeGate?.code ?? "");
 
   const desktopWorkspace = await createJudgmentWorkspace(t, CLAUDE, {
     "claude-code": { windowTransport: "desktop" },
@@ -255,7 +276,7 @@ test("(c) 不在了又版本旧了：同一条逐窗口路线，汇总项照旧�
   deepEqual(windowRows((await statusOf(desktopWorkspace)).rows, desktopDesign.windowId), []);
 });
 
-test("(b) worktree pod 的产品窗口检出被删掉：tmux 上得到 window-launch（登记工具，subject 是窗口），摘要档列出它；它版本旧了也不再走过期路线；检出还在时没有路线", {
+test("(b) worktree pod 的产品窗口检出被删掉：tmux 上得到 window-launch，分支还在时归使用者、不带工具（1.4.12 E2a，G20），摘要档列出它；它版本旧了也不再走过期路线；检出还在时没有路线", {
   timeout: 90_000,
 }, async (t) => {
   const workspace = await createJudgmentWorkspace(t, CLAUDE);
@@ -276,8 +297,9 @@ test("(b) worktree pod 的产品窗口检出被删掉：tmux 上得到 window-la
 
   removeFeatureCheckout(workspace, checkout.checkout);
   const missing = await statusOf(workspace);
+  // 1.4.12 批 E2a（G20）：检出的分支还在，判断请使用者（`checkout-branch-exists`），status 说同一个属主、不带工具。
   deepEqual(windowRows(missing.rows, feature.windowId), [
-    ["controller", "wakeflow_register_window_binding", "window-launch", feature.windowId],
+    ["user", null, "window-launch", feature.windowId],
   ]);
   // 这是唯一一个过期的窗口，它改走 window-launch 之后汇总项也不再出现。
   equal(

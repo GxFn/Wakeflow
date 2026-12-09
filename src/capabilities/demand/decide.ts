@@ -173,6 +173,11 @@ export interface TerminalBlockerInput {
   readonly awaitingDecision: boolean;
   /** complete 要求 post-acceptance 阶段为 completion-preflight；cancel 不看阶段。 */
   readonly postAcceptanceStage: string;
+  /**
+   * 续接之后还没规划新任务（`continuation.planningRequired`）：complete 先要规划，与聚合的完成守卫同一条
+   * （1.4.12 E2a）。省略即否。
+   */
+  readonly planningRequired?: boolean;
   readonly demandId: string;
   readonly claim: Readonly<RequirementClaimState> | null;
   readonly pendingReviews: readonly string[];
@@ -196,7 +201,10 @@ function lifecycleBlockers(input: Readonly<TerminalBlockerInput>): readonly stri
   if (input.lifecycle !== "active") blockers.push(`lifecycle:${input.lifecycle}`);
   if (input.action === "complete") {
     if (input.awaitingDecision) blockers.push("awaiting-decision");
-    if (input.postAcceptanceStage !== "completion-preflight") {
+    // 路由此刻点名的是实现任务的规划（`demand-controller-route.ts` 读同一个标志）：阻塞项照它写。
+    if (input.planningRequired === true) {
+      blockers.push("route:implementation-task-planning");
+    } else if (input.postAcceptanceStage !== "completion-preflight") {
       blockers.push(`route:${input.postAcceptanceStage}`);
     }
   } else {

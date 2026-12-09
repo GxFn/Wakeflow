@@ -415,7 +415,7 @@ test("手写：去掉标记后整轮零写，兄弟文件字节与 inode 不变�
   deepEqual(snapshot(root, refsOf(files)), before, "an unsafe round must write nothing");
 });
 
-test("不安全目标：符号链接、0644、硬链接都让整轮零写并给出原因", async (t) => {
+test("不安全目标：符号链接、0644（模式漂移）、0666、硬链接都让整轮零写并给出原因", async (t) => {
   const root = await fixture(t);
   await materializeActiveLayout(root, { recovering: false });
   const files = renderActiveProjectionFiles(facts());
@@ -442,7 +442,10 @@ test("不安全目标：符号链接、0644、硬链接都让整轮零写并给�
   unlinkSync(indexPath);
   writeFileSync(indexPath, indexBytes, { mode: 0o600 });
 
+  // 模式按私有模式普查的分类：收敛修得了的 0644 是 `mode-drift`，组可写的 0666 是 `mode`；两者都让整轮零写。
   chmodSync(statusPath, 0o644);
+  await expectZeroWrite("mode-drift", WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF);
+  chmodSync(statusPath, 0o666);
   await expectZeroWrite("mode", WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF);
   chmodSync(statusPath, 0o600);
 

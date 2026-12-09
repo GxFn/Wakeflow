@@ -32,11 +32,8 @@ import type { WakeflowArtifactWriterStamp } from "../../kernel/wakeflow-artifact
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
 import { LedgerAuthorityStoreError } from "../../governance/ledger/ledger-authority-store-contract.js";
 import { fail, failIo } from "../../kernel/error.js";
-import { NO_NEXT, nextAt, type NextProjection } from "../../kernel/next-projection.js";
-import { readRequirementClaimState } from "../../governance/ledger/requirement-board.js";
+import { NO_NEXT, type NextProjection } from "../../kernel/next-projection.js";
 import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
-import { findLatestDemandArchive, type LocatedArchive } from "./archive.js";
-import { deriveContinueBlockers } from "./decide.js";
 
 /**
  * Wakeflow Capabilities / Demand：四个工具共用的上下文。
@@ -186,35 +183,9 @@ export async function openDemandHandle(
 }
 
 /**
- * 已归档 Demand 的 `next`：能 continue 才指向续接，否则到此为止。能不能 continue 只由
- * `deriveContinueBlockers` 判——完成、需求包仍由本 Demand 归档且不是 research（W34：research 的完成
- * 即终态，不再把 Controller 引向一次必然阻塞的 continue）。pod 占用与关闭要扫活动根，留给 continue
- * 预览自己判；这里只读归档清单指向的认领状态。
+ * 变更后的 `next`：根仍在读路由（只读同源重算）；根已删即已归档，没有 Controller 的下一步（1.4.12 批 E2a，L10 C1）——
+ * 续接从使用者的愿望开始，不由 `next` 带着编出来的输入去预览，所以这里也不再读归档与认领状态。
  */
-async function archivedNext(
-  context: DemandSliceContext,
-  demandId: WakeflowDurableId<"demand">,
-  archive: LocatedArchive | null,
-): Promise<NextProjection> {
-  const claim =
-    archive === null
-      ? null
-      : await readRequirementClaimState(
-          context.root,
-          archive.manifest.requirementId,
-          context.signal,
-        );
-  const blockers = deriveContinueBlockers({
-    rootPresent: false,
-    archiveOutcome: archive?.manifest.outcome ?? null,
-    demandId,
-    claim: claim?.state ?? null,
-    otherActiveDemandId: null,
-  });
-  return blockers.length === 0 ? nextAt("demand-continuation") : NO_NEXT;
-}
-
-/** 变更后的 `next`：根仍在读路由（只读同源重算），根已删读归档与它指向的认领状态。 */
 export async function nextAfterMutation(
   context: DemandSliceContext,
   demandId: WakeflowDurableId<"demand">,
@@ -226,9 +197,5 @@ export async function nextAfterMutation(
       signal: context.signal,
     });
   }
-  return archivedNext(
-    context,
-    demandId,
-    await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal),
-  );
+  return NO_NEXT;
 }

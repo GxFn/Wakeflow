@@ -348,6 +348,27 @@ export interface DemandJudgmentRecordOptions {
   readonly upTo?: WakeflowDurableId<"target-review-decision">;
   /** 需求与并入的需求包的全部条目，按文档次序（页面读了原文才有）。 */
   readonly criteria?: readonly string[];
+  /**
+   * 续接过的 Demand 上一次收尾的流修订（它的终态提交）：那次收尾的回执已经列出它之前记下的回答，
+   * `answersShownEarlier` 数出它们，收尾的问题不再为它们问第二次（1.4.12 批 E2a，L10 G1）。
+   */
+  readonly answersShownThrough?: number;
+}
+
+/** 流修订不大于 `revision` 的使用者回答：回答过的升级，加带着回答的搁置解除。 */
+function answersThrough(history: Readonly<AuditedDemandTargetResultHistory>, revision: number) {
+  const escalations = history.decisionRecords.filter(
+    (source) => source.sourceEvent.streamRevision <= revision,
+  ).length;
+  const parks = history.targetReviewDecisions.filter((source) => {
+    const basis = source.decision.resumption?.basis;
+    return (
+      source.sourceEvent.streamRevision <= revision &&
+      basis?.kind === "condition-cleared" &&
+      (basis.userAnswer ?? null) !== null
+    );
+  }).length;
+  return escalations + parks;
 }
 
 /** 一次构造里各目标共用的东西。 */
@@ -594,5 +615,8 @@ export function demandJudgmentRecordsOf(
         .map((source) => source.decision.escalationEventId),
     ),
     criteria: options.criteria === undefined ? null : Object.freeze([...options.criteria]),
+    ...(options.answersShownThrough === undefined
+      ? {}
+      : { answersShownEarlier: answersThrough(history, options.answersShownThrough) }),
   });
 }

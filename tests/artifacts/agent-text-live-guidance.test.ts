@@ -2301,7 +2301,8 @@ test("1.4.8：收尾汇报原样列出完成结果里需要使用者看的那几
       "when `attention.state` is `unavailable`, say the list was not computed and name the page",
       // 行里的"目标 N"按规划的先后编号；使用者认的是仓库，所以说一次哪个编号是哪个仓库。
       "The lines number the targets in the order you planned them: say once which repository each number is",
-      "When `attention.answersRecorded` is not zero, end that report with one question, once per Demand",
+      // 续接过的 Demand 每次收尾只数上一次收尾之后的回答（1.4.12 批 E2a），问题也按收尾问。
+      "When `attention.answersRecorded` is not zero, end that report with one question, once per closing, about the answers recorded since the last closing",
       "append their own words and the date to the workspace `{{instructionFile}}`, after everything else and outside the managed block",
       "so offer that form, but write what they say",
       "Wakeflow's own procedures never go into the host's memory or into that file",

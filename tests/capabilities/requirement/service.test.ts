@@ -21,6 +21,7 @@ import {
   INSPECT_BOARD_TOOL,
   PUBLISH_REQUIREMENT_TOOL,
 } from "../../../src/capabilities/requirement/tool.js";
+import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { MAINTAIN_WORKSPACE_TOOL } from "../../../src/capabilities/workspace/tool.js";
 import { parseWakeflowConfig } from "../../../src/configuration/wakeflow-config.js";
 import {
@@ -1088,6 +1089,178 @@ test("落地的 supplement 包重放返回它的记录（1.4.12 E2b 复审 M2）
     planDigest: cancelPreview.planDigest,
   });
   equal((await apply(toClaimed.request, toClaimed.result.planDigest)).disposition, "current");
+});
+
+test("status 按看板的次序列出认领（优先级，再按发布时间），没有 pod 能接时不列认领（1.4.12 E2a，L12 D5）", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  const { preview, apply } = publicationSteps(workspace);
+  const publish = async (overrides: Record<string, unknown>) => {
+    const previewed = await preview(overrides);
+    return (await apply(previewed.request, previewed.result.planDigest)).package;
+  };
+  // id 由内容派生，内容里有夹具每次新生成的 programId：逐个试标题。低优先级的取 id 在 `requirement_8` 之下的一个
+  // （每试一次一半的机会），高优先级的取 id 排在它之后的一个（每次至少一半），两轮各以至多 2^-32 失败；
+  // id 的次序与看板的次序相反——按 id 排就会把低优先级的排在前面。
+  writeDrafts(workspace);
+  let lowTitle: string | undefined;
+  for (let attempt = 0; attempt < 32 && lowTitle === undefined; attempt += 1) {
+    const candidate = `排序甲-${attempt}`;
+    const previewed = await preview({ title: candidate, priority: "P2" });
+    if ((previewed.result.requirementId ?? "~") < "requirement_8") lowTitle = candidate;
+  }
+  if (lowTitle === undefined) throw new Error("Expected a title whose id sorts below 8.");
+  const low = await publish({ title: lowTitle, priority: "P2" });
+  writeDrafts(workspace, CHANGED_REQUIREMENT_MARKDOWN);
+  let highTitle: string | undefined;
+  for (let attempt = 0; attempt < 32 && highTitle === undefined; attempt += 1) {
+    const candidate = `排序乙-${attempt}`;
+    const previewed = await preview({ title: candidate, priority: "P1" });
+    if ((previewed.result.requirementId ?? "") > low.requirementId) highTitle = candidate;
+  }
+  if (highTitle === undefined)
+    throw new Error("Expected a title whose id sorts after the low one.");
+  const high = await publish({ title: highTitle, priority: "P1" });
+  equal(high.requirementId > low.requirementId, true);
+  const claims = async () =>
+    (await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: workspace.root })).nextActions
+      .filter((action) => action.reason === "requirement-claim")
+      .map((action) => action.subject);
+  deepEqual(await claims(), [high.requirementId, low.requirementId]);
+
+  // 唯一的 pod（primary）被一个 Demand 占着：剩下的包没有 pod 能接，不列认领。
+  const created = await CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    root: workspace.root,
+    mode: "apply",
+    requirementId: high.requirementId,
+    demand: { title: "占着 primary", goal: "占着唯一的 pod。", completionDefinition: "pod 被占。" },
+  });
+  if (created.kind !== "WakeflowDemandCreationMutation") throw new Error("Expected a mutation.");
+  deepEqual(await claims(), []);
+});
+
+test("父需求撤回了的 pending 补充包在 status 里有一步 Design 的出路（1.4.12 E2a，H37）：三种原因各点出父需求的去向，不再列认领；撤回或重新发布之后这一步消失", {
+  timeout: 60_000,
+}, async (t) => {
+  const workspace = await fixture(t);
+  const { preview, apply } = publicationSteps(workspace);
+  writeFileSync(path.join(workspace.designPath, "drafts", "supplement.md"), SUPPLEMENT_MARKDOWN, {
+    mode: 0o644,
+  });
+  const publish = async (overrides: Record<string, unknown>) => {
+    const previewed = await preview(overrides);
+    return (await apply(previewed.request, previewed.result.planDigest)).package;
+  };
+  const supplementTo = (parent: string, title: string, extra: Record<string, unknown> = {}) =>
+    publish({
+      title,
+      demandType: "supplement",
+      requirementPath: "drafts/supplement.md",
+      supplements: parent,
+      ...extra,
+    });
+  const withdraw = async (pending: { requirementId: string; stateDigest: string }) => {
+    const request = {
+      root: workspace.root,
+      mode: "preview",
+      action: "withdraw",
+      requirementId: pending.requirementId,
+      expectedStateDigest: pending.stateDigest,
+      reason: "范围合并",
+    };
+    const previewed = await PUBLISH_REQUIREMENT_TOOL.run(CODEX_TEST_HOST_RUNTIME, request, {
+      clock,
+    });
+    if (previewed.kind !== "WakeflowRequirementPublicationPreview")
+      throw new Error("Expected a preview.");
+    await apply(request, previewed.planDigest);
+  };
+  /** 这个包在 status 里的条目与它在看板一节里写着的父需求去向。 */
+  const statusOf = async (requirementId: string) => {
+    const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: workspace.root });
+    const item = status.board.pending.find((entry) => entry.requirementId === requirementId);
+    return {
+      actions: status.nextActions
+        .filter((action) => action.subject === requirementId)
+        .map((action) => [action.reason, action.owner, action.tool]),
+      parentWithdrawal: item?.parentWithdrawal === undefined ? null : { ...item.parentWithdrawal },
+    };
+  };
+  const STRANDED = [["supplement-stranded", "user", "wakeflow_publish_requirement"]];
+
+  // 原因一：父需求 pending 时补充落地，Design 随后撤回父需求。父需求还在时补充没有任何一步（它等父需求的 Demand）。
+  writeDrafts(workspace);
+  const first = await publish({ title: "父需求一" });
+  const firstSupplement = await supplementTo(first.requirementId, "补充一");
+  deepEqual(await statusOf(firstSupplement.requirementId), { actions: [], parentWithdrawal: null });
+  await withdraw(first);
+  const withdrawn = await statusOf(firstSupplement.requirementId);
+  deepEqual(withdrawn.actions, STRANDED);
+  equal(withdrawn.parentWithdrawal?.kind, "withdrawn");
+  equal(withdrawn.parentWithdrawal?.wayOut.includes("withdraw this package"), true);
+  await withdraw(firstSupplement);
+  deepEqual(await statusOf(firstSupplement.requirementId), { actions: [], parentWithdrawal: null });
+
+  // 原因二：父需求被替代。重新发布为后继的补充（supersedes 这一份）之后旧的那一份不在 pending 里，这一步消失。
+  writeDrafts(workspace, CHANGED_REQUIREMENT_MARKDOWN);
+  const second = await publish({ title: "父需求二" });
+  const secondSupplement = await supplementTo(second.requirementId, "补充二");
+  const successor = await publish({ title: "父需求二（新）", supersedes: second.requirementId });
+  const superseded = await statusOf(secondSupplement.requirementId);
+  deepEqual(superseded.actions, STRANDED);
+  deepEqual(
+    [superseded.parentWithdrawal?.kind, superseded.parentWithdrawal?.successorId],
+    ["superseded", successor.requirementId],
+  );
+  equal(superseded.parentWithdrawal?.wayOut.includes(successor.requirementId), true);
+  const republished = await supplementTo(successor.requirementId, "补充二（新）", {
+    supersedes: secondSupplement.requirementId,
+  });
+  deepEqual(await statusOf(secondSupplement.requirementId), {
+    actions: [],
+    parentWithdrawal: null,
+  });
+  deepEqual(await statusOf(republished.requirementId), { actions: [], parentWithdrawal: null });
+
+  // 原因三：认领父需求的 Demand 被取消。
+  writeDrafts(workspace, CHANGED_REQUIREMENT_MARKDOWN.replace("看板", "看板与历史"));
+  const third = await publish({ title: "父需求三" });
+  const claimed = await CREATE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    root: workspace.root,
+    mode: "apply",
+    requirementId: third.requirementId,
+    demand: {
+      title: "认领父需求三",
+      goal: "让父需求处于认领中。",
+      completionDefinition: "父需求已认领。",
+    },
+  });
+  if (claimed.kind !== "WakeflowDemandCreationMutation") throw new Error("Expected a mutation.");
+  const thirdSupplement = await supplementTo(third.requirementId, "补充三");
+  const cancel = { root: workspace.root, demandId: claimed.publication.demandId, reason: "不做了" };
+  const cancelPreview = await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...cancel,
+    mode: "preview",
+  });
+  if (
+    cancelPreview.kind !== "WakeflowDemandCancellationPreview" ||
+    cancelPreview.planDigest === null
+  )
+    throw new Error("Expected a ready cancellation preview.");
+  await CANCEL_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
+    ...cancel,
+    mode: "apply",
+    planDigest: cancelPreview.planDigest,
+  });
+  const cancelled = await statusOf(thirdSupplement.requirementId);
+  deepEqual(cancelled.actions, STRANDED);
+  deepEqual(
+    [cancelled.parentWithdrawal?.kind, cancelled.parentWithdrawal?.demandId],
+    ["demand-cancelled", claimed.publication.demandId],
+  );
+  await withdraw(thirdSupplement);
+  deepEqual(await statusOf(thirdSupplement.requirementId), { actions: [], parentWithdrawal: null });
 });
 
 /** 确认摘要计入合计上限的码点数：各节、测试决策摘要与效果（`boundSummarySections`）。 */

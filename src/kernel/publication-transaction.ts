@@ -6,6 +6,7 @@ import { type CommandExecution, runCommandShell } from "./command-shell.js";
 import { fail } from "./error.js";
 import {
   blockedNext,
+  NEXT_FRONTIER_TABLE,
   type NextOwner,
   type NextProjection,
   nextAt,
@@ -213,11 +214,23 @@ function previewNextOf<Context, Plan, Facts>(
       rule.readyOwner === undefined ? {} : { owner: rule.readyOwner(plan, context) },
     );
   }
+  // 只被路由挡下（`route:<前沿>`）的预览点名那个前沿：那就是此刻要做的一步（1.4.12 批 E2a）。
+  const route = /^route:(.+)$/u.exec(
+    planned.blockers.length === 1 ? (planned.blockers[0] ?? "") : "",
+  );
+  const routed = route?.[1];
+  if (rule.blocked === undefined && routed !== undefined && isFrontier(routed)) {
+    return nextAt(routed, { blockers: planned.blockers });
+  }
   if (rule.blocked === undefined) return blockedNext(planned.blockers, "controller", rule.cap);
   return nextAt(rule.blocked, {
     blockers: planned.blockers,
     ...(rule.cap === undefined ? {} : { cap: rule.cap }),
   });
+}
+
+function isFrontier(value: string): value is WakeflowFrontier {
+  return Object.hasOwn(NEXT_FRONTIER_TABLE, value);
 }
 
 async function closeNothing(): Promise<void> {}

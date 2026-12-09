@@ -355,7 +355,7 @@ Completion is not a confirmation point. When the completion definition holds,
 apply, then report what was archived; stop before applying only when something
 is left for the user to decide. The
 steps the user gates - merging and pushing - are outside Wakeflow, and an
-archived Demand can be reopened with `wakeflow_continue_demand`.
+archived, completed Demand that is not research can be continued with `wakeflow_continue_demand`.
 
 Completing or cancelling also writes what people read afterwards, into the
 ledger: one page per archived Demand beside its sealed archive, at the
@@ -382,8 +382,8 @@ that Wakeflow pushed and merged nothing - those steps are the user's. Do not
 retell the rest of the page.
 
 When `attention.answersRecorded` is not zero, end that report with one
-question, once per Demand: the page lists what the user answered in this
-Demand - ask whether any of those answers should hold from now on. For each
+question, once per closing, about the answers recorded since the last closing
+(the page lists every answer) - ask whether any of those should hold from now on. For each
 one they name, append their own words and the date to the workspace
 `{{instructionFile}}`, after everything else and outside the managed block,
 and say what you added. A standing rule is easier to apply to a new case when it

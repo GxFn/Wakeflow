@@ -159,6 +159,8 @@ export interface DemandJudgmentRecords {
   readonly answeredEscalationEventIds: readonly string[];
   /** 需求与并入的需求包的全部条目，按文档次序；没有读需求原文时为 null。 */
   readonly criteria: readonly string[] | null;
+  /** 上一次收尾已经列出的回答数（`answersShownThrough`）；不是续接过的收尾时不给。 */
+  readonly answersShownEarlier?: number;
 }
 
 // ---- 输出 ----------------------------------------------------------------------
@@ -957,6 +959,6 @@ export function judgeDemand(records: Readonly<DemandJudgmentRecords>): Readonly<
     acceptsBeforeJudgmentFacts: drafts.filter(
       (draft) => draft.accepting !== null && !draft.accepting.knowsJudgmentFacts,
     ).length,
-    answersRecorded: answersRecordedOf(records),
+    answersRecorded: Math.max(0, answersRecordedOf(records) - (records.answersShownEarlier ?? 0)),
   });
 }

@@ -109,10 +109,10 @@ test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给
       "It reads records, not screens",
       "Say that status names no other window, never that the others are fine.",
       // 同一轮：换了对话的窗口在 status 里是 Controller 的过期路线，只有使用者解得开（open-items L37，1.4.11）。现在
-      // status 给它归使用者的路线：文字说不往它送、不重启它（版本旧了也不，verify 照旧算它过期），说是哪个窗口、在跑
-      // 另一段对话、选择归使用者，不替使用者换回去；它不挡别的事。记录认不出的与服务断开的窗口仍说成没看过。
+      // status 给它归使用者的路线：文字说不往它送、不重启它（版本旧了也不；1.4.12 批 E2a 起 verify 也不算它过期），说是
+      // 哪个窗口、在跑另一段对话、选择归使用者，不替使用者换回去；它不挡别的事。记录认不出的与服务断开的窗口仍说成没看过。
       `\`${WINDOW_SESSION_SWITCHED}\``,
-      "Deliver nothing to it and do not restart, resume or relaunch it - not even when it also reads `stale`, though verify still counts it in `windows-stale:<n>` - until the user has answered",
+      "Deliver nothing to it and do not restart, resume or relaunch it - not even when it also reads `stale`, and verify does not count it in `windows-stale:<n>` - until the user has answered",
       "Tell the user which window it is, that it is running another conversation, and that the choice is theirs; do not switch it back on your own",
       "It holds up nothing else: go on with what you own.",
       // 准备投递与重新武装照同一条记录拒绝（评审 1.4.11 B3 第 2 条）；使用者回答之后各有哪条路，按代码里真有的写。

@@ -155,6 +155,26 @@
                     "$ref": "#/$defs/demandId"
                   }
                 ]
+              },
+              "parentWithdrawal": {
+                "description": "Present on a supplement package whose parent requirement is withdrawn, so it can never be attached: why the parent was withdrawn (superseded with successorId, demand-cancelled with demandId, or withdrawn by Design) and the way out, a Design step (next action supplement-stranded).",
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind", "wayOut"],
+                "properties": {
+                  "kind": {
+                    "enum": ["superseded", "demand-cancelled", "withdrawn"]
+                  },
+                  "successorId": {
+                    "$ref": "#/$defs/requirementId"
+                  },
+                  "demandId": {
+                    "$ref": "#/$defs/demandId"
+                  },
+                  "wayOut": {
+                    "$ref": "#/$defs/singleLineText"
+                  }
+                }
               }
             }
           }
@@ -317,6 +337,10 @@
               }
             }
           }
+        },
+        "wayOut": {
+          "description": "Present when a page is unsafe for a reason other than mode-drift (a mode reconcile converges): what the user does about the unsafe pages (next action projection-page-unsafe). No page is refreshed until then, and maintenance does not repair them.",
+          "$ref": "#/$defs/singleLineText"
         }
       }
     },

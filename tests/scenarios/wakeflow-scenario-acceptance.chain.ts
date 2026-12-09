@@ -2764,7 +2764,8 @@ async function scenarioCompleteAndArchive(context: ScenarioContext): Promise<str
   };
   equal(completed.disposition, "completed");
   equal(completed.package.status, "archived");
-  equal(completed.next.frontier, "demand-continuation");
+  // 1.4.12 批 E2a（L10 C1）：完成归档之后没有 Controller 的下一步，续接从使用者的愿望开始。
+  equal(completed.next.frontier, null);
   if (!context.demandId) throw new Error("demand missing");
   equal(
     existsSync(path.join(root, ...scenarioDemandRootRef(context.demandId).split("/"))),
@@ -3000,7 +3001,7 @@ async function completeDemand(context: ScenarioContext): Promise<string> {
     readonly next: { readonly frontier: string | null };
   };
   equal(completed.disposition, "completed");
-  equal(completed.next.frontier, "demand-continuation");
+  equal(completed.next.frontier, null);
   return completed.disposition;
 }
 
@@ -3420,7 +3421,7 @@ async function scenarioSupplementContinuation(context: ScenarioContext): Promise
   const archived = (await call(context, STATUS_CONTRACT.name, { root, demandId: parent.demandId }))
     .structuredContent as RouteInspection;
   equal(archived.archive?.outcome, "completed");
-  equal(archived.next.frontier, "demand-continuation");
+  equal(archived.next.frontier, null);
 
   // 再续接（不带新包）：此前并入的包与源需求包一起回到 claimed；取消时一起撤回。
   await continueDemand(context, { kind: "optimization", summary: "Tighten the focused checks." });
@@ -4695,6 +4696,7 @@ interface StatusView {
       readonly status: string;
       readonly reason: string | null;
     }[];
+    readonly wayOut?: string;
   };
   readonly policy: Readonly<Record<string, number>>;
   readonly route: null | {
@@ -5367,6 +5369,12 @@ async function scenarioActiveProjection(context: ScenarioContext): Promise<strin
     { resourcePath: progress.ref, status: "unsafe", reason: "handwritten" },
   );
   equal(unsafe.projection.targets.filter((target) => target.status === "stale").length, 3);
+  // 1.4.12 批 E2a（L12 D1，L01 F9）：手写的页面挡住整轮，维护修不了被挡下的兄弟页，status 不再点名维护；出路归
+  // 使用者，写在投影一节里。动作表的头总是 runtime-artifact-unavailable（链没有制品），这里读整张表。
+  const unsafeReasons = unsafe.nextActions.map((action) => action.reason);
+  equal(unsafeReasons.includes("workspace-maintenance"), false, unsafeReasons.join(","));
+  equal(unsafeReasons.at(-1), "projection-page-unsafe", unsafeReasons.join(","));
+  equal(unsafe.projection.wayOut?.includes("marker") ?? false, true, unsafe.projection.wayOut);
   const unsafeVerify = await readVerify(context);
   const projectionGate = gateOf(unsafeVerify, "active-projection");
   equal(projectionGate.status, "pass");
@@ -5379,6 +5387,11 @@ async function scenarioActiveProjection(context: ScenarioContext): Promise<strin
   await recordObserveEvidence(context, state.pod, "round-3.txt", "observation round three\n");
   const rebuilt = (await readStatus(context)).view;
   equal(rebuilt.projection.status, "current");
+  equal(rebuilt.projection.wayOut, undefined);
+  equal(
+    rebuilt.nextActions.some((action) => action.reason === "projection-page-unsafe"),
+    false,
+  );
   readProjectionFingerprints(targets);
   for (const target of targets) {
     equal(before.get(target.ref)?.equals(readFileSync(target.path)), false, `${target.ref} stale`);

@@ -153,6 +153,33 @@
               }
             }
           }
+        },
+        "repair": {
+          "description": "Present on a failing gate: the step that repairs it (workspace-maintenance only when a reconcile repairs it; runtime-artifact-outdated, window-artifact-stale, work-claim-recovery, demand-recovery or window-launch otherwise), or null when no Wakeflow step does; owner is who acts; wayOut is what the user does, where Wakeflow can say it. It speaks for its own gate once nothing else blocks it; next skips a step another gate blocks. An unavailable gate was not checked and has none, except demand-root-audit and evidence-integrity naming active Demands that could not be read (owner user, step null; next may still name a step after which they load).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["step", "owner"],
+          "properties": {
+            "step": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/token"
+                }
+              ]
+            },
+            "owner": {
+              "enum": ["controller", "target", "test", "user", "none"]
+            },
+            "wayOut": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^\\P{Cc}+$"
+            }
+          }
         }
       }
     },

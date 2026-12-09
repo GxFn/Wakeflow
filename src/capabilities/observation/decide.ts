@@ -5,7 +5,9 @@ import {
   WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF,
 } from "../../kernel/layout.js";
 import type { WakeflowToolName } from "../../contracts/vocabulary/wakeflow-tool-names.js";
+import type { WakeflowWindowAction } from "../../contracts/vocabulary/wakeflow-window-judgment.js";
 import {
+  blockedNext,
   DEMAND_RECOVERY_FRONTIER,
   NEXT_FRONTIER_TABLE,
   NO_NEXT,
@@ -17,6 +19,7 @@ import {
   compareWakeflowArtifactVersions,
   newestWakeflowArtifactVersion,
 } from "../../kernel/wakeflow-artifact-identity.js";
+import { ACTIVE_PROJECTION_MODE_DRIFT } from "../../workspace/active-projection/active-projection.js";
 
 /**
  * Wakeflow Capabilities / Observation：纯决定（gate-log §13.94 D1、D3、D10）。
@@ -105,7 +108,20 @@ export interface NextActionInput {
   readonly pendingPackages: readonly Readonly<{
     readonly requirementId: string;
     readonly attachToDemandId?: string | null;
+    /** 父需求已撤回：这个 supplement 包永远并不进去，下一步归 Design（1.4.12 批 E2a）。 */
+    readonly stranded?: boolean;
   }>[];
+  /**
+   * 现在能认领一个需求包的 pod（开着、就绪、没有 Demand 根），按 podId；pod 或 Demand 读不出时为 null（不知道，
+   * 照旧列出认领）。逐 pod 算，批 E3 可以把它收窄到调用者自己的 pod。空列表时 pending 的包不列认领。
+   */
+  readonly claimablePodIds?: readonly string[] | null;
+  /** 活动集合里读不出的 Demand（根打不开或没有路线），又没有恢复记录：各出一条 `demand-unavailable`。 */
+  readonly unavailableDemands?: readonly string[];
+  /** 读不出的 demands / board 域：各出一条 `domain-unavailable`，subject 是域名。 */
+  readonly unavailableDomains?: readonly ("demands" | "board")[];
+  /** 有派生页面 unsafe（手改或不是私有的普通文件）：维护修不了，排在最后一条归使用者的提醒。 */
+  readonly projectionPagesUnsafe?: boolean;
   /** 本进程脚下的制品已更新或已被更高版本取代：本窗口的服务进程要重载（§13.127，§3.6 C6）。 */
   readonly artifactServerOutdated: boolean;
   /** 取代本进程的那个版本（`superseded`），作为下一步的 subject；就地覆盖或未过期时为 null。 */
@@ -114,39 +130,12 @@ export interface NextActionInput {
   readonly artifactServerRefreshOwner: Extract<NextActionOwner, "controller" | "user">;
   readonly artifactServerUnavailable: boolean;
   /**
-   * 会话在旧制品下启动、此后没有重启过的绑定窗口（§13.161），按拓扑顺序；`conversed` 是该会话在 hook
-   * 保留期内有没有 user-prompt-submit 记录（open-items W41）。1.4.10 起，记录说明窗口已经不在的窗口（窗口判断的
-   * "不在场"，故障表 R1）也走这两条逐窗口路线：`conversed` 是会话还能不能恢复，`artifactStale: false` 说明它的版本
-   * 并不旧——只有这样的窗口时不出汇总项 `window-artifact-stale`。省略即 true。
+   * 窗口路线（1.4.12 批 E2a，G20）：status 点名的每个窗口一条，带窗口判断的状况与动作，路线由动作定
+   * （`windowActionRoute`）。service 只交这几种状况的窗口：不在场（R1）、检出没了（Y26）、被清空（Y22）、换了对话
+   * （L37），以及版本旧了而由 Controller 重启的（`stale`，W41）。`artifactStale` 是运行身份过期——不在场的窗口没有
+   * 在跑的服务，从不算（E1）；`claimHeld` 是窗口此刻持有工作认领。
    */
-  readonly staleWindows: readonly Readonly<{
-    readonly windowId: string;
-    readonly conversed: boolean;
-    readonly artifactStale?: boolean;
-  }>[];
-  /**
-   * 会话在原地被清空（`/clear`）、能凭助手的观察重新接上的绑定窗口（open-items Y22），按拓扑顺序；`claimHeld` 是
-   * 窗口此刻持有工作认领（`replace` 会以 `claim-held` 拒绝，路线因此不带工具）；`askUser` 是窗口判断请使用者
-   * （持有工作而这种传输回不到原来的对话，桌面），路线因此归使用者（1.4.11）。service 已把它们从 `staleWindows`
-   * 里去掉。
-   */
-  readonly clearedWindows?: readonly Readonly<{
-    readonly windowId: string;
-    readonly claimHeld: boolean;
-    readonly askUser?: boolean;
-  }>[];
-  /**
-   * 开着的 worktree pod 里检出被删掉的产品窗口（open-items Y26；窗口判断第 4 行，只在助手开窗口的传输上）：各出
-   * 一条 `window-launch`，subject 是窗口——启动时助手重建检出，登记工具 `replace`。
-   */
-  readonly windowCheckoutsMissing?: readonly string[];
-  /**
-   * 进程里换成了一段没有绑定的对话（`/resume`）的绑定窗口（open-items L37；窗口判断第 6 行），按 windowId 各出一条
-   * `window-session-switched`，归使用者、不带工具：留哪一段对话只有使用者说得出。service 已把它们从 `staleWindows`
-   * 里去掉——版本旧了也不由 Controller 重启（verify 照旧把它算进 `windows-stale`）。记录只认得出开始记录带着宿主
-   * 进程号的会话（1.4.7 起的观察器写），更早开始的会话照旧走过期路线或没有路线；准备投递与重新武装照同一条事实拒绝。
-   */
-  readonly switchedWindows?: readonly string[];
+  readonly windowRoutes?: readonly Readonly<WindowRouteInput>[];
   /**
    * 已发布的宿主资产（助手、状态栏脚本、设置条目）不是制品期望的那一份：`host-settings-assets` 门不通过。
    * reconcile 能修，而且要排在窗口重启之前——窗口是助手开的，上一版助手开出来的窗口没有这一版助手在启动时
@@ -154,9 +143,9 @@ export interface NextActionInput {
    */
   readonly hostAssetsNeedRepair?: boolean;
   /**
-   * 维护协议不是 idle（协议目录不全，或上一次维护没有做完）：窗口的重新登记要进操作作用域，这时一律被拒，
+   * 维护协议欠维护工具的一步（协议目录不全，或上一次维护没有做完）：窗口的重新登记要进操作作用域，这时一律被拒，
    * 所以维护同样排在窗口重启之前。从文件锁的版本更新上来的工作区就是这样——锁目录还没有建（ADR-0033
-   * 实现记录 2；真实的 1.4.3 工作区上量出来的，§13.294）。
+   * 实现记录 2；真实的 1.4.3 工作区上量出来的，§13.294）。协议冲突与正在跑的维护不算：工具不收。
    */
   readonly maintenanceProtocolPending?: boolean;
   /**
@@ -175,6 +164,14 @@ export interface NextActionInput {
 export interface DemandRecoveryAction {
   readonly demandId: string;
   readonly tool: WakeflowToolName;
+}
+
+export interface WindowRouteInput {
+  readonly windowId: string;
+  readonly condition: "absent" | "checkout-missing" | "cleared" | "switched" | "stale";
+  readonly action: WakeflowWindowAction;
+  readonly artifactStale: boolean;
+  readonly claimHeld: boolean;
 }
 
 const NEXT_ACTIONS_MAXIMUM = 64;
@@ -232,67 +229,128 @@ function tableAction(
 }
 
 /**
- * 看板上 pending 的需求包：普通的包去认领；supplement 包并入完成了它父需求的 Demand（subject 是这个包，要续接的
- * Demand 在看板视图同一条目的 `attachTo` 里），父需求还没有完成的 Demand 时没有可做的一步。
+ * 看板上 pending 的需求包，按看板自己的顺序（优先级，再发布时间；service 排好）一遍定下每个包的一步：普通的包在
+ * 有 pod 能认领时去认领；supplement 包并入完成了它父需求的 Demand（subject 是这个包，要续接的 Demand 在看板视图
+ * 同一条目的 `attachTo` 里），父需求还没有完成的 Demand 时等；父需求撤回了的归 Design（`supplement-stranded`），
+ * 它从不被点名认领或并入。
  */
 function pendingPackageActions(
   pendingPackages: NextActionInput["pendingPackages"],
+  claimablePodIds: NextActionInput["claimablePodIds"],
 ): readonly NextAction[] {
-  return [...pendingPackages]
-    .sort((left, right) => left.requirementId.localeCompare(right.requirementId))
-    .flatMap((entry): NextAction[] => {
-      if (entry.attachToDemandId === null) return [];
-      const attach = entry.attachToDemandId !== undefined;
-      return [tableAction(attach ? SUPPLEMENT_ATTACH : "requirement-claim", entry.requirementId)];
-    });
+  const claimable = (claimablePodIds?.length ?? 1) > 0;
+  return pendingPackages.flatMap((entry): NextAction[] => {
+    if (entry.stranded === true) return [tableAction("supplement-stranded", entry.requirementId)];
+    if (entry.attachToDemandId === null) return [];
+    if (entry.attachToDemandId !== undefined) {
+      return [tableAction(SUPPLEMENT_ATTACH, entry.requirementId)];
+    }
+    return claimable ? [tableAction("requirement-claim", entry.requirementId)] : [];
+  });
 }
+
+/** 状况自己的路线名：动作不另有名字时（请使用者、等这一轮、回到原来的对话）路线用它。 */
+const WINDOW_CONDITION_FRONTIERS = Object.freeze({
+  stale: STALE_WINDOW_RESUME,
+  absent: STALE_WINDOW_RELAUNCH,
+  "checkout-missing": WINDOW_LAUNCH,
+  cleared: WINDOW_SESSION_CLEARED,
+  switched: WINDOW_SESSION_SWITCHED,
+} as const satisfies Readonly<Record<WindowRouteInput["condition"], WakeflowFrontier>>);
 
 /**
- * 过期窗口：一项汇总（next 的前沿），再按 windowId 逐窗口给路线（W41）。整批路线按数据给出，不让
- * Controller 逐窗口 inspect 再试 resume（§13.218 L13：4 次注定 resume-exited）。
+ * 一个窗口的路线跟随判断的动作，每种动作一行（1.4.12 批 E2a，G20）：判断请使用者时归使用者、不点名工具；要先
+ * 放掉认领时是认领恢复（与 inspect 说的同一步）；恢复会话与原地重启是就地 resume；重开并换绑按状况是
+ * `window-launch` 或 `stale-window-relaunch`；认下接替的会话是重新接上；回到原来的对话不带工具；等这一轮、
+ * 不用动与接着做（要投递事实，status 没有）没有路线——等这一轮没有哪个工具收。
  */
-function staleWindowActions(staleWindows: NextActionInput["staleWindows"]): readonly NextAction[] {
-  if (staleWindows.length === 0) return [];
-  const routes = [...staleWindows]
-    .sort((left, right) => left.windowId.localeCompare(right.windowId))
-    .map((window) =>
-      tableAction(window.conversed ? STALE_WINDOW_RESUME : STALE_WINDOW_RELAUNCH, window.windowId),
-    );
-  // 汇总项说的是"有窗口的制品旧了"：只因为不在了才走这两条路线的窗口不算。
-  const artifactStale = staleWindows.some((window) => window.artifactStale !== false);
-  return artifactStale ? [tableAction("window-artifact-stale", null), ...routes] : routes;
-}
-
-/** 检出没了的产品窗口各出一条 `window-launch`，按 windowId（open-items Y26）。 */
-function checkoutWindowActions(windowIds: readonly string[]): readonly NextAction[] {
-  return [...windowIds].sort().map((windowId) => tableAction(WINDOW_LAUNCH, windowId));
-}
-
-/**
- * 被清空的窗口各出一条重新接上的路线，按 windowId；持有工作认领的不带工具（Y22），判断请使用者的归使用者
- * （桌面上持有工作的那种，1.4.11）。
- */
-function clearedWindowActions(
-  clearedWindows: NonNullable<NextActionInput["clearedWindows"]>,
-): readonly NextAction[] {
-  return [...clearedWindows]
-    .sort((left, right) => left.windowId.localeCompare(right.windowId))
-    .map((window) =>
-      tableAction(
-        WINDOW_SESSION_CLEARED,
+function windowActionRoute(window: Readonly<WindowRouteInput>): NextAction | null {
+  const own = WINDOW_CONDITION_FRONTIERS[window.condition];
+  switch (window.action) {
+    case "ask-user":
+      return tableAction(own, window.windowId, { owner: "user", tool: null });
+    case "release-claim-and-launch":
+      return tableAction(WORK_CLAIM_RECOVERY, window.windowId);
+    case "recover-session":
+    case "recover-session-and-continue":
+    case "restart-in-place":
+      return tableAction(STALE_WINDOW_RESUME, window.windowId);
+    case "launch-and-bind":
+      return tableAction(
+        window.condition === "checkout-missing" ? WINDOW_LAUNCH : STALE_WINDOW_RELAUNCH,
         window.windowId,
-        window.askUser === true
-          ? { owner: "user", tool: null }
-          : window.claimHeld
-            ? { tool: null }
-            : {},
-      ),
-    );
+      );
+    case "adopt-session":
+      return tableAction(WINDOW_SESSION_CLEARED, window.windowId);
+    case "return-to-session":
+      return tableAction(own, window.windowId, { tool: null });
+    case "wait-for-turn":
+    case "continue":
+    case "none":
+      return null;
+  }
 }
 
-/** 换成了别的对话的窗口各出一条归使用者的路线，按 windowId（L37）。 */
-function switchedWindowActions(windowIds: readonly string[]): readonly NextAction[] {
-  return [...windowIds].sort().map((windowId) => tableAction(WINDOW_SESSION_SWITCHED, windowId));
+/**
+ * 路线是 Controller 换代的过期窗口（汇总项 `window-artifact-stale` 的条件）：verify 的 `windows-stale` 只数它们，所以
+ * status 与 verify 说同一组窗口。
+ */
+export function controllerRestartWindows(
+  windows: readonly Readonly<WindowRouteInput>[],
+): readonly string[] {
+  return windows
+    .filter(
+      (window) =>
+        window.condition === "stale" &&
+        window.artifactStale &&
+        windowActionRoute(window)?.owner === "controller",
+    )
+    .map((window) => window.windowId);
+}
+
+/** 路线是 Controller 开窗口的窗口：pod-execution-location 的 `:checkout-missing` 只在这时归 `window-launch`。 */
+export function controllerLaunchWindows(
+  windows: readonly Readonly<WindowRouteInput>[],
+): readonly string[] {
+  return windows
+    .filter((window) => {
+      const route = windowActionRoute(window);
+      return route?.reason === WINDOW_LAUNCH && route.owner === "controller";
+    })
+    .map((window) => window.windowId);
+}
+
+/** 窗口路线的先后：过期（含持有认领的不在场窗口）、被清空、检出没了、换了对话；同一组按 windowId。 */
+const WINDOW_ROUTE_GROUPS = Object.freeze([
+  "stale",
+  "cleared",
+  "checkout-missing",
+  "switched",
+] as const);
+
+/**
+ * 窗口路线分两段（1.4.12 批 E2a，E1）：在投递之前的一段，以及排在 Demand 前沿之后的不在场而不持有认领的窗口——
+ * 它没有在跑的服务，什么都不欠，不排在 Demand 之前。前一段有窗口的运行身份过期时以汇总项 `window-artifact-stale`
+ * 起头（W41：整批路线按数据给出，不让 Controller 逐窗口 inspect 再试 resume）。
+ */
+function windowRouteActions(
+  windows: readonly Readonly<WindowRouteInput>[],
+): Readonly<{ early: readonly NextAction[]; late: readonly NextAction[] }> {
+  const sorted = [...windows].sort((left, right) => left.windowId.localeCompare(right.windowId));
+  const late = sorted.filter((window) => window.condition === "absent" && !window.claimHeld);
+  const early = WINDOW_ROUTE_GROUPS.flatMap((group) =>
+    sorted.filter(
+      (window) =>
+        !late.includes(window) &&
+        (window.condition === group || (group === "stale" && window.condition === "absent")),
+    ),
+  );
+  const routes = (list: readonly Readonly<WindowRouteInput>[]) =>
+    list.flatMap((window) => windowActionRoute(window) ?? []);
+  // 汇总项说的是"有窗口的制品旧了、由 Controller 换代"：不在场的、判断请使用者的不算。
+  const summary =
+    controllerRestartWindows(early).length > 0 ? [tableAction("window-artifact-stale", null)] : [];
+  return Object.freeze({ early: [...summary, ...routes(early)], late: routes(late) });
 }
 
 /** 被打断的 Demand 事务各出一条恢复动作，按 demandId；接手的工具随记录的种类而变。 */
@@ -350,14 +408,13 @@ function demandFrontierActions(
 }
 
 /**
- * 顺序：制品过期（用户）> 宿主资产待修或维护协议不是 idle（维护，先于窗口重启）> 过期窗口（汇总一项，再逐窗口 relaunch / resume；
- * 记录说明已经不在的窗口也在这里，版本不旧的不出汇总项）> 被清空的窗口（逐窗口重新接上，Y22；在投递之前，否则下一次投递
- * 落进一个证明不了落地的窗口）> 检出没了的 pod 产品窗口（逐窗口 `window-launch`，Y26；同样在投递之前）> 换成了别的
- * 对话的窗口（逐窗口 `window-session-switched`，归使用者，L37；在投递之前，投递会落进使用者的另一段对话；它不挡
- * Controller 自己的事，Controller 照文字接着做别的）> 维护 > 被打断的 Demand 事务的恢复（按 demandId）> 孤儿工作
- * 认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 > 活动 Demand 前沿（primary 先，再按 demandId）> 待认领需求包；去重，上限 64。除 Demand 前沿外，每一条的责任方与
- * 工具都取自 `next` 表（`tableAction`）。使用者在窗口里有意改的东西（模型、权限模式）不出动作：status 只在窗口的
- * `session` 里如实报出它们（使用者 2026-12-01）。
+ * 顺序：制品过期（用户）> 宿主资产待修或维护协议欠一步（维护，先于窗口重启）> 窗口路线的前一段（`windowRouteActions`：
+ * 过期与持有认领的不在场窗口、被清空、检出没了、换了对话；在投递之前，投递会落进一个证明不了落地或使用者的另一段对话
+ * 的窗口；归使用者的那几条不挡 Controller 自己的事）> 维护（只在维护修得了时，L12 D1）> 被打断的 Demand 事务的恢复
+ * （按 demandId）> 孤儿工作认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 > 活动 Demand 前沿（primary 先，
+ * 再按 demandId）> 读不出的 Demand 与域 > 不在场而不持有认领的窗口 > 待认领需求包（看板顺序）> 空闲时的起草 > 派生
+ * 页面的提醒；去重，上限 64。除 Demand 前沿外，每一条的责任方与工具都取自 `next` 表（`tableAction`）。使用者在窗口里
+ * 有意改的东西（模型、权限模式）不出动作：status 只在窗口的 `session` 里如实报出它们（使用者 2026-12-01）。
  */
 export function deriveNextActions(
   input: Readonly<NextActionInput>,
@@ -377,10 +434,8 @@ export function deriveNextActions(
   if (input.hostAssetsNeedRepair === true || input.maintenanceProtocolPending === true) {
     actions.push(maintenance);
   }
-  actions.push(...staleWindowActions(input.staleWindows));
-  actions.push(...clearedWindowActions(input.clearedWindows ?? []));
-  actions.push(...checkoutWindowActions(input.windowCheckoutsMissing ?? []));
-  actions.push(...switchedWindowActions(input.switchedWindows ?? []));
+  const windows = windowRouteActions(input.windowRoutes ?? []);
+  actions.push(...windows.early);
   if (input.maintenance) actions.push(maintenance);
   const recoveries = demandRecoveryActions(input.recoveries ?? []);
   actions.push(...recoveries);
@@ -388,11 +443,24 @@ export function deriveNextActions(
   actions.push(...orphanClaimActions(input.orphanClaimWindows ?? []));
   actions.push(...podWindowRegistrationActions(input.unregisteredWindows));
   actions.push(...demandFrontierActions(input.demands, recovering));
-  actions.push(...pendingPackageActions(input.pendingPackages));
+  // 读不出的 Demand 与域不是"空闲"（1.4.12 批 E2a，L12 D2）：去 verify 看哪一处读不出。
+  for (const demandId of [...(input.unavailableDemands ?? [])].sort()) {
+    actions.push(tableAction("demand-unavailable", demandId));
+  }
+  for (const domain of input.unavailableDomains ?? []) {
+    actions.push(tableAction("domain-unavailable", domain));
+  }
+  actions.push(...windows.late);
+  actions.push(...pendingPackageActions(input.pendingPackages, input.claimablePodIds));
   // 空闲工作区（没有维护、没有待登记窗口、没有 Demand、没有待认领包）：下一步是用户去 Design 窗口写需求
   // （§13.188 I1）；status 的 next 从此不再为空。
   if (actions.length === 0) {
     actions.push(tableAction(IDLE_REQUIREMENT_AUTHORING, null));
+  }
+  // 手改过或不是私有普通文件的派生页面（L12 D1）：维护修不了，出路在 `projection.wayOut`；归使用者的提醒排在
+  // 最后，不把 Demand 的前沿与空闲时的起草往后推。
+  if (input.projectionPagesUnsafe === true) {
+    actions.push(tableAction("projection-page-unsafe", null));
   }
   const seen = new Set<string>();
   const unique = actions.filter((action) => {
@@ -458,6 +526,18 @@ export interface VerifyGate {
     readonly ref: PortableResourcePath;
     readonly digest: Sha256Digest;
   }>[];
+  /** 不通过的门谁来修、用哪一步（`gateRepair`，1.4.12 批 E2a）；通过与 unavailable（没查成）的门没有。 */
+  readonly repair?: Readonly<GateRepair>;
+}
+
+/**
+ * 一道不通过的门的出路：`step` 是修它的那一步的前沿（维护、换代运行时、重启窗口、放掉认领、恢复 Demand、开窗口），
+ * 没有 Wakeflow 的一步时为 null；`owner` 是谁做；归使用者而 Wakeflow 说得出做法时 `wayOut` 是那句话。
+ */
+export interface GateRepair {
+  readonly step: WakeflowFrontier | null;
+  readonly owner: NextActionOwner;
+  readonly wayOut?: string;
 }
 
 export interface WorkspaceGateFacts {
@@ -1205,32 +1285,273 @@ export function summarizeGates(
   });
 }
 
+const RECONCILE: Readonly<GateRepair> = Object.freeze({
+  step: WORKSPACE_MAINTENANCE_FRONTIER,
+  owner: "controller",
+});
+const BY_USER: Readonly<GateRepair> = Object.freeze({ step: null, owner: "user" });
+/** Controller 再读一次（verify）：读的时候配置变了，或有一次维护正在跑。 */
+const READ_AGAIN: Readonly<GateRepair> = Object.freeze({ step: null, owner: "controller" });
+
+/** 门的码逐个看（`,` 分隔；被截断的尾巴 `more-<n>` 不算）。 */
+function gateCodes(entry: Readonly<VerifyGate>): readonly string[] {
+  return (entry.code?.split(",") ?? []).filter((code) => !code.startsWith(CODE_TRUNCATION_PREFIX));
+}
+
+const MANAGED_BLOCK_WAY_OUT =
+  "A Wakeflow-managed block was edited by hand: move your own text out of it and delete the block with its two marker lines; reconcile then writes it again.";
+const PRIVATE_MODE_WAY_OUT =
+  "Entries under .wakeflow-local or .wakeflow-active (the areas in the code) are not private to you: a symlink or special file, owned by another user, writable by group or others, missing owner permissions or carrying setuid, setgid or sticky bits; fix them; Wakeflow never changes them.";
+const PROTOCOL_CONFLICT_WAY_OUT =
+  "The maintenance protocol under .wakeflow-local/runtime is in a state Wakeflow does not recognise: move out an entry Wakeflow did not create there and make its directories private to you (0700); Wakeflow never changes them.";
+const UNSAFE_FILE_WAY_OUT =
+  "A file Wakeflow derives is not a plain private file it can replace: move or delete it; reconcile then writes it again.";
+
+const PROTOCOL_RECOVERY = "maintenance-protocol-recovery-required";
+const PROTOCOL_BUSY = "maintenance-protocol-busy";
+
 /**
- * 不通过的门只有 work-claims，它是 fail，码里只有 `orphan:<windowId>`。码被截断时尾巴 `more-<n>` 只能藏着更多的
- * 孤儿或那一个 `unreadable:<n>`（门的码按孤儿在前、读不出的在后排）：先释放看得见的孤儿，下一次 verify 码不再
- * 截断，读不出的那一条若在就退回维护。
+ * local-layout 的一个码归谁（1.4.12 批 E2a）。`local:<状态>` 只是门的状态记号：`local:blocked` 说静态预览
+ * 不是"ready 且没有步骤"（只有步骤也是它），原因总在跟着它的码里；`local:unavailable` 只在没查成的门上。它与只点名的
+ * `legacy-residue:<n>`（ADR-0020）都不定归属；私有模式码的区域用 `,` 连着（`private-mode-drift-3:.wakeflow-local,
+ * .wakeflow-active`），拆开后的第二个区域只是前一个码的一部分，也不定。步骤、安全的模式漂移、活动布局与维护协议留着的
+ * 事务（维护的 recover）归维护；维护正在跑时等它；别的码（静态预览的阻塞码、不安全的私有节点、协议冲突）reconcile
+ * 修不了，归使用者。
  */
-function onlyOrphanClaimsFail(failing: readonly Readonly<VerifyGate>[]): boolean {
-  const [only, ...rest] = failing;
-  if (only === undefined || rest.length > 0) return false;
-  if (only.name !== "work-claims" || only.status !== "fail" || only.code === null) return false;
-  const codes = only.code.split(",");
-  const last = codes.at(-1) ?? "";
-  const visible = last.startsWith(CODE_TRUNCATION_PREFIX) ? codes.slice(0, -1) : codes;
-  return visible.length > 0 && visible.every((code) => code.startsWith("orphan:"));
+function localCodeOwner(code: string): "marker" | "maintenance" | "wait" | "user" {
+  if (/^(local:|legacy-residue:|\.wakeflow-)/u.test(code)) return "marker";
+  if (code === PROTOCOL_BUSY) return "wait";
+  if (code === PROTOCOL_RECOVERY || /^(step:|private-mode-drift|active:)/u.test(code)) {
+    return "maintenance";
+  }
+  return "user";
+}
+
+const USER_LOCAL_WAY_OUTS: readonly (readonly [(code: string) => boolean, string])[] = [
+  [(code) => code.includes("unknown-managed-body"), MANAGED_BLOCK_WAY_OUT],
+  [(code) => code.startsWith("private-mode-unsafe"), PRIVATE_MODE_WAY_OUT],
+  [(code) => code === "maintenance-protocol-conflict", PROTOCOL_CONFLICT_WAY_OUT],
+];
+
+/**
+ * local-layout 自己的出路，同一道门里有先后：维护正在跑时等它；留着事务时先是维护的 recover（它不经预览）；再是
+ * 使用者的码（它们挡下这道门里 reconcile 修得了的码）；只剩维护的码时是维护。
+ */
+function localLayoutRepair(codes: readonly string[]): Readonly<GateRepair> {
+  const owners = new Set(codes.map(localCodeOwner));
+  if (owners.has("wait")) return READ_AGAIN;
+  if (codes.includes(PROTOCOL_RECOVERY)) return RECONCILE;
+  if (owners.has("user")) {
+    const wayOut = USER_LOCAL_WAY_OUTS.find(([matches]) => codes.some(matches))?.[1];
+    return wayOut === undefined ? BY_USER : Object.freeze({ ...BY_USER, wayOut });
+  }
+  return owners.has("maintenance") ? RECONCILE : BY_USER;
+}
+
+interface GateRepairInput {
+  readonly entry: Readonly<VerifyGate>;
+  readonly codes: readonly string[];
+  readonly artifactServerRefreshOwner: Extract<NextActionOwner, "controller" | "user">;
+  readonly recovering: ReadonlySet<string>;
+  /** 路线是 Controller 开窗口的检出，`<podId>:<repositoryId>`。 */
+  readonly launches: ReadonlySet<string>;
+}
+
+const repairStep = (frontier: WakeflowFrontier, owner: NextActionOwner = "controller") =>
+  Object.freeze({ step: frontier, owner });
+
+const UNSAFE_FILE_REPAIR = Object.freeze({ ...BY_USER, wayOut: UNSAFE_FILE_WAY_OUT });
+
+/**
+ * 投影门里 reconcile 收不回的码：窗口运行投影的 `<host>:<window>:unsafe`（它让整份执行计划 blocked），活动投影除模式
+ * 漂移外的 `unsafe-<原因>`（发布因它整轮零写）。
+ */
+function unsafeProjectionCode(code: string): boolean {
+  return (
+    code.endsWith(":unsafe") ||
+    (code.startsWith("unsafe-") && code !== `unsafe-${ACTIVE_PROJECTION_MODE_DRIFT}`)
+  );
+}
+
+/** 派生投影：缺的、过期的与模式漂移的由 reconcile 写回；同一道门里有收不回的 unsafe 时 reconcile 一份也修不了。 */
+function projectionRepair({ codes }: GateRepairInput): Readonly<GateRepair> {
+  const repairable = codes.some(
+    (code) =>
+      /(^|:)(stale|missing)(-|$)/u.test(code) || code === `unsafe-${ACTIVE_PROJECTION_MODE_DRIFT}`,
+  );
+  return repairable && !codes.some(unsafeProjectionCode) ? RECONCILE : UNSAFE_FILE_REPAIR;
+}
+
+/** 名下点得出恢复的 Demand 留下的认领由那个恢复收尾；别的根缺失归使用者。 */
+function boardRepair({ codes, recovering }: GateRepairInput): Readonly<GateRepair> {
+  if (codes.includes("index-stale")) return RECONCILE;
+  const claimed = codes.map((code) => /^claimed-without-root:(.+)$/u.exec(code)?.[1]);
+  return claimed.length > 0 && claimed.every((id) => id !== undefined && recovering.has(id))
+    ? repairStep(DEMAND_RECOVERY_FRONTIER)
+    : BY_USER;
+}
+
+/** 名下点得出恢复的日志由那个 Demand 的 recover 收尾；无主的日志与外来的条目由 reconcile 收拾（B21）。 */
+function appendCandidatesRepair({ codes, recovering }: GateRepairInput): Readonly<GateRepair> {
+  const owned = codes.some(
+    (code) =>
+      code.startsWith("lifecycle:") ||
+      (code.startsWith("journal:") && recovering.has(code.slice("journal:".length))),
+  );
+  return owned ? repairStep(DEMAND_RECOVERY_FRONTIER) : RECONCILE;
+}
+
+function runtimeArtifactRepair(input: GateRepairInput): Readonly<GateRepair> | null {
+  const { codes } = input;
+  if (codes.some((code) => code === "server-outdated" || code.startsWith("server-outdated:"))) {
+    return repairStep("runtime-artifact-outdated", input.artifactServerRefreshOwner);
+  }
+  return codes.some((code) => code.startsWith("windows-stale"))
+    ? repairStep("window-artifact-stale")
+    : null;
+}
+
+function recoveryOrUser({ codes, recovering }: GateRepairInput): Readonly<GateRepair> {
+  return codes.length > 0 && codes.every((code) => recovering.has(code))
+    ? repairStep(DEMAND_RECOVERY_FRONTIER)
+    : BY_USER;
+}
+
+/** 每道门的出路；表里没有的门归使用者。 */
+const GATE_REPAIRS: Readonly<
+  Record<string, (input: GateRepairInput) => Readonly<GateRepair> | null>
+> = Object.freeze({
+  "runtime-artifact": runtimeArtifactRepair,
+  "artifact-older-than-stream": (input) =>
+    repairStep("runtime-artifact-outdated", input.artifactServerRefreshOwner),
+  "demand-root-audit": recoveryOrUser,
+  "evidence-integrity": recoveryOrUser,
+  "append-candidates-clear": appendCandidatesRepair,
+  "work-claims": ({ codes }) =>
+    codes.some((code) => code.startsWith("orphan:")) ? repairStep(WORK_CLAIM_RECOVERY) : BY_USER,
+  // 检出没了只在那个窗口的路线是 Controller 开窗口时归 `window-launch`；判断交给使用者时归使用者。
+  "pod-execution-location": ({ codes, launches }) =>
+    codes.some((code) => launches.has(code.replace(/:checkout-missing$/u, "")))
+      ? repairStep(WINDOW_LAUNCH)
+      : BY_USER,
+  "local-layout": ({ codes }) => localLayoutRepair(codes),
+  "ledger-layout": ({ entry }) => (entry.code === "incomplete" ? RECONCILE : BY_USER),
+  "board-consistency": boardRepair,
+  "host-hook-channel": ({ codes }) =>
+    codes.some((code) => code.endsWith(":mode") || code.includes(":stage-residue-"))
+      ? RECONCILE
+      : BY_USER,
+  "window-runtime-projection": projectionRepair,
+  "active-projection": projectionRepair,
+  "host-settings-assets": () => RECONCILE,
+  // 读的时候配置变了：再读一次（verify），由 Controller 来。
+  "config-authority": () => READ_AGAIN,
+});
+
+const UNLOADABLE_DEMAND_WAY_OUT =
+  "Wakeflow could not read the active Demands in the code: follow next first; if they still do not load, wakeflow_status gives the cause in demands[].issue; tell the user.";
+
+/** demand-root-audit 或 evidence-integrity 没查成，码都是活动 Demand 的标识：那几个 Demand 的根读不出（不是读不出的域）。 */
+function unloadableDemandGate(entry: Readonly<VerifyGate>): boolean {
+  const codes = gateCodes(entry);
+  return (
+    entry.status === "unavailable" &&
+    (entry.name === "demand-root-audit" || entry.name === "evidence-integrity") &&
+    codes.length > 0 &&
+    codes.every((code) => code.startsWith("demand_"))
+  );
 }
 
 /**
- * verify 的 next：不通过时列出未通过的门。runtime-artifact 失败先于维护：`server-outdated`
- * 只能由用户重连服务；artifact-older-than-stream 的 `stream-newer:<版本>` 是同一件事从流的
- * 一侧看到，走同一条出路。Peer runtime 缺证据时只报告，不能用 hook 代替；可修的其他门先交给维护。
- * 有 Demand 停在被打断的事务上时，排在制品之后、窗口与维护之前指向它的恢复：维护修不了那几道门，
- * 接手的是那个事务自己的 recover。结果的 `subject` 要求流修订号，这里未必读得出根，所以 Demand 标识
- * 以 `demand-recovery:<demandId>` 放在 blockers 里；blockers 在结果的 Schema 里最多 64 条，门的条目
- * 在前，Demand 的条目填到满为止（排在最前、`suggestedTool` 对着的那一个总在里面）。维护占着工作区（闩被占
- * 或留着维护的事务文件）时调用方不传 recoveries：那时任何 Demand 的 recover 都会被维护的保留挡下，
- * 先做的是维护。只有 work-claims 一门不通过、而且只因为孤儿认领时，指向登记工具的认领恢复（R25）：
- * 维护不碰工作认领；还有别的门不通过时照旧先维护。
+ * 一道门的出路（1.4.12 批 E2a，L12 D3）：维护只在 reconcile 修得了这道门时被点名，别的门点名自己的一步或它的责任方。
+ * 出路只说这道门自己（别的门挡下它时由 `verifyNext` 跳过或换掉），同一道门里的码才互相挡（`localLayoutRepair`、
+ * `projectionRepair`）。`unavailable` 的门没查成，没有出路，只有一个例外：demand-root-audit 与
+ * evidence-integrity 的码是活动 Demand 的标识（读不出的 Demand，不是读不出的域）时归使用者，出路说去哪里看。
+ * `recovering` 是点得出恢复出口的 Demand，`launches` 是路线为 Controller 开窗口的检出。
+ */
+function gateRepair(
+  entry: Readonly<VerifyGate>,
+  artifactServerRefreshOwner: Extract<NextActionOwner, "controller" | "user">,
+  recovering: ReadonlySet<string>,
+  launches: ReadonlySet<string>,
+): Readonly<GateRepair> | null {
+  if (entry.status === "unavailable") {
+    return unloadableDemandGate(entry)
+      ? Object.freeze({ ...BY_USER, wayOut: UNLOADABLE_DEMAND_WAY_OUT })
+      : null;
+  }
+  if (entry.status !== "fail") return null;
+  const repair = Object.hasOwn(GATE_REPAIRS, entry.name) ? GATE_REPAIRS[entry.name] : undefined;
+  if (repair === undefined) return BY_USER;
+  const codes = gateCodes(entry);
+  return repair({ entry, codes, artifactServerRefreshOwner, recovering, launches });
+}
+
+/** verify 结果的门各带出路（`gateRepair`）；门的 code 与摘要不变。 */
+export function withGateRepairs(
+  gates: readonly Readonly<VerifyGate>[],
+  artifactServerRefreshOwner: Extract<NextActionOwner, "controller" | "user">,
+  recoveries: readonly Readonly<DemandRecoveryAction>[],
+  launches: readonly string[] = [],
+): readonly Readonly<VerifyGate>[] {
+  const recovering = new Set(recoveries.map((recovery) => recovery.demandId));
+  const launchable = new Set(launches);
+  return Object.freeze(
+    gates.map((entry) => {
+      const repair = gateRepair(entry, artifactServerRefreshOwner, recovering, launchable);
+      return repair === null ? entry : Object.freeze({ ...entry, repair });
+    }),
+  );
+}
+
+function failingCodes(gates: readonly Readonly<VerifyGate>[], name: string): readonly string[] {
+  const entry = gates.find((candidate) => candidate.name === name && candidate.status === "fail");
+  return entry === undefined ? [] : gateCodes(entry);
+}
+
+/**
+ * 维护的计划被整个挡下（1.4.12 批 E2a）：返回挡下它的责任方，没挡下是 null。维护正在跑时一切变更都被保留
+ * 挡下，Controller 等它跑完再读；维护协议留着事务时那一步是维护的 recover，它不经预览，别的码挡不下它；reconcile 修
+ * 不了的 local-layout 码（静态预览的阻塞码、不安全的私有节点、协议冲突）归使用者。有私有模式漂移时计划不被挡下：
+ * `planMaintenance` 先排模式收敛、再盘点恢复与物化，收敛那一份计划照样收、预览就绪；只因模式读不出的 Demand 根收敛
+ * 之后就读得出。此外读不出的活动 Demand（reconcile 先盘点每个 Demand 根的恢复，读不出的根让整份计划 blocked）与 unsafe 的
+ * 窗口运行投影（`window-runtime-projection-unsafe` 让整份执行计划 blocked）归使用者。活动投影里收不回的页面不在这里：
+ * 发布在 apply 之后、只让页面零写，挡下的只是它自己那道门（`projectionRepair`）。status 用它握有事实的同几条（service
+ * 的同名函数）。
+ */
+function maintenancePlanBlocked(
+  gates: readonly Readonly<VerifyGate>[],
+): Extract<NextActionOwner, "controller" | "user"> | null {
+  const local = failingCodes(gates, "local-layout");
+  if (local.includes(PROTOCOL_BUSY)) return "controller";
+  if (local.includes(PROTOCOL_RECOVERY)) return null;
+  if (local.some((code) => localCodeOwner(code) === "user")) return "user";
+  if (local.some((code) => code.startsWith("private-mode-drift"))) return null;
+  if (gates.some(unloadableDemandGate)) return "user";
+  return failingCodes(gates, "window-runtime-projection").some(unsafeProjectionCode)
+    ? "user"
+    : null;
+}
+
+/** 第一处欠的维护：宿主资产不通过，或 local-layout 有一个归维护的码（按码读：再有使用者的码也算欠，只是被挡下）。 */
+function owesFirstMaintenance(gates: readonly Readonly<VerifyGate>[]): boolean {
+  return (
+    gates.some((entry) => entry.name === "host-settings-assets" && entry.status === "fail") ||
+    failingCodes(gates, "local-layout").some((code) => localCodeOwner(code) === "maintenance")
+  );
+}
+
+/**
+ * verify 的 next：不通过时列出未通过的门，再按各门的出路（`gateRepair`）挑一步。制品 manifest 读不出先于一切；运行时
+ * 换代（`server-outdated`，以及从流的一侧看到的 `stream-newer:<版本>`）先于维护。有 Demand 停在被打断的事务上时，排在
+ * 制品之后、窗口与维护之前指向它的恢复：维护修不了那几道门，接手的是那个事务自己的 recover。结果的 `subject` 要求流
+ * 修订号，这里未必读得出根，所以 Demand 标识以 `demand-recovery:<demandId>` 放在 blockers 里；blockers 在结果的 Schema
+ * 里最多 64 条，门的条目在前，Demand 的条目填到满为止。维护占着工作区（闩被占或留着维护的事务文件）时调用方不传
+ * recoveries：那时任何 Demand 的 recover 都会被维护的保留挡下，先做的是维护。之后：宿主资产或本地布局欠一次维护时先
+ * 维护（重启窗口用的是助手，窗口的重新登记要进操作作用域），维护的计划被挡下（`maintenancePlanBlocked`）时这里交给
+ * 挡下它的一方（维护正在跑时 Controller 等它）> 重启过期窗口 > 别的 reconcile 修得了的门（计划被挡下时跳过）> 放掉
+ * 孤儿认领（R25；维护不碰工作认领）> 开窗口（检出没了）> 只剩 Controller 再读一次 > 只剩使用者的事（没有前沿、归
+ * 使用者，各门的 `repair` 说做法）> 只剩没查成的门（没有前沿、没有责任方：没查成不是要修的理由，L12 D3）。
  */
 const VERIFY_NEXT_BLOCKERS_MAXIMUM = 64;
 
@@ -1238,6 +1559,7 @@ export function verifyNext(
   gates: readonly Readonly<VerifyGate>[],
   artifactServerRefreshOwner: Extract<NextActionOwner, "controller" | "user">,
   recoveries: readonly Readonly<DemandRecoveryAction>[] = [],
+  launches: readonly string[] = [],
 ): Readonly<NextProjection> {
   const failing = gates.filter((entry) => entry.status !== "pass");
   if (failing.length === 0) return NO_NEXT;
@@ -1250,14 +1572,14 @@ export function verifyNext(
   if (artifactCodes.includes("manifest-unavailable")) {
     return nextAt("runtime-artifact-unavailable", { blockers });
   }
-  if (
-    artifactCodes.some(
-      (code) =>
-        code === "server-outdated" ||
-        code.startsWith("server-outdated:") ||
-        code.startsWith("stream-newer:"),
-    )
-  ) {
+  const recovering = new Set(recoveries.map((recovery) => recovery.demandId));
+  const launchable = new Set(launches);
+  const repairs = failing.flatMap((entry) => {
+    const repair = gateRepair(entry, artifactServerRefreshOwner, recovering, launchable);
+    return repair === null ? [] : [{ name: entry.name, ...repair }];
+  });
+  const has = (frontier: WakeflowFrontier) => repairs.some((repair) => repair.step === frontier);
+  if (has("runtime-artifact-outdated")) {
     return nextAt("runtime-artifact-outdated", { owner: artifactServerRefreshOwner, blockers });
   }
   const firstRecovery = recoveries[0];
@@ -1271,16 +1593,21 @@ export function verifyNext(
       cap: VERIFY_NEXT_BLOCKERS_MAXIMUM,
     });
   }
-  // 助手待修时先维护：重启窗口用的就是它（见 `NextActionInput.hostAssetsNeedRepair`）。本地布局不过时
-  // 也先维护：窗口的重新登记这时一律被拒（见 `NextActionInput.maintenanceProtocolPending`）。
-  const maintenanceFirst = failing.some(
-    (entry) => entry.name === "host-settings-assets" || entry.name === "local-layout",
-  );
-  if (!maintenanceFirst && artifactCodes.some((code) => code.startsWith("windows-stale"))) {
-    return nextAt("window-artifact-stale", { blockers });
+  const maintenance = nextAt(WORKSPACE_MAINTENANCE_FRONTIER, { blockers });
+  const blockedBy = maintenancePlanBlocked(gates);
+  // 第一处：宿主资产或本地布局欠一次维护，或有一次维护正在跑；后面的窗口重启依赖它，所以计划被挡下时交给挡下它的一方。
+  if (owesFirstMaintenance(gates) || blockedBy === "controller") {
+    return blockedBy === null ? maintenance : blockedNext(blockers, blockedBy);
   }
-  if (onlyOrphanClaimsFail(failing)) return nextAt(WORK_CLAIM_RECOVERY, { blockers });
-  return nextAt(WORKSPACE_MAINTENANCE_FRONTIER, { blockers });
+  if (has("window-artifact-stale")) return nextAt("window-artifact-stale", { blockers });
+  // 第二处：别的 reconcile 修得了的门；计划被挡下时跳过——放掉认领与开窗口不经维护的计划，使用者的事留在最后。
+  if (blockedBy === null && has(WORKSPACE_MAINTENANCE_FRONTIER)) return maintenance;
+  if (has(WORK_CLAIM_RECOVERY)) return nextAt(WORK_CLAIM_RECOVERY, { blockers });
+  if (has(WINDOW_LAUNCH)) return nextAt(WINDOW_LAUNCH, { blockers });
+  if (repairs.some((repair) => repair.owner === "controller" && repair.step === null)) {
+    return blockedNext(blockers);
+  }
+  return blockedNext(blockers, repairs.length > 0 ? "user" : "none");
 }
 
 export type ProjectionFreshness = "current" | "stale" | "missing" | "unsafe" | "unavailable";

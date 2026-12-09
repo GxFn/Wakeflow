@@ -12,6 +12,7 @@ import {
   type DemandOperationAuthorityContext,
   DemandOperationAuthorityContextError,
   failDemandOperationContext,
+  failIfDemandArchived,
   openDemandOperationAuthorityContext,
 } from "./demand-operation-authority-context.js";
 import type { DemandEventSourcingAggregate } from "./event-sourcing/demand-event-sourcing-aggregate.js";
@@ -126,6 +127,7 @@ export async function openDemandToolAuthority(
     return await openDemandOperationAuthorityContext(root, demandId, signal);
   } catch (error: unknown) {
     if (error instanceof DemandOperationAuthorityContextError) {
+      await failIfDemandArchived(root, demandId, error, "$request.demandId", signal);
       failDemandOperationContext(error, "$request.demandId");
     }
     throw error;

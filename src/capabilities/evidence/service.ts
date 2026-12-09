@@ -16,6 +16,7 @@ import {
   closeDemandOperationAuthorityContext,
   DemandOperationAuthorityContextError,
   failDemandOperationContext,
+  failIfDemandArchived,
   openDemandOperationAuthorityContext,
   type DemandOperationAuthorityContext,
 } from "../../governance/demand/demand-operation-authority-context.js";
@@ -375,6 +376,16 @@ async function planEvidence(
       },
     );
   } catch (error: unknown) {
+    // 计划先打开 Demand：已归档（或取消）的 Demand 在这里得到 `demand-archived` 与结局（1.4.12 E2a，L10 D1）。
+    if (error instanceof ManagedEvidenceCapturePlanningServiceError) {
+      await failIfDemandArchived(
+        context.root,
+        demandId,
+        error,
+        "$request.demandId",
+        context.options.signal,
+      );
+    }
     mapPlanningError(error);
   }
   if (preview.status === "blocked") {

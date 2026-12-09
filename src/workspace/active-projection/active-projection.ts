@@ -24,6 +24,7 @@ import {
   type PortableResourcePath,
   parsePortableResourcePath,
 } from "../../foundation/filesystem/portable-resource-path.js";
+import { classifyPrivateNode } from "../../foundation/filesystem/private-mode-convergence.js";
 import {
   type RootedDirectory,
   RootedDirectoryError,
@@ -811,7 +812,10 @@ export type ActiveProjectionTargetStatus = "current" | "missing" | "stale" | "un
 export interface ActiveProjectionTargetInspection {
   readonly resourcePath: PortableResourcePath;
   readonly status: ActiveProjectionTargetStatus;
-  /** unsafe 的原因：`symlink`、`not-file`、`links`、`mode`、`owner`、`too-large`、`encoding`、`handwritten`、`io`。 */
+  /**
+   * unsafe 的原因：`symlink`、`not-file`、`links`、`mode-drift`、`mode`、`owner`、`too-large`、`encoding`、`handwritten`、
+   * `io`。
+   */
   readonly reason: string | null;
   readonly source: Readonly<StableFileSource> | null;
   readonly currentDigest: Sha256Digest | null;
@@ -848,13 +852,20 @@ function classifyReadFailure(error: unknown): string {
   throw error;
 }
 
-/** 节点策略：单链接、0600、当前用户所有；违反即 unsafe 的原因。 */
+/**
+ * 私有模式收敛修得了的模式（`classifyPrivateNode` 的安全漂移，例如编辑器另存留下的 0644）：页面照样 unsafe、整轮零写，
+ * 但 reconcile 先收回模式再重写它，所以 status 与 verify 不把它交给使用者（1.4.12 批 E2a）。
+ */
+export const ACTIVE_PROJECTION_MODE_DRIFT = "mode-drift";
+
+/** 节点策略：单链接、当前用户所有、私有模式（分类取私有模式普查的同一函数）；违反即 unsafe 的原因。 */
 function nodePolicyViolation(node: Readonly<FileNodeSnapshot>): string | null {
   if (node.linkCount !== 1n) return "links";
-  if (node.permissionBits !== ACTIVE_PROJECTION_FILE_MODE) return "mode";
   const user = currentUserIdOrNull();
   if (user !== null && node.userId !== user) return "owner";
-  return null;
+  const mode = classifyPrivateNode(node);
+  if (mode === "current") return null;
+  return mode === "safe-drift" ? ACTIVE_PROJECTION_MODE_DRIFT : "mode";
 }
 
 async function inspectTarget(

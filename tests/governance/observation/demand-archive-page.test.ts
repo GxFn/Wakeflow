@@ -1193,19 +1193,19 @@ test("目标的编号只有一份：页面印判断给出的编号（规划的�
 });
 
 test("评审历史或度量读不出的归档照样出一页，并说出哪一部分读不出；时间线来自事件，照样有", () => {
-  const page = renderDemandArchivePage(
-    facts({
-      targets: null,
-      measures: null,
-      verify: null,
-      judgment: null,
-      questions: null,
-      commitRecords: null,
-      criterionTexts: null,
-      delegatedItemTexts: null,
-    }),
-    "en",
-  );
+  const unreadableFacts = facts({
+    targets: null,
+    measures: null,
+    verify: null,
+    judgment: null,
+    questions: null,
+    commitRecords: null,
+    criterionTexts: null,
+    delegatedItemTexts: null,
+  });
+  const page = renderDemandArchivePage(unreadableFacts, "en");
+  // 这一页不带当前页的标记（L10 C2）：下一次刷新照样重渲染它。
+  equal(page.includes(demandArchivePageMarker("en", unreadableFacts.manifestDigest)), false, page);
   const unreadable = "The review history in this archive could not be read";
   for (const heading of [
     "## What you need to look at",

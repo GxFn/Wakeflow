@@ -240,6 +240,7 @@ test("参考按 code 给出处理办法与各切片的 reason；注记点名的 
           "evidence-publication-pending",
           "demand-publication",
           "creation-abandoned",
+          "demand-archived",
           "demand-authority",
           "authority-reference-unknown",
           "package-claim",

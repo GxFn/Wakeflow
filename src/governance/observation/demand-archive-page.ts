@@ -1930,8 +1930,10 @@ export function renderDemandArchivePage(
   return `${[
     `# ${text.title}: ${title}`,
     "",
-    demandArchivePageMarker(language, facts.manifestDigest),
-    "",
+    // 评审历史读不出的一页不带当前页的标记（1.4.12 E2a，L10 C2）：下一次刷新照样重渲染，读得出时就补全。
+    ...(facts.targets === null
+      ? []
+      : [demandArchivePageMarker(language, facts.manifestDigest), ""]),
     `> ${text.notice(facts.revision)}`,
     "",
     `- Demand: ${code(facts.demandId)}${type}`,

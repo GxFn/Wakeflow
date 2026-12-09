@@ -82,6 +82,9 @@
             }
           ]
         },
+        "earlierArchive": {
+          "$ref": "#/$defs/earlierArchive"
+        },
         "next": {
           "$ref": "#/$defs/nextProjection"
         }
@@ -140,6 +143,9 @@
         "attention": {
           "$ref": "#/$defs/attention"
         },
+        "earlierArchive": {
+          "$ref": "#/$defs/earlierArchive"
+        },
         "next": {
           "$ref": "#/$defs/nextProjection"
         }
@@ -180,7 +186,26 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4096,
-          "description": "How many answers of the user this Demand recorded (answered escalations and answers brought back to parked results); absent when unavailable."
+          "description": "How many answers of the user this Demand recorded (answered escalations and answers brought back to parked results), counted since its last closing for a continued Demand; absent when unavailable."
+        }
+      }
+    },
+    "earlierArchive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["archiveRef", "issue"],
+      "description": "A Demand continued after an earlier closing: the archive of that closing could not be read (its manifest is missing, invalid or does not match its digest, or, once the closing was committed, could not be read at all). Reported only; closing goes on. Tell the user which archive is damaged.",
+      "properties": {
+        "archiveRef": {
+          "$ref": "#/$defs/portableResourcePath"
+        },
+        "issue": {
+          "enum": [
+            "archive-manifest-missing",
+            "archive-manifest-schema",
+            "archive-manifest-digest",
+            "archive-manifest-unreadable"
+          ]
         }
       }
     },

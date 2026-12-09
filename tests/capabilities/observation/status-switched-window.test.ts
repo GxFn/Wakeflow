@@ -36,7 +36,8 @@ useDisposableDurability();
  * - 记录认得出的（绑定会话的开始记录带着宿主进程号，同一个进程之后又以 `resume` 开始了一个没有绑定的会话）给
  *   `window-session-switched`，归使用者、不带工具；进程新的与旧的都一样，旧的不再给过期路线（先于它），摘要档列出；
  *   只有它要做时它就是 `next`。使用者换回绑定的会话之后路线消失。
- * - verify 照旧按运行身份把版本旧了的这种窗口算进 `windows-stale`（它的进程确实旧），门与 verify 自己的 `next` 不变。
+ * - verify 只把路线是 Controller 换代的窗口算进 `windows-stale`（1.4.12 批 E2a，与 status 的汇总项同一组）：版本旧了
+ *   的这种窗口交给使用者，不算，verify 的 `next` 不点名重启。
  * - 绑定会话的开始记录没有宿主进程号（1.4.7 之前的观察器写的）认不出：照旧走过期路线。
  * - 换进来的那段对话结束了（使用者退出了它、关掉了窗格）就不再算换了对话：没有路线，或者绑定会话自己也以清空以外的
  *   方式结束了时，是不在场窗口的找回路线（独立评审第 1 条）。窗口持有工作认领时、Controller 自己的窗口，路线照样归
@@ -218,7 +219,7 @@ function windowRows(rows: readonly Row[], windowId: string): readonly Row[] {
 
 const SWITCHED = (windowId: string): Row => ["user", null, "window-session-switched", windowId];
 
-test("tmux：换了对话的窗口归使用者，进程新旧都一样、先于过期路线，摘要档列出，只有它时它就是 next；verify 照旧算它过期；换回去之后路线消失；开始记录没有进程号的认不出、照旧走过期路线", {
+test("tmux：换了对话的窗口归使用者，进程新旧都一样、先于过期路线，摘要档列出，只有它时它就是 next；verify 不再算它过期；换回去之后路线消失；开始记录没有进程号的认不出、照旧走过期路线", {
   timeout: 90_000,
 }, async (t) => {
   const workspace = await createJudgmentWorkspace(t, CLAUDE);
@@ -276,12 +277,11 @@ test("tmux：换了对话的窗口归使用者，进程新旧都一样、先于�
   const listed = summary.status.windows.map((window): string => window.windowId);
   equal(listed.includes(design), true);
   equal(listed.includes(testWindow), true);
-  // verify 照旧把它算进过期窗口：它的进程确实是旧的；门与 verify 自己的 next 不变。
+  // verify 只数路线是 Controller 换代的窗口：这扇交给使用者，不算，next 不点名重启。
   const verify = await VERIFY_TOOL.run(CLAUDE, { root: workspace.root }, JUDGMENT_CLOCK);
   const gate = verify.gates.find((entry) => entry.name === "runtime-artifact");
-  equal(gate?.status, "fail");
-  equal((gate?.code ?? "").split(",").includes("windows-stale:1"), true, gate?.code ?? "");
-  equal(verify.next.frontier, "window-artifact-stale");
+  deepEqual([gate?.status, gate?.code?.includes("windows-stale") ?? false], ["pass", false]);
+  equal(verify.next.frontier === "window-artifact-stale", false);
 
   // 使用者把设计窗口换回绑定的会话：路线消失。
   await resumeIn(

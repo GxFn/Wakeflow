@@ -9,7 +9,10 @@ import {
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
-import { renderDeterministicJsonDocument } from "../../foundation/data/deterministic-json-document.js";
+import {
+  DeterministicJsonDocumentError,
+  renderDeterministicJsonDocument,
+} from "../../foundation/data/deterministic-json-document.js";
 import { type JsonValue, parseJsonValue } from "../../foundation/data/json-value.js";
 import { errorReasonOf } from "../../foundation/error/module-error.js";
 import { readDeterministicJsonFileOrNull } from "../../foundation/filesystem/deterministic-json-file.js";
@@ -30,6 +33,7 @@ import {
   readStableResourceDirectoryOrNull,
 } from "../../foundation/filesystem/stable-directory-read.js";
 import { readStableFile } from "../../foundation/filesystem/stable-file-read.js";
+import { StrictTextFileError } from "../../foundation/filesystem/strict-text-file.js";
 import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import {
   readStableResourceTree,
@@ -480,12 +484,15 @@ export interface LocatedArchive {
   readonly manifest: DemandArchiveManifest;
 }
 
-/** 一个 Demand 最近的归档包（修订号最大者）；没有归档为 `null`。 */
-export async function findLatestDemandArchive(
+/**
+ * 一个 Demand 的归档引用，按修订号升序；没有归档目录为空表。只读目录里的名字，不读任何清单（1.4.12 批 E2a，
+ * L10 DE2）：完成与取消的冲突检查只要知道计划的那个修订号在不在。
+ */
+export async function listDemandArchiveRefs(
   ledgerRoot: RootedDirectory,
   demandId: WakeflowDurableId<"demand">,
   signal: AbortSignal | undefined,
-): Promise<LocatedArchive | null> {
+): Promise<readonly PortableResourcePath[]> {
   let listing: Awaited<ReturnType<typeof readStableResourceDirectoryOrNull>>;
   try {
     listing = await readStableResourceDirectoryOrNull(ledgerRoot, demandArchivesRootRef(demandId), {
@@ -495,17 +502,68 @@ export async function findLatestDemandArchive(
   } catch (error: unknown) {
     mapFoundationError(error, "archive-list", "$archive");
   }
-  if (listing === null) return null;
-  const names = listing.entries
-    .filter((entry) => entry.node.kind === "directory" && ARCHIVE_NAME_PATTERN.test(entry.name))
-    .map((entry) => entry.name)
-    .sort();
-  const latest = names.at(-1);
-  if (latest === undefined) return null;
-  const archiveRef = demandArchiveRef(demandId, Number(latest));
+  if (listing === null) return Object.freeze([]);
+  return Object.freeze(
+    listing.entries
+      .filter((entry) => entry.node.kind === "directory" && ARCHIVE_NAME_PATTERN.test(entry.name))
+      .map((entry) => entry.name)
+      // 修订 0 与 1 不会是终态提交（`demandArchiveRef` 拒绝它们）：手放的同名目录不让列举失败。
+      .filter((name) => Number(name) >= 2)
+      .sort()
+      .map((name) => demandArchiveRef(demandId, Number(name))),
+  );
+}
+
+/** 读一份指定的归档；目录或清单不在为 `null`，清单的 Schema 或摘要不对照旧拒绝。 */
+export async function readDemandArchiveAt(
+  ledgerRoot: RootedDirectory,
+  archiveRef: PortableResourcePath,
+  signal: AbortSignal | undefined,
+): Promise<LocatedArchive | null> {
   const manifest = await readArchiveManifest(ledgerRoot, archiveRef, signal);
-  if (manifest === null) fail("precondition-failed", "archive-manifest-missing", "$archive");
-  return Object.freeze({ archiveRef, manifest });
+  return manifest === null ? null : Object.freeze({ archiveRef, manifest });
+}
+
+/**
+ * 一份归档的清单读不出的原因：`archive-manifest-missing`、`archive-manifest-schema`（不成 JSON 的清单也是）或
+ * `archive-manifest-digest`；读得出为 null。只用来在结果里报出更早修订的损坏（L10 DE2），不挡任何一步；真正的读失败
+ * 照旧上抛。
+ */
+export async function archiveManifestIssue(
+  ledgerRoot: RootedDirectory,
+  archiveRef: PortableResourcePath,
+  signal: AbortSignal | undefined,
+): Promise<string | null> {
+  try {
+    return (await readArchiveManifest(ledgerRoot, archiveRef, signal)) === null
+      ? "archive-manifest-missing"
+      : null;
+  } catch (error: unknown) {
+    if (
+      error instanceof WakeflowError &&
+      (error.reason === "archive-manifest-schema" || error.reason === "archive-manifest-digest")
+    ) {
+      return error.reason;
+    }
+    const cause = error instanceof WakeflowError ? error.cause : null;
+    if (cause instanceof StrictTextFileError || cause instanceof DeterministicJsonDocumentError) {
+      return "archive-manifest-schema";
+    }
+    throw error;
+  }
+}
+
+/** 一个 Demand 最近的归档包（修订号最大者）；没有归档为 `null`。 */
+export async function findLatestDemandArchive(
+  ledgerRoot: RootedDirectory,
+  demandId: WakeflowDurableId<"demand">,
+  signal: AbortSignal | undefined,
+): Promise<LocatedArchive | null> {
+  const archiveRef = (await listDemandArchiveRefs(ledgerRoot, demandId, signal)).at(-1);
+  if (archiveRef === undefined) return null;
+  const located = await readDemandArchiveAt(ledgerRoot, archiveRef, signal);
+  if (located === null) fail("precondition-failed", "archive-manifest-missing", "$archive");
+  return located;
 }
 
 /**

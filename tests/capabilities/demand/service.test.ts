@@ -299,8 +299,12 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     equal(completed.disposition, "completed");
     equal(completed.package.status, "archived");
     equal(completed.releasedClaims, 0);
-    // W34：非 research 的完成归档保留 continue 前沿（下面的 continue 预览随即 ready）。
-    equal(completed.next.frontier, "demand-continuation");
+    // 1.4.12 批 E2a（L10 C1）：完成归档之后没有 Controller 的下一步——续接从使用者的愿望开始（下面的 continue
+    // 预览照样 ready）。
+    deepEqual(
+      { ...completed.next, blockers: [...completed.next.blockers] },
+      { frontier: null, owner: "none", suggestedTool: null, blockers: [] },
+    );
     equal(demandRootExists(root, demandId), false, "active root survived");
     equal(
       existsSync(path.join(root, ...demandLifecycleJournalRef(demandId).split("/"))),
@@ -329,7 +333,8 @@ test("升级阻塞完成；记录决定后完成即归档、recover 幂等、con
     const archivedRoute = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root, demandId });
     if (archivedRoute.archive === null) throw new Error("Expected an archived route.");
     equal(archivedRoute.archive.outcome, "completed");
-    equal(archivedRoute.next.frontier, "demand-continuation");
+    equal(archivedRoute.next.frontier, null);
+    equal(archivedRoute.next.owner, "none");
 
     const recovered = await COMPLETE_DEMAND_TOOL.run(CODEX_TEST_HOST_RUNTIME, {
       root,
@@ -829,7 +834,7 @@ test("1.4.8：完成的返回列出记录里没有交代的接受，recover 交�
     deepEqual(plainValue(unreadable.attention), {
       state: "unavailable",
       summary:
-        "The archive could not be read back, so this list was not computed; the page lists it once it is rendered.",
+        "The archive could not be read back, so this list was not computed; the page lists it at the first refresh that can read the archive.",
       lines: [],
       omitted: 0,
       page: `${completed.archive.archiveRef}.md`,

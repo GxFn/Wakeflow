@@ -3,7 +3,7 @@
   "$id": "urn:wakeflow:entrypoints:demand-cancellation-result:v1",
   "x-wakeflow-runtime-export": "WAKEFLOW_DEMAND_CANCELLATION_RESULT_SCHEMA",
   "title": "WakeflowDemandCancellationResultV1",
-  "description": "wakeflow_cancel_demand 的结果：preview 给出 verify 报告、归档引用与阻塞项；apply 与 recover 返回取消事件回执、归档回执、需求包回执（withdrawn）与释放的工作声明数。",
+  "description": "wakeflow_cancel_demand 的结果：preview 给出 verify 报告、归档引用与阻塞项；apply 与 recover 返回取消事件回执、归档回执、需求包回执（withdrawn）、释放的工作声明数与需要使用者看的那份清单（与完成相同）。",
   "type": "object",
   "oneOf": [
     {
@@ -82,6 +82,9 @@
             }
           ]
         },
+        "earlierArchive": {
+          "$ref": "#/$defs/earlierArchive"
+        },
         "next": {
           "$ref": "#/$defs/nextProjection"
         }
@@ -101,6 +104,7 @@
         "archive",
         "package",
         "releasedClaims",
+        "attention",
         "next"
       ],
       "properties": {
@@ -136,8 +140,72 @@
           "minimum": 0,
           "maximum": 1024
         },
+        "attention": {
+          "$ref": "#/$defs/attention"
+        },
+        "earlierArchive": {
+          "$ref": "#/$defs/earlierArchive"
+        },
         "next": {
           "$ref": "#/$defs/nextProjection"
+        }
+      }
+    },
+    "attention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "summary", "lines", "omitted", "page"],
+      "description": "What in the archived record needs the user's attention, in the workspace language: repeat summary and lines to the user as written, then name the page (relative to the ledger root). unavailable when the archive could not be read back.",
+      "properties": {
+        "state": {
+          "enum": ["listed", "none", "unavailable"]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "lines": {
+          "type": "array",
+          "maxItems": 24,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        },
+        "page": {
+          "$ref": "#/$defs/portableResourcePath"
+        },
+        "answersRecorded": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096,
+          "description": "How many answers of the user this Demand recorded (answered escalations and answers brought back to parked results), counted since its last closing for a continued Demand; absent when unavailable."
+        }
+      }
+    },
+    "earlierArchive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["archiveRef", "issue"],
+      "description": "A Demand continued after an earlier closing: the archive of that closing could not be read (its manifest is missing, invalid or does not match its digest, or, once the closing was committed, could not be read at all). Reported only; closing goes on. Tell the user which archive is damaged.",
+      "properties": {
+        "archiveRef": {
+          "$ref": "#/$defs/portableResourcePath"
+        },
+        "issue": {
+          "enum": [
+            "archive-manifest-missing",
+            "archive-manifest-schema",
+            "archive-manifest-digest",
+            "archive-manifest-unreadable"
+          ]
         }
       }
     },

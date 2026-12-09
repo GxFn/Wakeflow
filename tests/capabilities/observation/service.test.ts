@@ -62,6 +62,8 @@ import { claudeCodeWorkspaceHostResourceProfile } from "../../../src/hosts/claud
 import { renderCodexWindowLaunchValues } from "../../../src/hosts/codex/codex-window-launch-instructions.js";
 import { codexWorkspaceHostResourceProfile } from "../../../src/hosts/codex/wakeflow-workspace-host-resource-profile.js";
 import { WakeflowError } from "../../../src/kernel/error.js";
+import { recomposeWakeflowManagedTextEnvelope } from "../../../src/workspace/managed-integration/wakeflow-managed-text-envelope.js";
+import { createWakeflowProgramInstructionBodyAuthority } from "../../../src/workspace/managed-integration/wakeflow-program-instruction-body-authority.js";
 import { HOST_HOOK_RETENTION_MILLISECONDS } from "../../../src/kernel/hook-observations.js";
 import {
   demandFinalRootRef,
@@ -948,7 +950,16 @@ test("verify：本地门通过而远端 runtime 未验证；hook 观察目录出
     equal(broken.ok, false);
     deepEqual(plain(broken.summary), { pass: 15, fail: 1, unavailable: 0 });
     deepEqual(broken.next.blockers, ["host-hook-channel:fail"]);
-    equal(broken.next.suggestedTool, "wakeflow_maintain_workspace");
+    // 1.4.12 批 E2a（L12 D3）：reconcile 不碰 hook 记录目录里外来的文件，门的出路归使用者，维护不再被点名。
+    deepEqual(
+      [broken.next.frontier, broken.next.owner, broken.next.suggestedTool],
+      [null, "user", null],
+    );
+    deepEqual({ ...channel?.repair }, { step: null, owner: "user" });
+    equal(
+      broken.gates.some((gate) => gate.name !== "host-hook-channel" && gate.repair !== undefined),
+      false,
+    );
     notEqual(broken.observationDigest, verified.observationDigest);
   } finally {
     unlinkSync(stray);
@@ -1064,12 +1075,11 @@ test("归档 Demand：完成即归档后带 demandId 的 status 给归档回执�
       equal(target.branch === null || typeof target.branch === "string", true);
       equal(target.commit === null || typeof target.commit === "string", true);
     }
-    // W34：非 research 的完成归档保留 continue 前沿（看板上的认领仍以本 Demand 归档且类型不是 research）；
-    // research 的归档回执不指向 continue，见 tests/governance/demand/demand-research-completion.test.ts。
+    // 1.4.12 批 E2a（L10 C1）：已完成归档的 Demand 没有 Controller 的下一步，续接从使用者的愿望开始。
     deepEqual(plain(status.next), {
-      frontier: "demand-continuation",
-      owner: "controller",
-      suggestedTool: "wakeflow_continue_demand",
+      frontier: null,
+      owner: "none",
+      suggestedTool: null,
       blockers: [],
     });
     deepEqual(status.demands, []);
@@ -1353,7 +1363,7 @@ test("claims 域读不出：status 用 domains.claims 报出 unavailable 与 iss
   }
 });
 
-test("demands 域读不出：status{demandId} 是 precondition-failed/demands-unavailable 而不是 not-found，verify 里依赖活动 Demand 集合的五道门都是 unavailable", {
+test("demands 域读不出：status{demandId} 是 precondition-failed/demands-unavailable 而不是 not-found，verify 里依赖活动 Demand 集合的五道门都是 unavailable；status 点名 verify，没查成的门没有出路（1.4.12 E2a）", {
   timeout: 120_000,
 }, async () => {
   const currentPath = path.join(healthy.root, ...WAKEFLOW_ACTIVE_CURRENT_ROOT_REF.split("/"));
@@ -1396,9 +1406,65 @@ test("demands 域读不出：status{demandId} 是 precondition-failed/demands-un
     const board = gateOf(verify.gates, "board-consistency");
     deepEqual([board.status, board.code], ["unavailable", "unavailable"]);
     equal(verify.ok, false);
+    // 1.4.12 批 E2a（L12 D2、D3）：读不出的域不是空闲，status 点名 verify、不再请使用者起草需求；verify 里没查成的门
+    // 没有出路（没有 repair），不把人引向维护。
+    deepEqual(
+      plain(status.nextActions.filter((action) => action.reason === "domain-unavailable")),
+      ["demands", "board"].map((subject) => ({
+        owner: "controller",
+        tool: "wakeflow_verify",
+        reason: "domain-unavailable",
+        subject,
+      })),
+    );
+    equal(
+      status.nextActions.some((action) => action.reason === "requirement-authoring"),
+      false,
+    );
+    for (const gate of verify.gates.filter((entry) => entry.status === "unavailable")) {
+      equal(gate.repair, undefined, gate.name);
+    }
   } finally {
     rmSync(currentPath, { force: true });
     renameSync(aside, currentPath);
+  }
+});
+
+test("手改过的托管块（1.4.12 E2a，L01 F9、L12 D1/D3）：verify 的 local-layout 门出路归使用者并写着做法，next 不点名维护；status 不因此把 Demand 的一步压后", {
+  timeout: 120_000,
+}, async () => {
+  const instruction = path.join(healthy.root, "AGENTS.md");
+  const original = readFileSync(instruction);
+  const config = parseWakeflowConfig(
+    JSON.parse(readFileSync(path.join(healthy.root, "wakeflow.config.json"), "utf8")),
+  );
+  const authority = createWakeflowProgramInstructionBodyAuthority(
+    config,
+    codexWorkspaceHostResourceProfile,
+  );
+  const edited = recomposeWakeflowManagedTextEnvelope(original, {
+    ...authority.envelopeTarget,
+    body: "## Edited by hand\n",
+  }).bytes;
+  writeFileSync(instruction, edited);
+  try {
+    const verify = await VERIFY_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: healthy.root }, CLOCK);
+    const layout = verify.gates.find((gate) => gate.name === "local-layout");
+    equal(layout?.status, "fail");
+    equal(layout?.code?.includes("unknown-managed-body"), true, layout?.code ?? "");
+    deepEqual(
+      [layout?.repair?.step, layout?.repair?.owner, layout?.repair?.wayOut?.includes("marker")],
+      [null, "user", true],
+    );
+    equal(verify.next.suggestedTool === "wakeflow_maintain_workspace", false);
+    equal(verify.next.owner, "user");
+    const status = await STATUS_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root: healthy.root }, CLOCK);
+    equal(
+      status.nextActions.some((action) => action.reason === "workspace-maintenance"),
+      false,
+    );
+  } finally {
+    writeFileSync(instruction, original);
   }
 });
 

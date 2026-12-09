@@ -18,6 +18,7 @@ import {
   summarizeGates,
   type VerifyGate,
   verifyNext,
+  type WindowRouteInput,
   WORK_CLAIM_RECOVERY,
   type WorkspaceGateFacts,
 } from "../../../src/capabilities/observation/decide.js";
@@ -200,8 +201,18 @@ function nextInput(overrides: Partial<NextActionInput> = {}): NextActionInput {
     artifactServerSupersededBy: null,
     artifactServerRefreshOwner: "user",
     artifactServerUnavailable: false,
-    staleWindows: [],
     ...overrides,
+  };
+}
+
+/** 版本旧了而由 Controller 重启的窗口：有过对话的原地重启，从未对话的重开（判断的动作，1.4.12 批 E2a）。 */
+function staleRoute(windowId: string, conversed: boolean): WindowRouteInput {
+  return {
+    windowId,
+    condition: "stale",
+    action: conversed ? "restart-in-place" : "launch-and-bind",
+    artifactStale: true,
+    claimHeld: false,
   };
 }
 
@@ -215,7 +226,7 @@ function server(
   return { version, manifestDigest, onDiskDigest, newestSessionStartVersion };
 }
 
-test("deriveNextActions：维护 > 活动 pod 的未登记窗口（按 windowId）> Demand 前沿（primary 先，再按 demandId）> 待认领需求包；终态与无前沿的 Demand 不进列表", () => {
+test("deriveNextActions：维护 > 活动 pod 的未登记窗口（按 windowId）> Demand 前沿（primary 先，再按 demandId）> 待认领需求包（看板顺序，即 service 交来的顺序）；终态与无前沿的 Demand 不进列表", () => {
   const actions = deriveNextActions(
     nextInput({
       maintenance: true,
@@ -245,9 +256,9 @@ test("deriveNextActions：维护 > 活动 pod 的未登记窗口（按 windowId�
           demandId: "demand_cccccccc-cccc-4ccc-8ccc-cccccccccccc",
           placement: "primary",
           disposition: "terminal",
-          frontier: "demand-continuation",
-          owner: "controller",
-          suggestedTool: "wakeflow_continue_demand",
+          frontier: null,
+          owner: "none",
+          suggestedTool: null,
         },
         {
           demandId: "demand_dddddddd-dddd-4ddd-8ddd-dddddddddddd",
@@ -276,13 +287,13 @@ test("deriveNextActions：维护 > 活动 pod 的未登记窗口（按 windowId�
         "controller",
         "wakeflow_create_demand",
         "requirement-claim",
-        "requirement_11111111-1111-4111-8111-111111111111",
+        "requirement_22222222-2222-4222-8222-222222222222",
       ],
       [
         "controller",
         "wakeflow_create_demand",
         "requirement-claim",
-        "requirement_22222222-2222-4222-8222-222222222222",
+        "requirement_11111111-1111-4111-8111-111111111111",
       ],
     ],
   );
@@ -335,10 +346,10 @@ test("deriveNextActions：过期窗口先给汇总项，再按 windowId 逐窗�
   const actions = deriveNextActions(
     nextInput({
       maintenance: true,
-      staleWindows: [
-        { windowId: WINDOW_C, conversed: false },
-        { windowId: WINDOW_A, conversed: true },
-        { windowId: WINDOW_B, conversed: false },
+      windowRoutes: [
+        staleRoute(WINDOW_C, false),
+        staleRoute(WINDOW_A, true),
+        staleRoute(WINDOW_B, false),
       ],
     }),
   );
@@ -367,7 +378,7 @@ test("deriveNextActions：已发布的助手待修时，维护排在过期窗口
   const actions = deriveNextActions(
     nextInput({
       hostAssetsNeedRepair: true,
-      staleWindows: [{ windowId: WINDOW_A, conversed: true }],
+      windowRoutes: [staleRoute(WINDOW_A, true)],
     }),
   );
   deepEqual(
@@ -386,7 +397,7 @@ test("deriveNextActions：已发布的助手待修时，维护排在过期窗口
         hostAssetsNeedRepair: true,
         artifactServerOutdated: true,
         artifactServerRefreshOwner: "controller",
-        staleWindows: [{ windowId: WINDOW_A, conversed: true }],
+        windowRoutes: [staleRoute(WINDOW_A, true)],
       }),
     ).map((action) => action.reason),
     [
@@ -402,7 +413,7 @@ test("deriveNextActions：已发布的助手待修时，维护排在过期窗口
       nextInput({
         maintenanceProtocolPending: true,
         maintenance: true,
-        staleWindows: [{ windowId: WINDOW_A, conversed: true }],
+        windowRoutes: [staleRoute(WINDOW_A, true)],
       }),
     ).map((action) => action.reason),
     ["workspace-maintenance", "window-artifact-stale", STALE_WINDOW_RESUME],
@@ -634,10 +645,7 @@ test("status 自己的原因都是 next 表的行（S7）：逐窗口与空闲�
   equal(Object.hasOwn(NEXT_FRONTIER_TABLE, "permission-mode-mismatch"), false);
   const actions = deriveNextActions(
     nextInput({
-      staleWindows: [
-        { windowId: WINDOW_A, conversed: true },
-        { windowId: WINDOW_B, conversed: false },
-      ],
+      windowRoutes: [staleRoute(WINDOW_A, true), staleRoute(WINDOW_B, false)],
     }),
   );
   const fromTable = (reason: keyof typeof NEXT_FRONTIER_TABLE, subject: string | null) => ({
@@ -716,7 +724,7 @@ test("verifyNext：有 Demand 停在被打断的事务上时，排在制品之�
   equal(verifyNext([], "user", recoveries).frontier, null);
 });
 
-test("verifyNext：只有 work-claims 不通过、而且只因为孤儿认领时指向登记工具的认领恢复（R25）；码截断的尾巴不妨碍；读不出的认领、门不可用或还有别的门不通过时照旧先维护，制品与恢复仍在前", () => {
+test("verifyNext：work-claims 因孤儿认领不通过时指向登记工具的认领恢复（R25）；码截断的尾巴不妨碍；读不出的认领归使用者、门不可用没有出路，都不再指向维护（1.4.12 E2a）；制品与恢复仍在前", () => {
   const claims = (status: VerifyGate["status"], code: string | null): VerifyGate => ({
     name: "work-claims",
     owner: "work-claims",
@@ -746,16 +754,24 @@ test("verifyNext：只有 work-claims 不通过、而且只因为孤儿认领时
   );
   equal(gateOf(truncated, "work-claims").code?.includes(",more-"), true);
   equal(verifyNext(truncated, "user").frontier, "work-claim-recovery");
-  // 读不出的认领、门不可用：维护（维护的 reconcile 才看得见读不出的条目）。
-  for (const gate of [
-    claims("fail", `orphan:${WINDOW_A},unreadable:1`),
-    claims("fail", "unreadable:1"),
-    claims("unavailable", "demands:unavailable"),
-    claims("fail", null),
-  ]) {
-    equal(verifyNext([gate], "user").frontier, "workspace-maintenance", String(gate.code));
+  // 1.4.12 批 E2a（L12 D1、D3）：维护只在 reconcile 修得了时被点名，它不碰工作认领。孤儿照样放掉，读不出的认领
+  // 归使用者（门的 repair 说），门不可用是没查成——没有前沿、没有责任方。
+  equal(
+    verifyNext([claims("fail", `orphan:${WINDOW_A},unreadable:1`)], "user").frontier,
+    "work-claim-recovery",
+  );
+  for (const [gate, owner] of [
+    [claims("fail", "unreadable:1"), "user"],
+    [claims("fail", null), "user"],
+    [claims("unavailable", "demands:unavailable"), "none"],
+  ] as const) {
+    deepEqual(
+      [verifyNext([gate], "user").frontier, verifyNext([gate], "user").owner],
+      [null, owner],
+      String(gate.code),
+    );
   }
-  // 还有别的门不通过（哪怕只是 unavailable）：照旧先维护。
+  // 还有一道没查成的门不挡别的门的出路。
   const other: VerifyGate = {
     name: "config-authority",
     owner: "config",
@@ -763,7 +779,7 @@ test("verifyNext：只有 work-claims 不通过、而且只因为孤儿认领时
     code: null,
     evidence: [],
   };
-  equal(verifyNext([orphans, other], "user").frontier, "workspace-maintenance");
+  equal(verifyNext([orphans, other], "user").frontier, "work-claim-recovery");
   // 更早的分支不变：制品过期与 Demand 恢复仍在前。
   const outdated: VerifyGate = {
     name: "runtime-artifact",
@@ -818,7 +834,7 @@ test("deriveNextActions：空闲工作区的下一步是用户在 Design 窗口�
   equal(busy[0]?.reason, "requirement-claim");
 });
 
-test("deriveNextActions：pending 的 supplement 包不认领（Q7 裁决）——父需求已由某个 Demand 完成时指向续接，还没有时没有可做的一步；普通的包照常认领", () => {
+test("deriveNextActions：pending 的 supplement 包不认领（Q7 裁决）——父需求已由某个 Demand 完成时指向续接，还没有时没有可做的一步；普通的包照常认领；次序是交来的看板顺序", () => {
   const plain = "requirement_00000000-0000-4000-8000-000000000001";
   const attachable = "requirement_00000000-0000-4000-8000-000000000002";
   const waiting = "requirement_00000000-0000-4000-8000-000000000003";
@@ -838,18 +854,40 @@ test("deriveNextActions：pending 的 supplement 包不认领（Q7 裁决）—�
     [
       {
         owner: "controller",
-        tool: "wakeflow_create_demand",
-        reason: "requirement-claim",
-        subject: plain,
-      },
-      {
-        owner: "controller",
         tool: "wakeflow_continue_demand",
         reason: "supplement-attach",
         subject: attachable,
       },
+      {
+        owner: "controller",
+        tool: "wakeflow_create_demand",
+        reason: "requirement-claim",
+        subject: plain,
+      },
     ],
   );
+  // 父需求撤回了的 supplement 包归 Design（H37），从不被点名认领或并入；没有 pod 能认领时普通的包不列认领，
+  // 不知道时（null，pod 或 Demand 读不出）照旧列出（L12 D5）。
+  deepEqual(
+    deriveNextActions(
+      nextInput({
+        claimablePodIds: [],
+        pendingPackages: [
+          { requirementId: waiting, attachToDemandId: null, stranded: true },
+          { requirementId: plain },
+        ],
+      }),
+    ).map((action) => [action.owner, action.tool, action.reason, action.subject]),
+    [["user", "wakeflow_publish_requirement", "supplement-stranded", waiting]],
+  );
+  for (const claimablePodIds of [null, ["pod-main"]]) {
+    deepEqual(
+      deriveNextActions(
+        nextInput({ claimablePodIds, pendingPackages: [{ requirementId: plain }] }),
+      ).map((action) => action.reason),
+      ["requirement-claim"],
+    );
+  }
   // 只有一个还在等父需求完成的 supplement 包：工作区仍算空闲，下一步是用户去写需求。
   deepEqual(
     deriveNextActions(
@@ -1538,7 +1576,7 @@ test("active-projection 门：stale 或 missing 为 fail，手写目标 pass 并
   );
 });
 
-test("summarizeGates：至少一门且全部 pass 才 ok；unavailable 分开计数；verifyNext 列出未通过的门并指向维护；projectionFreshness 取最坏目标", () => {
+test("summarizeGates：至少一门且全部 pass 才 ok；unavailable 分开计数；verifyNext 列出未通过的门并按各门的出路挑一步；projectionFreshness 取最坏目标", () => {
   deepEqual(summarizeGates([]), { ok: false, summary: { pass: 0, fail: 0, unavailable: 0 } });
   deepEqual(summarizeGates([{ status: "pass" }, { status: "unavailable" }, { status: "fail" }]), {
     ok: false,
@@ -1548,10 +1586,11 @@ test("summarizeGates：至少一门且全部 pass 才 ok；unavailable 分开计
     healthyFacts({ configRecheck: "changed", ledger: "unavailable" }),
   );
   deepEqual(summarizeGates(gates), { ok: false, summary: { pass: 14, fail: 1, unavailable: 1 } });
+  // 1.4.12 批 E2a（L12 D3）：配置在读的时候变了，出路是 Controller 再读一次，维护修不了它。
   deepEqual(verifyNext(gates, "user"), {
-    frontier: "workspace-maintenance",
+    frontier: null,
     owner: "controller",
-    suggestedTool: "wakeflow_maintain_workspace",
+    suggestedTool: null,
     blockers: ["config-authority:fail", "ledger-layout:unavailable"],
   });
   const artifactGate = (code: string): Readonly<VerifyGate> => ({
@@ -1904,10 +1943,7 @@ test("runtime-artifact 门（§13.127）：没有 manifest 记 not-applicable �
   equal(
     deriveNextActions(
       nextInput({
-        staleWindows: [
-          { windowId: WINDOW_A, conversed: true },
-          { windowId: WINDOW_C, conversed: false },
-        ],
+        windowRoutes: [staleRoute(WINDOW_A, true), staleRoute(WINDOW_C, false)],
       }),
     )[0]?.reason,
     "window-artifact-stale",

@@ -121,7 +121,7 @@ test("终态事件已提交、根还在：Demand 一行、nextActions、带标�
   await recoverCompletion(scenario);
   const healed = await status(scenario, true);
   equal(healed.archive?.outcome, "completed");
-  equal(healed.next.frontier, "demand-continuation");
+  equal(healed.next.frontier, null);
   equal(
     (await status(scenario, false)).nextActions.some(
       (action) => action.reason === "demand-recovery",
@@ -181,7 +181,7 @@ test("续接事件已追加、认领还没回来：活动 Demand 的前沿让位
   await assertVerifyNamesRecovery(scenario, "wakeflow_continue_demand");
 });
 
-test("打不开的根：留着证据事务时带标识的 status 不再拒绝，指向证据的 recover；什么记录都没有时照旧拒绝", async (t) => {
+test("打不开的根：留着证据事务时带标识的 status 不再拒绝，指向证据的 recover；什么记录都没有时照旧拒绝，不带标识的 status 点名 verify（1.4.12 E2a）", async (t) => {
   const scenario = await lifecycleOrderCase(t);
   writeFileSync(inRoot(scenario, "stray.txt"), "x", { mode: 0o600 });
   await rejects(
@@ -192,10 +192,25 @@ test("打不开的根：留着证据事务时带标识的 status 不再拒绝，
       error.reason === "demand-unavailable" &&
       error.toPublicDetails().causeReason !== undefined,
   );
+  const unloadable = await status(scenario, false);
   equal(
-    (await status(scenario, false)).nextActions.some(
-      (action) => action.reason === "demand-recovery",
-    ),
+    unloadable.nextActions.some((action) => action.reason === "demand-recovery"),
+    false,
+  );
+  // 1.4.12 批 E2a（L12 D2）：读不出的 Demand 不是空闲——点名 verify，不再请使用者起草需求。
+  deepEqual(
+    plain(unloadable.nextActions.filter((action) => action.subject === scenario.demandId)),
+    [
+      {
+        owner: "controller",
+        tool: "wakeflow_verify",
+        reason: "demand-unavailable",
+        subject: scenario.demandId,
+      },
+    ],
+  );
+  equal(
+    unloadable.nextActions.some((action) => action.reason === "requirement-authoring"),
     false,
   );
 

@@ -217,13 +217,13 @@ test("the summaries in both languages, both scopes, and the sentence about accep
   deepEqual(renderUnavailableDemandAttention("en"), {
     state: "unavailable",
     summary:
-      "The archive could not be read back, so this list was not computed; the page lists it once it is rendered.",
+      "The archive could not be read back, so this list was not computed; the page lists it at the first refresh that can read the archive.",
     lines: [],
     omitted: 0,
   });
   equal(
     renderUnavailableDemandAttention("zh-Hans").summary,
-    "归档没能读回，这份清单没有算出来；页面渲染之后会列出。",
+    "归档没能读回，这份清单没有算出来；页面在第一次读得出归档的刷新时列出它。",
   );
 });
 

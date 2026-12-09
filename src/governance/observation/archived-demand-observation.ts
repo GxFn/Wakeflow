@@ -129,9 +129,15 @@ export async function readArchivedDemandJudgment(
   ledgerRoot: RootedDirectory,
   archiveRef: string,
   signal: AbortSignal | undefined,
+  options: Readonly<{ answersShownThrough?: number }> = {},
 ): Promise<Readonly<DemandJudgment>> {
   return judgeDemand(
-    demandJudgmentRecordsOf(await readArchivedDemandHistory(ledgerRoot, archiveRef, signal)),
+    demandJudgmentRecordsOf(
+      await readArchivedDemandHistory(ledgerRoot, archiveRef, signal),
+      options.answersShownThrough === undefined
+        ? {}
+        : { answersShownThrough: options.answersShownThrough },
+    ),
   );
 }
 

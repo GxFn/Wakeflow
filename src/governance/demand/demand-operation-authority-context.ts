@@ -16,8 +16,10 @@ import {
   RootedDirectory,
   RootedDirectoryError,
 } from "../../foundation/filesystem/rooted-directory.js";
+import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import { fail as failWakeflow } from "../../kernel/error.js";
 import { LedgerAuthorityStore } from "../ledger/ledger-authority-store.js";
+import { locateLatestDemandArchive } from "./demand-archive-locator.js";
 import {
   type LoadedDemandEventSourcingRootAuthority,
   loadDemandEventSourcingRootAuthority,
@@ -228,6 +230,55 @@ export function failDemandOperationContext(
   const path =
     error.reason === "config" || error.reason === "stale-config" ? "$config" : demandPath;
   failWakeflow(code, reason, path, { cause: error });
+}
+
+/**
+ * 根打不开时先看这个 Demand 是不是已经收尾（1.4.12 批 E2a，L10 D1）：根不在而账本里有它的归档，就以
+ * `demand-archived` 拒绝，`details.outcome` 是归档的结局——它不再接受导入、决定与证据，代替"重试或手改都修不好"。
+ * 只是指引：没有调用因此被放行。根在、没有归档或这一步自己读不出时什么都不说，调用方照原来的表拒绝；中止照常上抛。
+ * `error` 是捕到的错误：上下文错误本身，或以它为 cause 的错误（证据的计划把它包了一层）；拒绝以它为 cause。
+ */
+export async function failIfDemandArchived(
+  workspaceRoot: RootedDirectory,
+  demandId: WakeflowDurableId<"demand">,
+  error: unknown,
+  demandPath: string,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const contextError =
+    error instanceof DemandOperationAuthorityContextError
+      ? error
+      : error instanceof Error && error.cause instanceof DemandOperationAuthorityContextError
+        ? error.cause
+        : null;
+  if (contextError?.reason !== "root") return;
+  let outcome: "completed" | "cancelled" | null = null;
+  try {
+    if (
+      (await workspaceRoot.inspectResourceOrNull(demandFinalRootRef(demandId), "$demandRoot")) !==
+      null
+    ) {
+      return;
+    }
+    const config = await readWakeflowConfigAuthoritySnapshot(
+      workspaceRoot,
+      signal === undefined ? undefined : { signal },
+    );
+    const ledgerRoot = await openWakeflowLedgerRoot(workspaceRoot, config);
+    try {
+      outcome = (await locateLatestDemandArchive(ledgerRoot, demandId, signal))?.outcome ?? null;
+    } finally {
+      await ledgerRoot.close();
+    }
+  } catch (readError: unknown) {
+    if (readError instanceof OperationAbortedError) throw readError;
+    return;
+  }
+  if (outcome === null) return;
+  failWakeflow("precondition-failed", "demand-archived", demandPath, {
+    cause: error,
+    details: { outcome, demandId },
+  });
 }
 
 /**

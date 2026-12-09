@@ -48,3 +48,5 @@
 | [e2a-second-look-b.md](./e2a-second-look-b.md) | E2a 第三步之后的复看 B：再改两处才落地 | 77 |
 | [e3b-review.md](./e3b-review.md) | E3b 的独立评审：窗口判断与端点的 next | 175 |
 | [e3b-second-look.md](./e3b-second-look.md) | E3b 修改之后的复看：可以落地 | 59 |
+| [e3a-review.md](./e3a-review.md) | E3a 的独立评审：调用者的 pod | 178 |
+| [e3a-second-look.md](./e3a-second-look.md) | E3a 修改之后的复看：再改两处才落地 | 59 |

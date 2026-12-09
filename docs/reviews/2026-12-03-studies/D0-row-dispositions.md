@@ -104,7 +104,7 @@
 | L06 D4（V4） | 成立：`required-evidence` 仍算被取代的任务包与已关闭的测试代 | 1.4.11 已修 | B7b：`src/governance/demand/demand-verify-gates.ts:262-268`（只读当前目标），测试 `tests/capabilities/demand/required-evidence-gate.test.ts:88` |
 | L06 D5（V4） | 范围更窄：拒绝里丢了目标或个数 | 1.4.12 E1 | 路线图第 221 行（L06 D5） |
 | L06 C1（V4） | 范围更窄：`taskPlanReview: user` 时缺指引，靠拒绝教字段 | 登记：等真实发生 | 路线图第 161 行把“裁决 7 的入口”列为等真实发生；只按规则④读是 1.4.14；没有登记条目 |
-| L06 G1（V4） | 成立：第二个 pod 的 Controller 照第 5 步把工作送到主 pod | 1.4.12 E3 | 路线图第 223 行（L06 G1，连同 H14） |
+| L06 G1（V4） | 成立：第二个 pod 的 Controller 照第 5 步把工作送到主 pod | 1.4.12 E3 | 路线图第 223 行（L06 G1，连同 H14）；2026-12-08：E3a 对认得出的 Controller 交付，认不出的调用者（Codex、会话中途重连之后）仍落到主 pod（登记簿 H50） |
 | L06 G2①（V4 正文） | 成立：自述文件答应“计划还要再确认一次”，使用者走不到 | 1.4.12 D0（已删） | 裁决第 7 项（路线图第 339-340、345 行）；在 D0 第 2 部分删；本树 `63807aed` 上仍在 `assets/agent-text/README.md:65-66`、`README.zh-CN.md:48`，D0 第 2 部分合回之后成立 |
 | L06 G2②（V4 正文） | 成立：计划确认的开关在代码里，没有出厂文字打开它 | 登记：等真实发生 | 裁决第 7 项与第 161 行“裁决 7 的入口”；不另写登记行，指向退场条件表 `docs/references/retirement-conditions.md` 第 33 行（开关、入口与删除条件都在那一行） |
 | L06 G3（本次核实） | 范围更窄：规划的大多数阻塞码在参考里没有解释（拒绝参考的 tasking 一行一个都没列），出路多半能从谱系规则推出；只有 `repository-window-ambiguous` 和工具描述“不要写 `windowId`”相抵 | 登记：1.4.14 | 规则④（多一两次调用，不是死路）；`references/refusals.md:9-11`、`:50`，`references/planning-and-delivery.md:52-70`，`tasking/contract.ts:29`；没有登记条目 |
@@ -205,7 +205,7 @@
 | L11 C3（V1） | 成立：共用的关闭文字里写着 Claude 的分支名与拒绝名，Codex 制品也照发 | 登记：1.4.14 | 规则④；HEAD 上仍在：`references/windows-and-pods.md:335-339`；E4 同一类，这一处没有写进 E4 |
 | L11 A1（V1） | 范围更窄：desktop 重开已绑定窗口没有关闭那一步，多走一步 | 1.4.12 E3 | 拒绝的提示与参考表给出出路；没有登记条目（Y26 相邻）；维护者 2026-12-07 定：与 L04 C1 同一处 desktop 启动步骤；修正之后多走的那一步若还在，再登记 |
 | L11 G1（V1） | 成立（抽查）：pod 正在建或关时 status 不点名 pod 的步骤 | 1.4.12 E3 | 路线图第 223 行（L11 G1） |
-| L11 G2（V1） | 成立（文字）、效果未定：pod 的 Controller 照第 5 步可能把工作送到主 pod | 1.4.12 E3 | 路线图第 223 行（L11 G2，连同 H14） |
+| L11 G2（V1） | 成立（文字）、效果未定：pod 的 Controller 照第 5 步可能把工作送到主 pod | 1.4.12 E3 | 路线图第 223 行（L11 G2，连同 H14）；2026-12-08：E3a 对认得出的 Controller 交付，认不出的调用者（Codex、会话中途重连之后）仍落到主 pod（登记簿 H50） |
 | L11 G3（本次核实） | 范围更窄：分支的处置只在关闭途中存在于配置里，关闭完成就删掉，预览也不显示分支名；分支名在 status 里有 | 登记：1.4.14 | 规则④；`src/capabilities/pod/service.ts:536-550`、`:568`，`references/windows-and-pods.md:323-324`；没有登记条目；维护者 2026-12-07 定 |
 | L11 G4（本次核实） | 范围更窄：并行的 pod 共用 Design 与 Test 的 surface 和固定文件名，草稿可能被覆盖；确认那一步能拦住错误的发布 | 登记：1.4.14 | `src/capabilities/pod/decide.ts:50-68`，`wakeflow-design/SKILL.md:39,77`，`wakeflow-test/SKILL.md:87-88`；没有登记条目；维护者 2026-12-07 定，两种读法：按规则①，悄悄被覆盖的草稿是数据丢失，两个 pod 里同时起草是受支持、说得通的次序，那就进 E3；按规则④，确认那一步拦得住错的发布、草稿能重写，而且真实使用在 1.5.0 之后、晚于 1.4.14——取④ |
 | L11 G5（本次核实） | 范围更窄：Test 窗口先于产品登记启动就缺附加目录，执行摘要不变、没人发现；只在违背文字次序或混合宿主的 pod 里出现，投递仍给出路径 | 登记：等真实发生 | 规则③（要 Controller 违背写明的次序）；`src/workspace/window-runtime/wakeflow-window-launch-intent.ts:150-160`、`:229-247`，`src/capabilities/delivery/service.ts:332-338`；没有登记条目；维护者 2026-12-07 定 |
@@ -222,7 +222,7 @@
 | L12 D4（V7） | 范围更窄：status 的窗口路线丢掉判断的 `ask-user`，属主说错 | 登记：1.4.14 | 被清空的一半 B7a 已修：`src/capabilities/observation/decide.ts:275-291`；余下一半（检出分支还在时）规则④与⑤（窗口一次读完，第 186 行）；登记簿 G20 已有（排期写“随 1.4.12 把路线统一从判断的动作派生时”，没有这一批） |
 | L12 D5（V7） | 成立（低）：没有 pod 能领取时仍列 `requirement-claim`，按标识而不按优先级 | 1.4.12 E2 | 路线图第 222 行（L12 D5）；核实表说后果无害，按规则④不进，见末节 |
 | L12 E1（V7） | 范围更窄：关掉而又过期的窗口让 verify 永远不过 | 1.4.12 E2 | 路线图第 222 行（L12 E1） |
-| L12 E2（V7） | 成立：有第二个 pod 时 status `next` 对每个 Controller 点名主 pod 的 Demand | 1.4.12 E3 | 路线图第 223 行（L12 E2，连同 H14） |
+| L12 E2（V7） | 成立：有第二个 pod 时 status `next` 对每个 Controller 点名主 pod 的 Demand | 1.4.12 E3 | 路线图第 223 行（L12 E2，连同 H14）；2026-12-08：E3a 对认得出的 Controller 交付，认不出的调用者（Codex、会话中途重连之后）仍落到主 pod（登记簿 H50） |
 | L12 C1（V7） | 推翻：空闲提示算作 `attention: needed` | 不处理 | B6 已修，核实表第 125 行 |
 | L12 C2（V7） | 成立：`windowsQuiet` 的 Schema 说明还写着已删掉的两项（外观） | 登记：1.4.14 | 规则④；HEAD 上仍在：status 结果 Schema 第 187 行对 `src/capabilities/observation/service.ts:1099-1107`；没有登记条目 |
 | L12 C3（V7） | 范围更窄：没了的 tmux 窗口走过期路线，W&P 说那两条只给过期窗口 | 登记：1.4.14 | 规则④；没有登记条目 |

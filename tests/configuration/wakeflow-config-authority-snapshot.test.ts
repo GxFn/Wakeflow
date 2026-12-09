@@ -1,4 +1,4 @@
-import { equal, rejects } from "node:assert/strict";
+import { deepEqual, equal, rejects } from "node:assert/strict";
 import {
   chmodSync,
   linkSync,
@@ -14,10 +14,12 @@ import path from "node:path";
 import { test } from "node:test";
 
 import {
+  callerControllerPodId,
   readWakeflowConfigAuthoritySnapshot,
   WakeflowConfigAuthoritySnapshotError,
   type WakeflowConfigAuthoritySnapshotErrorReason,
 } from "../../src/configuration/wakeflow-config-authority-snapshot.js";
+import type { WakeflowDurableId } from "../../src/contracts/identity/wakeflow-durable-id.js";
 import { RootedDirectory } from "../../src/foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../src/foundation/node/abort-signal.js";
 import { useDisposableDurability } from "../support/disposable-durability.js";
@@ -27,6 +29,13 @@ import {
 } from "./wakeflow-config.fixture.js";
 
 useDisposableDurability();
+
+/**
+ * 级别 2（能力目录里一次性根上的真实读）：配置权威快照。一次稳定的工作区读把源与配置的摘要绑在一起；字段顺序漂移、
+ * 编码、JSON、Schema 与源节点策略各自失败；配置的符号链接与硬链接别名、重叠或符号链接的已配置根在快照发布之前失败；
+ * 读可以取消。最后一个用例是纯逻辑：`callerControllerPodId`（1.4.12 批 E3a）只在调用者是 Controller、它的 pod 在这份
+ * 快照里时给出 pod——建 Demand、快速 Demand 与 status 都只问它。
+ */
 
 interface WorkspaceFixture {
   readonly temporaryRoot: string;
@@ -234,4 +243,28 @@ test("snapshot reads support cancellation", async () => {
     await root.close();
     rmSync(fixture.temporaryRoot, { recursive: true, force: true });
   }
+});
+
+test("callerControllerPodId: a Controller whose pod is in the snapshot gives that pod; any other caller gives null", () => {
+  const present = "pod_11111111-1111-4111-8111-111111111111" as WakeflowDurableId<"pod">;
+  const gone = "pod_22222222-2222-4222-8222-222222222222" as WakeflowDurableId<"pod">;
+  const snapshot = { indexes: { podById: { [present]: {} } } } as unknown as Parameters<
+    typeof callerControllerPodId
+  >[0];
+  const caller = (role: "controller" | "design", podId: WakeflowDurableId<"pod">) => ({
+    windowId: "window_33333333-3333-4333-8333-333333333333",
+    role,
+    podId,
+    podPlacement: "worktree" as const,
+  });
+  deepEqual(
+    [
+      callerControllerPodId(snapshot, caller("controller", present)),
+      callerControllerPodId(snapshot, caller("controller", gone)),
+      callerControllerPodId(snapshot, caller("design", present)),
+      callerControllerPodId(snapshot, null),
+      callerControllerPodId(snapshot, undefined),
+    ],
+    [present, null, null, null, null],
+  );
 });

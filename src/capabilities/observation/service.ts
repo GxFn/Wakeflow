@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import {
+  callerControllerPodId,
   readWakeflowConfigAuthoritySnapshot,
   WAKEFLOW_CONFIG_FILE_REF,
   WAKEFLOW_DETACHED_CONFIG_FILE_REF,
@@ -145,8 +146,8 @@ import {
   deriveWorkspaceGates,
   detachedWorkspaceGates,
   hostAssetsNeedRepair,
+  callerNextFromActions,
   type NextActionInput,
-  nextFromActions,
   projectionFreshness,
   STATUS_LIST_MAXIMUMS,
   summarizeGates,
@@ -539,6 +540,8 @@ interface DemandRecovery {
   readonly tool: WakeflowToolName;
   readonly reason: string;
   readonly streamRevision: number | null;
+  /** 根读得出时身份记录的 pod；读不出或没有根时为 null。 */
+  readonly podId: string | null;
 }
 
 type DemandRecoveries = ReadonlyMap<string, Readonly<DemandRecovery>>;
@@ -629,6 +632,7 @@ async function demandRecoveries(
     demandId: WakeflowDurableId<"demand">,
     reading: Readonly<DemandRootReading>,
     streamRevision: number | null,
+    podId: string | null,
   ) => {
     const route = await inspectDemandRecoveryRoute(
       context.root,
@@ -645,17 +649,19 @@ async function demandRecoveries(
         tool: demandRecoveryTool(route),
         reason: demandRecoveryReason(route),
         streamRevision,
+        podId,
       }),
     );
   };
   for (const demand of demands) {
     if (demand.loaded === null) {
-      await ask(demand.demandId, { root: "unloadable" }, null);
+      await ask(demand.demandId, { root: "unloadable" }, null, null);
     } else if (loadedRootNeedsAsking(context, demand.loaded, journalIds)) {
       await ask(
         demand.demandId,
         demandRootReadingOf(demand.loaded),
         demand.loaded.aggregate.streamRevision,
+        demand.loaded.identity.podId,
       );
     }
   }
@@ -663,7 +669,7 @@ async function demandRecoveries(
   const withoutRoot = new Set<WakeflowDurableId<"demand">>(journals?.demandIds ?? []);
   for (const owner of await temporaryTreeOwners(context)) withoutRoot.add(owner);
   for (const demandId of [...withoutRoot].sort()) {
-    if (!active.has(demandId)) await ask(demandId, { root: "absent" }, null);
+    if (!active.has(demandId)) await ask(demandId, { root: "absent" }, null, null);
   }
   return recoveries;
 }
@@ -724,7 +730,11 @@ async function lifecycleResidueNeedsMaintenance(
 
 function recoveryActions(recoveries: DemandRecoveries): readonly Readonly<DemandRecoveryAction>[] {
   return [...recoveries.values()]
-    .map((recovery) => ({ demandId: recovery.demandId, tool: recovery.tool }))
+    .map((recovery) => ({
+      demandId: recovery.demandId,
+      tool: recovery.tool,
+      podId: recovery.podId,
+    }))
     .sort((left, right) => left.demandId.localeCompare(right.demandId));
 }
 
@@ -1519,6 +1529,7 @@ function nextActionInput(
     return [
       {
         demandId: demand.demandId,
+        podId: demand.loaded.identity.podId,
         placement,
         disposition: demand.route.disposition,
         frontier: next.frontier,
@@ -1574,7 +1585,7 @@ function nextActionInput(
     orphanClaimWindows: releasableOrphanWorkClaims(observation, context.current.hostId).map(
       (claim) => claim.windowId,
     ),
-    pendingPackages: pendingPackagesOf(observation.board.value?.states ?? []),
+    pendingPackages: pendingPackagesOf(observation),
     claimablePodIds: claimablePodIdsOf(observation),
     // 读不出的活动 Demand（又没有恢复记录）与域：不是空闲（L12 D2）。
     unavailableDemands: (observation.demands.value ?? [])
@@ -1591,15 +1602,25 @@ function nextActionInput(
   });
 }
 
-/** 看板顺序里的 pending 包，各带并入的目标与父需求是否撤回了（L12 D5、H37）。 */
+/**
+ * 看板顺序里的 pending 包，各带并入的目标与父需求是否撤回了（L12 D5、H37）；并入的目标的 pod 取自归档观察已经读过的
+ * 清单（`podIdByDemandId`），没读到就不带——不知道。
+ */
 function pendingPackagesOf(
-  states: readonly RequirementClaimState[],
+  observation: Readonly<WorkspaceObservation>,
 ): NextActionInput["pendingPackages"] {
+  const states = observation.board.value?.states ?? [];
+  const podIdByDemandId = observation.archives.value?.podIdByDemandId ?? {};
   return pendingInBoardOrder(states).map((state) => {
     const attachTo = supplementAttachTarget(states, state);
+    const podId =
+      typeof attachTo === "string" && Object.hasOwn(podIdByDemandId, attachTo)
+        ? podIdByDemandId[attachTo]
+        : undefined;
     return {
       requirementId: state.requirementId,
       ...(attachTo === undefined ? {} : { attachToDemandId: attachTo }),
+      ...(podId === undefined ? {} : { podId }),
       ...(parentWithdrawalOf(states, state) === null ? {} : { stranded: true }),
     };
   });
@@ -1758,17 +1779,24 @@ async function assembleStatus(context: SliceContext, request: StatusRequest) {
     ? NO_DEMAND_RECOVERIES
     : await demandRecoveries(context, journals);
   const routes = windowRoutesOf(context, await windowJudgmentsOf(context, runtime));
-  const actions = context.detached
-    ? []
-    : deriveNextActions(
-        nextActionInput(
-          context,
-          runtime,
-          recoveries,
-          await lifecycleResidueNeedsMaintenance(context, journals),
-          routes,
-        ),
+  const unscoped = context.detached
+    ? null
+    : nextActionInput(
+        context,
+        runtime,
+        recoveries,
+        await lifecycleResidueNeedsMaintenance(context, journals),
+        routes,
       );
+  // 认出的 Controller 的 pod（ADR-0010 D3）：它自己 pod 的事排在前面、`next` 取它自己 pod 的第一项；别的调用者照旧。
+  const input =
+    unscoped === null
+      ? null
+      : {
+          ...unscoped,
+          callerPodId: callerControllerPodId(context.snapshot, context.options.caller),
+        };
+  const actions = input === null ? [] : deriveNextActions(input);
   const section = await routeSection(context, request.demandId, recoveries);
   const claims = claimViews(observation);
   const repositories = repositoryViews(observation);
@@ -1842,7 +1870,9 @@ async function assembleStatus(context: SliceContext, request: StatusRequest) {
     policy: observation.policy,
     route: section.route,
     archive: section.archive,
-    next: section.next ?? (context.detached ? DETACHED_WORKSPACE_NEXT : nextFromActions(actions)),
+    next:
+      section.next ??
+      (input === null ? DETACHED_WORKSPACE_NEXT : callerNextFromActions(input, actions)),
     nextActions: actions,
   };
 }

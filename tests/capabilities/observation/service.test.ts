@@ -2193,10 +2193,22 @@ test("unmergedAccepted 跨过归档（§13.130）：worktree pod 的已归档 De
         archived.demands.map((demand) => [demand.demandId, demand.podId]),
         [[fixture.demandId, PLANNING_POD_ID]],
       );
+      deepEqual({ ...archived.podIdByDemandId }, { [fixture.demandId]: PLANNING_POD_ID });
+      // 清单读过而它的 pod 不是活着的 worktree pod：不读评审快照，pod 照样记下（status 用它定 supplement 包的 pod）。
+      const primaryLike = await observeArchivedDemands(
+        ledgerRoot,
+        [candidate],
+        new Set(["pod_77777777-7777-4777-8777-777777777777"]),
+        undefined,
+      );
+      deepEqual(
+        [primaryLike.demands.length, primaryLike.scanned, { ...primaryLike.podIdByDemandId }],
+        [0, 0, { [fixture.demandId]: PLANNING_POD_ID }],
+      );
       // 没有活着的 worktree pod：一个归档都不读。
       deepEqual(
         { ...(await observeArchivedDemands(ledgerRoot, [candidate], new Set(), undefined)) },
-        { demands: [], scanned: 0, skipped: 0, unreadable: 0 },
+        { demands: [], podIdByDemandId: {}, scanned: 0, skipped: 0, unreadable: 0 },
       );
 
       // 合并：带着这份归档域的 full 观察把分支以 source archived 列出；投影事实不含它。

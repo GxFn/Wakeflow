@@ -71,6 +71,22 @@
         "requirementId": {
           "$ref": "#/$defs/requirementId"
         },
+        "pod": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["podId", "name"],
+          "description": "Only when the Demand opens in a pod that is not the primary pod; a preview without it is for the primary pod, and an explicit podId chooses another.",
+          "properties": {
+            "podId": {
+              "type": "string",
+              "pattern": "^pod_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            }
+          }
+        },
         "next": {
           "$ref": "#/$defs/nextProjection"
         }

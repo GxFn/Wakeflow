@@ -1,9 +1,11 @@
 import type { PublicationToolSpec } from "../../application/command/publication-tool.js";
+import { callerControllerPodId } from "../../configuration/wakeflow-config-authority-snapshot.js";
 import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../../foundation/crypto/sha256.js";
 import { parseJsonValue } from "../../foundation/data/json-value.js";
 import { ModuleError } from "../../foundation/error/module-error.js";
+import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { removeRootedDirectoryTree } from "../../foundation/filesystem/rooted-directory-tree-removal.js";
 import { WakeflowResourceProcessingContractError } from "../../foundation/resource/resource-processing-contract.js";
 import { parseUtcInstant, type UtcInstant } from "../../foundation/time/utc-instant.js";
@@ -31,6 +33,7 @@ import {
   type LoadedLedgerAuthorityRecord,
 } from "../../governance/ledger/ledger-authority-store-contract.js";
 import type { RequirementRecord } from "../../governance/ledger/ledger-authority-record.js";
+import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, failIo, WakeflowError } from "../../kernel/error.js";
 import type { EffectOf, PublicationPlan } from "../../kernel/publication-transaction.js";
 import {
@@ -151,13 +154,45 @@ export async function activeDemandOnPod(
   }
 }
 
-/** 请求缺省指向 primary pod；配置里不存在的 podId 在阻塞项里报出，不在这里抛。 */
-function requestedPod(context: DemandSliceContext, podId: WakeflowDurableId<"pod"> | undefined) {
-  const requestedPodId = podId ?? context.snapshot.indexes.primaryPod.pod.podId;
-  const pod = Object.hasOwn(context.snapshot.indexes.podById, requestedPodId)
-    ? context.snapshot.indexes.podById[requestedPodId]
-    : undefined;
+/**
+ * 建 Demand 的上下文：切片上下文加上认出的 Controller 所在的 pod（ADR-0010 D3：一个 Controller 推进它自己
+ * pod 的 Demand）。别的角色、认不出的调用者与认不出调用者的宿主都是 null。
+ */
+interface CreateSliceContext extends DemandSliceContext {
+  readonly callerPodId: WakeflowDurableId<"pod"> | null;
+}
+
+async function openCreateContext(
+  root: RootedDirectory,
+  execution: Readonly<CommandExecution>,
+): Promise<CreateSliceContext> {
+  const context = await openSliceContext(root, execution);
+  return Object.freeze({
+    ...context,
+    callerPodId: callerControllerPodId(context.snapshot, execution.caller),
+  });
+}
+
+/**
+ * 请求的 pod：显式的 `podId` 优先；省略时是认出的 Controller 自己的 pod（`callerControllerPodId`，只给这份配置里
+ * 有的 pod），否则 primary pod——缺省从不报 `pod-unknown`；显式的、配置里不存在的 podId 在阻塞项里报出，不在这里抛。
+ */
+function requestedPod(context: CreateSliceContext, podId: WakeflowDurableId<"pod"> | undefined) {
+  const { podById, primaryPod } = context.snapshot.indexes;
+  const requestedPodId = podId ?? context.callerPodId ?? primaryPod.pod.podId;
+  const pod = Object.hasOwn(podById, requestedPodId) ? podById[requestedPodId] : undefined;
   return Object.freeze({ requestedPodId, pod: pod ?? null });
+}
+
+/**
+ * 预览说出 Demand 开在哪个 pod，只在它不是 primary pod 时说（与计划同一个 `requestedPod`）：没有这一项的预览是给 primary
+ * pod 的——认不出调用者时也是这样，Controller 由此知道要显式传 `podId`。别的调用者的预览与此前逐字节相同。
+ */
+function previewPod(context: CreateSliceContext, podId: WakeflowDurableId<"pod"> | undefined) {
+  const { pod } = requestedPod(context, podId);
+  return pod === null || pod.placement === "primary"
+    ? {}
+    : { pod: Object.freeze({ podId: pod.podId, name: pod.name }) };
 }
 
 /** Demand 身份原样带着的请求成员（W，层次计划 §10.2）。 */
@@ -252,7 +287,7 @@ async function foreignDemandRootExists(
 }
 
 async function planCreate(
-  context: DemandSliceContext,
+  context: CreateSliceContext,
   input: CreateRequest,
 ): Promise<CreatePublicationPlan> {
   const claim = await readRequirementClaimState(context.root, input.requirementId, context.signal);
@@ -576,7 +611,7 @@ async function recoverCreateLocked(
 export const CREATE_DEMAND_SPEC: PublicationToolSpec<
   DemandCreationRequest,
   "operationId",
-  DemandSliceContext,
+  CreateSliceContext,
   CreatePlan,
   CreateFacts,
   CreateOutcome
@@ -584,7 +619,7 @@ export const CREATE_DEMAND_SPEC: PublicationToolSpec<
   scope: "shared",
   directApply: true,
   operationIdField: "operationId",
-  open: (root, _request, _host, execution) => openSliceContext(root, execution),
+  open: (root, _request, _host, execution) => openCreateContext(root, execution),
   close: closeSliceContext,
   privateValues: (context) => [context.snapshot.ledgerRoot, context.ledgerRoot.absolutePath],
   plan: planCreate,
@@ -595,9 +630,10 @@ export const CREATE_DEMAND_SPEC: PublicationToolSpec<
     previewKind: "WakeflowDemandCreationPreview",
     mutationKind: "WakeflowDemandCreationMutation",
     schemaVersion: WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION,
-    previewBody: (_context, request, { facts }) => ({
+    previewBody: (context, request, { facts }) => ({
       demandId: facts.demandId,
       requirementId: request.requirementId,
+      ...previewPod(context, request.podId),
     }),
     mutation: async (context, { outcome }) => ({
       body: { disposition: outcome.disposition, publication: outcome.publication },

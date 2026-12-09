@@ -44,7 +44,7 @@ export const CREATE_DEMAND_CONTRACT = wakeflowToolContract({
   name: "wakeflow_create_demand",
   title: "Create Wakeflow Demand",
   description:
-    "Claim one pending requirement package and create its Demand. apply publishes the Demand root with revision 1 and moves the package to claimed in one transaction; with no planDigest it plans and applies in one call, and a blocked plan writes nothing and returns the preview with its blockers. preview alone derives the deterministic plan (demandId from the package and its board claim state) without writing, and an apply that carries that preview's planDigest is refused if the plan changed; recover finishes an interrupted apply from the demandId. Only one active Demand per pod (podId defaults to the primary pod); the pod must be open; the Demand type, testing decision, and authority members come from the package.",
+    "Claim one pending requirement package and create its Demand. apply publishes the Demand root with revision 1 and moves the package to claimed in one transaction; with no planDigest it plans and applies in one call, and a blocked plan writes nothing and returns the preview with its blockers. preview alone derives the deterministic plan (demandId from the package and its board claim state) without writing, and an apply that carries that preview's planDigest is refused if the plan changed; recover finishes an interrupted apply from the demandId. Only one active Demand per pod (podId defaults to the calling Controller's pod, else the primary pod); the pod must be open; the Demand type, testing decision, and authority members come from the package.",
   shape: "effect",
   destructive: true,
   requestSchema: WAKEFLOW_DEMAND_PUBLICATION_REQUEST_SCHEMA,

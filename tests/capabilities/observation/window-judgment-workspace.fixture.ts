@@ -121,12 +121,14 @@ function windowsOf(root: string): readonly JudgmentWindow[] {
 }
 
 /**
- * 一次性工作区：`runtime` 做 fresh-initialize 与建 pod；`hosts` 是配置的 `hosts` 段（选 Claude 的传输时用）。
+ * 一次性工作区：`runtime` 做 fresh-initialize 与建 pod；`hosts` 是配置的 `hosts` 段（选 Claude 的传输时用）；
+ * `pod: false` 只留主 pod（一个 pod 的工作区）。
  */
 export async function createJudgmentWorkspace(
   t: TestContext,
   runtime: Readonly<WakeflowHostRuntime>,
   hosts?: Readonly<Record<string, unknown>>,
+  options: Readonly<{ pod?: boolean }> = {},
 ): Promise<JudgmentWorkspace> {
   const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "wakeflow-window-judgment-")));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -141,7 +143,7 @@ export async function createJudgmentWorkspace(
   (selection.storage as Record<string, unknown>).ledgerRoot = "Ledger";
   if (hosts !== undefined) (selection as Record<string, unknown>).hosts = hosts;
   await maintain(runtime, root, selection);
-  await createPod(runtime, root);
+  if (options.pod !== false) await createPod(runtime, root);
   const rooted = await RootedDirectory.open(root);
   t.after(() => rooted.close());
   return { base, root, product, rooted, windows: windowsOf(root) };

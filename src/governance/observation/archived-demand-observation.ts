@@ -47,6 +47,11 @@ export interface ObservedArchivedDemand {
 
 export interface ObservedArchivedDemands {
   readonly demands: readonly Readonly<ObservedArchivedDemand>[];
+  /**
+   * 读过的每一份清单的 pod，worktree 或 primary（上面的过滤之前）：status 用它说出 supplement 包并入的那个 Demand 在
+   * 哪个 pod 重开，不另读一次。截掉的、读不出的与清单里没有 pod 的不在里面。
+   */
+  readonly podIdByDemandId: Readonly<Record<string, WakeflowDurableId<"pod">>>;
   /** 读过评审快照的 worktree pod 归档数（至多 `ARCHIVED_DEMAND_SCAN_MAXIMUM`）。 */
   readonly scanned: number;
   /** 超过清单上限或快照上限而没读的候选数。 */
@@ -57,6 +62,7 @@ export interface ObservedArchivedDemands {
 
 const NOTHING_TO_SCAN: Readonly<ObservedArchivedDemands> = Object.freeze({
   demands: Object.freeze([]),
+  podIdByDemandId: Object.freeze({}),
   scanned: 0,
   skipped: 0,
   unreadable: 0,
@@ -174,11 +180,15 @@ export async function observeArchivedDemands(
   const manifestScan = ordered.slice(0, limits.manifests);
   let skipped = ordered.length - manifestScan.length;
   const demands: Readonly<ObservedArchivedDemand>[] = [];
+  const podIdByDemandId: Record<string, WakeflowDurableId<"pod">> = {};
   let scanned = 0;
   let unreadable = 0;
   for (const candidate of manifestScan) {
     try {
       const located = await locateLatestDemandArchive(ledgerRoot, candidate.demandId, signal);
+      if (located !== null && located.podId !== null) {
+        podIdByDemandId[candidate.demandId] = located.podId;
+      }
       if (located === null || located.podId === null || !worktreePodIds.has(located.podId)) {
         continue;
       }
@@ -200,5 +210,11 @@ export async function observeArchivedDemands(
       unreadable += 1;
     }
   }
-  return Object.freeze({ demands: Object.freeze(demands), scanned, skipped, unreadable });
+  return Object.freeze({
+    demands: Object.freeze(demands),
+    podIdByDemandId: Object.freeze(podIdByDemandId),
+    scanned,
+    skipped,
+    unreadable,
+  });
 }

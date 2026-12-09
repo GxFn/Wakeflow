@@ -131,6 +131,33 @@
               "items": {
                 "enum": ["publish", "claim", "plan", "prepare"]
               }
+            },
+            "pod": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["podId", "name", "branch"],
+              "description": "Only when the plan runs in a worktree pod (the calling Controller's): that pod and the branch of its checkout of this repository, null when it has no receipt or is detached.",
+              "properties": {
+                "podId": {
+                  "type": "string",
+                  "pattern": "^pod_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                },
+                "branch": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$"
+                    }
+                  ]
+                }
+              }
             }
           }
         },

@@ -14,7 +14,9 @@ import {
 import { StableFileReadError } from "../foundation/filesystem/stable-file-read.js";
 import { StrictTextFileError } from "../foundation/filesystem/strict-text-file.js";
 import { type ByteCount, parseByteCount } from "../foundation/numeric/byte-count.js";
+import type { WakeflowDurableId } from "../contracts/identity/wakeflow-durable-id.js";
 import { WAKEFLOW_CONFIG_SCHEMA_VERSION } from "../contracts/vocabulary/wakeflow-config-identity.js";
+import type { WakeflowCallerWindow } from "../kernel/command-shell.js";
 import { fail as failWakeflow } from "../kernel/error.js";
 import {
   buildWakeflowConfigIndexes,
@@ -76,6 +78,19 @@ export interface WakeflowConfigAuthoritySnapshot {
   readonly configDigest: Sha256Digest;
   readonly placements: Readonly<WakeflowConfigRootPlacementReport>;
   readonly ledgerRoot: string;
+}
+
+/**
+ * 调用者自己的 pod：认出的 Controller、它的 pod 在这份配置里时为那个 pod；别的角色、认不出的调用者、认不出调用者的
+ * 宿主与已不在这份配置里的 pod 为 null（照旧）。建 Demand 的缺省 pod、快速 Demand 的 pod 与 status 的头只问这一句，
+ * 所以三处对同一个调用者、同一份配置答案相同。
+ */
+export function callerControllerPodId(
+  snapshot: Readonly<Pick<WakeflowConfigAuthoritySnapshot, "indexes">>,
+  caller: Readonly<WakeflowCallerWindow> | null | undefined,
+): WakeflowDurableId<"pod"> | null {
+  if (caller === null || caller === undefined || caller.role !== "controller") return null;
+  return Object.hasOwn(snapshot.indexes.podById, caller.podId) ? caller.podId : null;
 }
 
 interface WakeflowConfigAuthoritySnapshotOptions {

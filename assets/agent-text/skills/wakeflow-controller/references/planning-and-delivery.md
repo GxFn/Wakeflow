@@ -237,7 +237,9 @@ returns, not from the prompt (`references/desktop-flow.md`, "The callback").
 
 ## Quick Demand
 
-A quick Demand always runs in the main pod: in another pod's Controller window
+A quick Demand runs in your own pod; in another pod's Controller window the
+preview names it and its branch (`summary.pod`). Without `summary.pod` there,
+Wakeflow could not tell which window called and the plan is for the main pod:
 send the user to that pod's Design window instead. For a small change the user asks for directly - one repository, one
 implementation task, nothing to test separately - `wakeflow_quick_demand` does
 steps 3 to 7 in one confirmed step instead of five turns. Give it the
@@ -250,8 +252,8 @@ run made on the unchanged checkout before the first edit".
 1. `mode: "preview"` writes nothing. It returns the two-document requirement
    package Wakeflow generated from the sentence (`summary.requirement`,
    `summary.landing`), the criteria and any blocker. Show the user the title,
-   the goal and the criteria and ask once; this is the requirement
-   confirmation, and the only one.
+   the goal, the criteria and any `summary.pod` and ask once; this is the
+   requirement confirmation, and the only one.
 2. `mode: "apply"` with that `planDigest` and `confirmation.confirmedAt` (when
    they confirmed) publishes the package, claims it, plans one implementation
    target and prepares its delivery. `delivery` in the result is the ordinary
@@ -259,9 +261,9 @@ run made on the unchanged checkout before the first edit".
 3. Review the result as usual, then accept with `thenComplete: true`
    (`references/review-and-completion.md`, "One call after an accept").
 
-The limits are structural, not about size: the workspace is idle
+The limits are structural, not about size: the pod is idle
 (`pod-busy:<demandId>` otherwise), the repository has exactly one product
-window in the primary pod, checking is controller-only and the task must be
+window in it, checking is controller-only and the task must be
 committed. Anything else - several repositories, a design question, a test
 target - goes to the Design window. A step that refuses stops there
 (`stoppedAt`) and leaves ordinary state: a published package to claim, a

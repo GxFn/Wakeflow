@@ -105,7 +105,8 @@ export function runWakeflowMcp(
     env: process.env,
     executionRoots: windowExecutionRoots(runtime),
   });
-  // 1.4.10：这个服务进程属于哪个窗口，一个进程认一次（按工作区根，认不出的下次再试）。父进程号与启动时刻在这里读。
+  // 1.4.10：这个服务进程属于哪个窗口，按工作区根记住，每次调用拿当前配置核对（认不出的下次再试）。父进程号与启动
+  // 时刻在这里读。
   const callerWindows = createWakeflowCallerWindowResolver({
     hostId: runtime.current.hostId,
     enabled: runtime.current.callerResolution === "server-parent-process",

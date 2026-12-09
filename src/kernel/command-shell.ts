@@ -1,3 +1,4 @@
+import type { WakeflowDurableId } from "../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowWindowRole } from "../contracts/vocabulary/wakeflow-role-tool-access.js";
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
 import type { Sha256Digest } from "../foundation/crypto/sha256.js";
@@ -89,16 +90,20 @@ export interface CommandExecution {
   readonly beforeMutation?: () => void;
   /**
    * 调用这次工具的窗口（1.4.10 设计 4.5）：服务进程认出的自己所属的窗口；认不出（还没有记录、父进程不在、会话
-   * 没有绑定、宿主认不出线程）为 null 或省略。只用于窗口判断的"Controller 看的是自己的窗口"与用量记录的角色；
-   * 不写进 Demand 的提交、证据或决定，也不凭它拒绝任何调用（设计裁决第 6 条）。
+   * 没有绑定、宿主认不出线程、窗口或它的 pod 已不在配置里）为 null 或省略。用于窗口判断的"Controller 看的是自己
+   * 的窗口"、用量记录的角色，以及 Controller 缺省落在自己的 pod：建 Demand 不带 `podId` 时取它的 pod，快速 Demand
+   * 在它的 pod 里计划，status 的头先取它的 pod 能走的一步。调用者本身不写进 Demand 的提交、证据或决定，提交里只有
+   * 它选出的 `podId`。它不是准入的条件：拒绝只来自它选出的 pod 自己的状态（在关闭、忙、缺回执），与显式传那个
+   * `podId` 时同一个原因。
    */
   readonly caller?: Readonly<WakeflowCallerWindow> | null;
 }
 
-/** 认出的调用窗口：窗口、它的角色与它所在 pod 的位置（主 pod 或工作树 pod）。 */
+/** 认出的调用窗口：窗口、它的角色、它所在的 pod 与那个 pod 的位置（主 pod 或工作树 pod）。 */
 export interface WakeflowCallerWindow {
   readonly windowId: string;
   readonly role: WakeflowWindowRole;
+  readonly podId: WakeflowDurableId<"pod">;
   readonly podPlacement: "primary" | "worktree";
 }
 

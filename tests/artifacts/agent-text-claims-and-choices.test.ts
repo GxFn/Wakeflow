@@ -183,8 +183,9 @@ test("1.4.11 批 B7a：过期而持有已落地投递的窗口、强制释放与
       "`wakeflow_prepare_delivery` does not check this: look for the target's `windowId` among the stale windows of the status you read for that step",
       // self 与 replace 之后的定位器还是旧标识（V2 L03 C2）。
       "then `mark --window <yours>`, as callbacks into your window are refused until the new binding's marks are written",
-      // 认领默认进主 pod；status 先列主 pod 的 Demand（V7 L12 E2，V4 L06 G1，V1 L11 G2）。
-      "with that pod's `podId` (a claim without one goes to the primary pod) and passes its own `demandId` to status: the primary pod's Demand, listed first, is not its to advance",
+      // 认领的预览不说 pod 就是主 pod，显式的 `podId` 选别的 pod——两个宿主上都对（Codex 认不出调用者）；status 带
+      // 自己的 `demandId`（V7 L12 E2，V4 L06 G1，V1 L11 G2；1.4.12 批 E3a）。
+      "claims its own package from the shared board and passes its own `demandId` to status. A claim whose preview names no pod opens in the primary pod; passing the pod's `podId` chooses another",
     ]) {
       ok(rendered.includes(phrase), `windows reference lacks: ${phrase}`);
     }

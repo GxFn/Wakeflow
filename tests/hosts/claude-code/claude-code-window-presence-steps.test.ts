@@ -309,12 +309,24 @@ test("tmux 的步骤：每一个动作照助手今天接受的子命令与参数
       `helper mark ${W}`,
       "tool:wakeflow_prepare_delivery",
     ],
+    // 窗口还在、投递没落地：先记结局（换绑之前，换过绑之后记结局被拒），再照没有认领时重开、重新准备。
+    "withdraw-delivery-and-launch": [
+      "tool:wakeflow_record_delivery_outcome",
+      `helper close ${W}`,
+      `helper launch ${W} --wait 60 <inspect`,
+      "register:replace <helper-output",
+      `helper mark ${W}`,
+      "tool:wakeflow_prepare_delivery",
+    ],
     "adopt-session": [
       `helper rebind ${W} <inspect`,
       "register:replace <helper-output",
       `helper mark ${W}`,
     ],
     "return-to-session": [`helper resume ${W} --in-place --undo-clear <inspect`],
+    "return-to-session-quietly": [
+      `helper resume ${W} --in-place --undo-clear --no-continue <inspect`,
+    ],
     "restart-in-place": [`helper resume ${W} --in-place <inspect`],
     "wait-for-turn": [],
     continue: [`helper nudge ${W}`],
@@ -331,7 +343,7 @@ test("tmux 的步骤：每一个动作照助手今天接受的子命令与参数
   ]);
 });
 
-test("桌面的步骤（1.4.10）：助手有 launch、清空之后的 rebind 与让它继续之前的 nudge，其余是 app 的工具；没有原地重启，也没有量过回到被清空的对话的办法（判断请使用者），这两个动作没有步骤", () => {
+test("桌面的步骤（1.4.10）：助手有 launch、清空之后的 rebind 与让它继续之前的 nudge，其余是 app 的工具；没有原地重启，也没有量过回到被清空的对话的办法（判断请使用者），这几个动作没有步骤", () => {
   const launch = [
     `helper launch ${W} <inspect`,
     "register:replace <helper-output",
@@ -352,8 +364,14 @@ test("桌面的步骤（1.4.10）：助手有 launch、清空之后的 rebind �
       ...launch,
       "tool:wakeflow_prepare_delivery",
     ],
+    "withdraw-delivery-and-launch": [
+      "tool:wakeflow_record_delivery_outcome",
+      ...launch,
+      "tool:wakeflow_prepare_delivery",
+    ],
     "adopt-session": [`helper rebind ${W} <inspect`, "register:replace <helper-output"],
     "return-to-session": [],
+    "return-to-session-quietly": [],
     "restart-in-place": [],
     "wait-for-turn": [],
     continue: [`helper nudge ${W}`, "app:send_message(session,continue-text)"],

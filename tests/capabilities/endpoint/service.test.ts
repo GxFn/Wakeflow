@@ -750,7 +750,9 @@ test("Codex：replace 以 CAS 换代，decommission 走人工宿主门，声明�
   if (expired.kind !== "WakeflowWindowBindingInspection" || expired.claim.status !== "held")
     throw new Error("Expected a held claim.");
   equal(expired.claim.expired, true);
-  equal(expired.next.frontier, "work-claim-recovery");
+  // 过期本身不让 next 指向认领恢复：没有观察时判断说不用动，next 跟着判断（释放的关口仍收没观察到存活的过期认领，
+  // 下面就这样放掉；指过去会让使用者放掉一个也许还能找回来的会话的认领）。
+  notEqual(expired.next.frontier, "work-claim-recovery");
   // 过期本身不够：观察到窗口还活着时不放。
   await expectFailure(
     WINDOW_BINDING_TOOL.run(

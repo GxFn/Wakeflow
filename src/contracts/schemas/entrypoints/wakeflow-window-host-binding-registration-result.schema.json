@@ -418,8 +418,10 @@
                 "recover-session-and-continue",
                 "launch-and-bind",
                 "release-claim-and-launch",
+                "withdraw-delivery-and-launch",
                 "adopt-session",
                 "return-to-session",
+                "return-to-session-quietly",
                 "restart-in-place",
                 "wait-for-turn",
                 "continue",
@@ -466,6 +468,7 @@
         "verification",
         "claim",
         "projection",
+        "launchValuesNotConfigured",
         "next"
       ],
       "properties": {
@@ -556,6 +559,25 @@
             },
             {
               "type": "null"
+            }
+          ]
+        },
+        "launchValuesNotConfigured": {
+          "description": "After a relaunch (a register or replace whose new session started in a new process), the launch values whose source is not configured, by name, with the same members as inspect's launchValues: name the window and each of them to the user, with the way back, before anything is delivered there. Null when every value is the configured one, when the new session continues another in the same process (a cleared session adopted), for the other operations, and where the host resolves no launch values.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 16,
+              "propertyNames": {
+                "pattern": "^[a-z][A-Za-z0-9]{0,31}$"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/resolvedLaunchValue"
+              }
             }
           ]
         },
@@ -673,6 +695,7 @@
         "cleared-holding-work",
         "stale-holding-work",
         "nudges-exhausted",
+        "checkout-missing-holding-work",
         "dialog",
         "menu",
         "input-not-empty"

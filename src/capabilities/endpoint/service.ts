@@ -1008,28 +1008,30 @@ function resolvedLaunchValuesOf(
   });
 }
 
-/** `next` 看的声明事实：加载时的声明与会话证据；声明已释放时为全假。 */
+/**
+ * `next` 看的声明事实：加载时的声明、它是不是孤儿，与判断是否以释放它开头（inspect 才有判断）；声明已释放时为全假。
+ */
 type ClaimNextFacts = Readonly<{
   claimHeld: boolean;
-  claimExpired: boolean;
   claimOrphan: boolean;
-  claimHolderEnded: boolean;
+  judgmentReleasesClaim: boolean;
 }>;
 
 const NO_CLAIM: ClaimNextFacts = Object.freeze({
   claimHeld: false,
-  claimExpired: false,
   claimOrphan: false,
-  claimHolderEnded: false,
+  judgmentReleasesClaim: false,
 });
 
-function claimNextFacts(context: EndpointContext, loaded: LoadedState): ClaimNextFacts {
+function claimNextFacts(
+  loaded: LoadedState,
+  judgment: Readonly<WindowVerdict> | null = null,
+): ClaimNextFacts {
   if (loaded.claim === null) return NO_CLAIM;
   return Object.freeze({
     claimHeld: true,
-    claimExpired: loaded.claimExpired,
     claimOrphan: loaded.claimOrphan,
-    claimHolderEnded: endpointState(context, loaded).holderGone,
+    judgmentReleasesClaim: judgment?.action === "release-claim-and-launch",
   });
 }
 
@@ -1086,6 +1088,23 @@ function launchFactsFor(
       hostVersion: observation.hostVersion ?? null,
     }),
   };
+}
+
+/**
+ * 重开之后要对使用者说的启动取值：来源不是 `configured` 的那几项，只在登记与换绑的结果里、只在新会话是新启动的
+ * 进程时给一次（清空之后认下的会话接着原来的进程跑，没有重开）。投递不读启动取值：要说的话在重开的这一步说完。
+ * 都是配置的取值、宿主不解析启动取值、或别的操作时为 null。
+ */
+function launchValuesNotConfiguredOf(
+  context: EndpointContext,
+  loaded: LoadedState,
+  request: MutationRequest,
+): Readonly<WakeflowWindowResolvedLaunchValues> | null {
+  if (request.operation !== "register" && request.operation !== "replace") return null;
+  if (loaded.sessions.index.continuesInProcess(request.observation.handle.value)) return null;
+  const resolved = resolvedLaunchValuesOf(context, loaded.sessionChoices);
+  const named = Object.entries(resolved ?? {}).filter(([, value]) => value.source !== "configured");
+  return named.length === 0 ? null : Object.freeze(Object.fromEntries(named));
 }
 
 function bindingSummary(binding: Readonly<WakeflowWindowHostBinding>) {
@@ -1305,7 +1324,7 @@ async function inspectionResult(
       context,
       loaded.bindings,
       loaded.binding !== null,
-      claimNextFacts(context, loaded),
+      claimNextFacts(loaded, judgment),
     ),
   };
 }
@@ -1786,6 +1805,7 @@ interface MutationResultInput {
   readonly verification: "machine-verified" | "manual-host-gate" | null;
   readonly claim: Readonly<{ readonly claimId: string; readonly claimDigest: Sha256Digest }> | null;
   readonly projection: Readonly<ProjectionReceipt> | null;
+  readonly launchValuesNotConfigured: Readonly<WakeflowWindowResolvedLaunchValues> | null;
   readonly next: Readonly<NextProjection>;
 }
 
@@ -1807,6 +1827,7 @@ function mutationResult(
     verification: outcome.verification,
     claim: outcome.claim,
     projection: outcome.projection,
+    launchValuesNotConfigured: outcome.launchValuesNotConfigured,
     next: outcome.next,
   };
 }
@@ -1951,6 +1972,7 @@ async function executeOperation(context: EndpointContext, request: OperationRequ
       verification: null,
       claim,
       projection: null,
+      launchValuesNotConfigured: null,
       next: nextFor(context, loaded.bindings, loaded.binding !== null, NO_CLAIM),
     });
   }
@@ -1962,12 +1984,12 @@ async function executeOperation(context: EndpointContext, request: OperationRequ
     verification: outcome.verification,
     claim: null,
     projection: outcome.projection,
-    next: nextFor(
+    launchValuesNotConfigured: launchValuesNotConfiguredOf(
       context,
-      outcome.bindings,
-      outcome.binding !== null,
-      claimNextFacts(context, loaded),
+      loaded,
+      request as MutationRequest,
     ),
+    next: nextFor(context, outcome.bindings, outcome.binding !== null, claimNextFacts(loaded)),
   });
 }
 

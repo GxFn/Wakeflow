@@ -36,7 +36,7 @@ useDisposableDurability();
 /**
  * 级别 2（能力）：`wakeflow_register_window_binding` 的 inspect 给出窗口的状况与唯一的动作（1.4.10 设计 4.2、4.3），
  * 与 status 同一份事实、同一个判断：status 给某个窗口点名的路线与 inspect 对它的判断一致，端点自己的 `next` 也
- * 来自同一份会话事实（持有会话以清空以外的方式结束才指向认领恢复）。这一批 inspect 不带观察：在场、屏幕与让它
+ * 跟着判断（判断以释放认领开头、或认领是会被放行的孤儿时才指向认领恢复）。这一批 inspect 不带观察：在场、屏幕与让它
  * 继续那几行不成立。原有的成员与 `next` 不变。Codex 与桌面会话的结束不说明窗口不在，新的状况在那里不出现。
  */
 
@@ -291,7 +291,7 @@ test("tmux：inspect 对每个窗口给出状况与唯一的动作，与 status 
   equal((await judgmentOf(workspace, unregistered)).next, "window-registration");
 });
 
-test("手里有认领时动作随之变，端点的 next 与之一致：不在场要找回来并带一句继续的话，持有会话已结束所以指向认领恢复；版本旧了而认领没有已落地的投递时与没有认领一样原地重启（1.4.11）；被清空回到原来的会话，清空不算持有者结束", {
+test("手里有认领时动作随之变，端点的 next 与之一致：不在场而没有已落地的投递时找回来、不带继续的话，判断不放认领所以 next 不指向认领恢复（1.4.12 E3b）；版本旧了而认领没有已落地的投递时与没有认领一样原地重启（1.4.11）；被清空回到原来的会话、不带那一句，清空不算持有者结束", {
   timeout: 90_000,
 }, async (t) => {
   const workspace = await createJudgmentWorkspace(t, CLAUDE);
@@ -309,10 +309,13 @@ test("手里有认领时动作随之变，端点的 next 与之一致：不在�
       hostProcessId: 202,
     },
   );
+  // 这份认领的投递事实读不出（持有者没有事件流）：不算在飞的已落地投递。持有会话结束了，但判断要的是把会话找回来，
+  // 不是放掉认领——放掉一个还找得回来的会话的认领，会让落地了的投递再也导入不了。找回之后投递照常落地的那一段在
+  // `recover-without-nudge.test.ts`。
   await takeLiveClaim(workspace, window("test"), goneBinding.bindingId);
   deepEqual(await judgmentOf(workspace, window("test")), {
-    judgment: ["absent-resumable", "recover-session-and-continue", null],
-    next: "work-claim-recovery",
+    judgment: ["absent-resumable", "recover-session", null],
+    next: "window-registration",
   });
 
   const staleBinding = await bindClaude(workspace, window("design"), {
@@ -352,17 +355,17 @@ test("手里有认领时动作随之变，端点的 next 与之一致：不在�
   );
   await takeLiveClaim(workspace, window("product"), clearedBinding.bindingId);
   const clearedJudgment = await judgmentOf(workspace, window("product"));
-  deepEqual(clearedJudgment.judgment, ["cleared", "return-to-session", null]);
+  deepEqual(clearedJudgment.judgment, ["cleared", "return-to-session-quietly", null]);
   equal(clearedJudgment.next === "work-claim-recovery", false);
 });
 
-test("检出没了：分支还在时请使用者（启动会拒绝），分支删掉之后重开并换绑；status 两次都点 window-launch", {
+test("检出没了：分支还在时请使用者（启动会拒绝），分支删掉之后重开并换绑；status 两次都点 window-launch；再拿一份投递事实读不出的认领，请使用者、status 归使用者", {
   timeout: 90_000,
 }, async (t) => {
   const workspace = await createJudgmentWorkspace(t, CLAUDE);
   const feature = judgmentWindow(workspace, "feature-x", "product").windowId;
   const checkout = addFeatureCheckout(workspace);
-  await bindClaude(workspace, feature, {
+  const binding = await bindClaude(workspace, feature, {
     sessionId: "a7a7a7a7-7777-4777-8777-777777777777",
     hostProcessId: 300,
     cwd: checkout.checkout,
@@ -386,6 +389,20 @@ test("检出没了：分支还在时请使用者（启动会拒绝），分支�
     null,
   ]);
   deepEqual(await routesOf(workspace, feature), ["window-launch"]);
+  // 手里有一份投递事实读不出的认领（持有者没有事件流）：说不出落没落地，就当工作还在那个会话里，请使用者；status
+  // 也读同一份投递事实，归使用者（1.4.12 E3b）。落地与没落地两种由 checkout-missing-*.test.ts 走完。
+  await takeLiveClaim(workspace, feature, binding.bindingId);
+  deepEqual(await judgmentOf(workspace, feature), {
+    judgment: ["checkout-missing", "ask-user", "checkout-missing-holding-work"],
+    next: "window-registration",
+  });
+  const status = await STATUS_TOOL.run(CLAUDE, { root: workspace.root }, JUDGMENT_CLOCK);
+  deepEqual(
+    status.nextActions
+      .filter((action) => action.subject === feature)
+      .map((action) => [action.reason, action.owner, action.tool]),
+    [["window-launch", "user", null]],
+  );
 });
 
 test("Codex 与桌面会话：结束记录不说明窗口不在，inspect 不给不在场；Codex 的检出没了也不给重开", {

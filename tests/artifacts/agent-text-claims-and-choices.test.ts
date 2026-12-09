@@ -171,7 +171,14 @@ test("1.4.11 批 B7a：过期而持有已落地投递的窗口、强制释放与
       `${action("return-to-session")} when it holds a landed delivery whose result is not in (its outdated server refuses that import, so the continue phrase goes with the restart), ${action("wait-for-turn")} while it works`,
       `${action("launch-and-bind")} when it never held a conversation (${action("wait-for-turn")} while it holds a claim)`,
       `${action("ask-user")} for a dialog, menu or typed input`,
-      `nothing unless it holds such a delivery, and then ${action("wait-for-turn")} while it works, ${action("ask-user")} for a dialog, menu or typed input, otherwise ${staleHoldingWork}`,
+      // 1.4.12 E3b：宿主自己换代的传输上，只有持有这样的投递时这一行才成立；否则与不过期的窗口一样判断。
+      `only while it holds such a delivery: ${action("wait-for-turn")} while it works, ${action("ask-user")} for a dialog, menu or typed input, otherwise ${staleHoldingWork}; without one it is judged as if it were current`,
+      // 1.4.12 E3b：检出没了而持有认领，先看投递；没记下发送才撤回，发出去了、落地了或读不出请使用者，说明出路。
+      `${action("withdraw-delivery-and-launch")} when no send of its delivery is recorded - record the attempt as it went (\`failed-before-send\` comes back \`rejected-before-send\`; \`sent\` comes back \`indeterminate\` and keeps the claim)`,
+      `${action("ask-user")} (${askReason("checkout-missing-holding-work")}) when it was sent, landed or cannot be read - the work may live in that session, so the user cancels the Demand or lets you close the window; then inspect it with a fresh observation, and it is judged gone`,
+      "a recorded outcome that keeps the claim ends the steps there: inspect the window again",
+      // 登记簿 H40 还没做（1.4.12 E3b 放下的那一项）：重开的步骤停在换绑之后时，status 仍点名旧投递，先准备。
+      "if the steps stop after the window was replaced, prepare the target first: status still names the old delivery",
       // 准备投递只拒绝换了对话的窗口，不看过期（V7 L12 G1）。
       "`wakeflow_prepare_delivery` does not check this: look for the target's `windowId` among the stale windows of the status you read for that step",
       // self 与 replace 之后的定位器还是旧标识（V2 L03 C2）。

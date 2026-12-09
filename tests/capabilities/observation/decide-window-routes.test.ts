@@ -202,14 +202,21 @@ test("路线跟随判断的动作，每种动作一行：请使用者的归使�
   deepEqual(owners([route("w", "absent", "release-claim-and-launch", { claimHeld: true })]), [
     ["controller", "wakeflow_register_window_binding", WORK_CLAIM_RECOVERY],
   ]);
-  // 回到原来的对话：Controller 的事，不带工具。
-  deepEqual(owners([route("w", "cleared", "return-to-session", { claimHeld: true })]), [
-    ["controller", null, WINDOW_SESSION_CLEARED],
-  ]);
+  // 检出没了而投递没落地：先记下投递结果（认领放掉之前登记工具不收重开），仍是开窗口的路线。
+  deepEqual(
+    owners([route("w", "checkout-missing", "withdraw-delivery-and-launch", { claimHeld: true })]),
+    [["controller", "wakeflow_record_delivery_outcome", WINDOW_LAUNCH]],
+  );
+  // 回到原来的对话（带不带继续的那一句）：Controller 的事，不带工具。
+  for (const action of ["return-to-session", "return-to-session-quietly"] as const) {
+    deepEqual(owners([route("w", "cleared", action, { claimHeld: true })]), [
+      ["controller", null, WINDOW_SESSION_CLEARED],
+    ]);
+  }
   // 等这一轮结束、不用动、接着做：没有路线（等这一轮没有哪个工具收，也不出汇总项）。
   for (const action of ["wait-for-turn", "none", "continue"] as const) {
     deepEqual(owners([route("w", "stale", action)]), [["user", null, "requirement-authoring"]]);
   }
   // 每种动作都有一行（表是闭合的）：新动作不加一行就过不了类型检查，这里只确认行数。
-  equal(WAKEFLOW_WINDOW_ACTIONS.length, 11);
+  equal(WAKEFLOW_WINDOW_ACTIONS.length, 13);
 });

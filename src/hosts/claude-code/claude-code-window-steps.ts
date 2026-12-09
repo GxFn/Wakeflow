@@ -23,6 +23,8 @@ import type {
  * - 手里有认领又要重开：先凭交给 inspect 的存活观察释放认领，重开并换绑之后重新准备投递。不记旧投递的结局（1.4.12
  *   E1a，L07 DE1、H36）：已落地的再记被拒绝，窗口没了又没有落地记录的落没落地无从断定；换过绑的窗口上准备会换掉
  *   那份信封，旧围栏随之作废。
+ * - 窗口还在、投递还没发送又要重开（检出没了）：不释放认领（活着的窗口拒绝），先记下那次投递的结局——发送前被拒放掉
+ *   认领——再照没有认领时重开并换绑、重新准备。记录必须在换绑之前：换过绑之后记结局被拒为 binding-changed。
  * - "请使用者"只有原因，没有可运行的；等这一轮结束与不用动都没有步骤。
  */
 
@@ -71,6 +73,10 @@ const PREPARE_AGAIN: WakeflowWindowStep = Object.freeze({
   kind: "tool",
   tool: "wakeflow_prepare_delivery",
 });
+const RECORD_OUTCOME: WakeflowWindowStep = Object.freeze({
+  kind: "tool",
+  tool: "wakeflow_record_delivery_outcome",
+});
 
 /** 先释放认领，再重开并换绑，最后重新准备投递。 */
 function releasingClaim(launch: StepRenderer): StepRenderer {
@@ -80,6 +86,11 @@ function releasingClaim(launch: StepRenderer): StepRenderer {
       ...launch(input),
       PREPARE_AGAIN,
     ]);
+}
+
+/** 先记下没发送的投递的结局（认领随被拒的结局放掉），再重开并换绑，最后重新准备投递。 */
+function withdrawingDelivery(launch: StepRenderer): StepRenderer {
+  return (input) => Object.freeze([RECORD_OUTCOME, ...launch(input), PREPARE_AGAIN]);
 }
 
 // ---- tmux ----------------------------------------------------------------------
@@ -108,17 +119,27 @@ const TMUX_STEPS: Readonly<Record<WakeflowWindowAction, StepRenderer>> = Object.
     Object.freeze([...tmuxRecover(input), helper("nudge", windowArguments(input), null)]),
   "launch-and-bind": tmuxLaunch,
   "release-claim-and-launch": releasingClaim(tmuxLaunch),
+  "withdraw-delivery-and-launch": withdrawingDelivery(tmuxLaunch),
   "adopt-session": (input) =>
     Object.freeze([
       helper("rebind", windowArguments(input), "inspect-result"),
       registration("replace", "helper-output"),
       helper("mark", windowArguments(input), null),
     ]),
-  // 在原地重启绑定的会话并带上继续的那一句（助手记为 Controller 推的）：被清空而持有工作的窗口回到原来的对话，
-  // 过期而持有在做的活的窗口换到当前插件上接着做（1.4.11）。
+  // 在原地重启绑定的会话并带上继续的那一句（助手记为 Controller 推的）：被清空而持有已落地投递的窗口回到原来的
+  // 对话，过期而持有在做的活的窗口换到当前插件上接着做（1.4.11）。
   "return-to-session": (input) =>
     Object.freeze([
       helper("resume", [...windowArguments(input), "--in-place", "--undo-clear"], "inspect-result"),
+    ]),
+  // 被清空而手里的投递还没落地：回到原来的对话，不带那一句（没有可接着做的），准备好的投递之后照常送。
+  "return-to-session-quietly": (input) =>
+    Object.freeze([
+      helper(
+        "resume",
+        [...windowArguments(input), "--in-place", "--undo-clear", "--no-continue"],
+        "inspect-result",
+      ),
     ]),
   "restart-in-place": (input) =>
     Object.freeze([helper("resume", [...windowArguments(input), "--in-place"], "inspect-result")]),
@@ -168,15 +189,17 @@ const DESKTOP_STEPS: Readonly<Record<WakeflowWindowAction, StepRenderer>> = Obje
   "recover-session-and-continue": (input) => Object.freeze([UNARCHIVE, ...desktopContinue(input)]),
   "launch-and-bind": desktopLaunch,
   "release-claim-and-launch": releasingClaim(desktopLaunch),
+  "withdraw-delivery-and-launch": withdrawingDelivery(desktopLaunch),
   // 清空之后认下接替的会话（X37）：桌面 id 不变，助手的 `rebind` 按 hook 记录取新会话，`replace` 登记。
   "adopt-session": (input) =>
     Object.freeze([
       helper("rebind", windowArguments(input), "inspect-result"),
       registration("replace", "helper-output"),
     ]),
-  // 判断在桌面上不给这两个动作：回到被清空的对话没有量过的办法（请使用者，cleared-holding-work），原地重启由 app
+  // 判断在桌面上不给这三个动作：回到被清空的对话没有量过的办法（请使用者，cleared-holding-work），原地重启由 app
   // 在下一条消息时自己做（持有在做的活的过期窗口请使用者同意归档，stale-holding-work；归档之后它按不在场、能恢复的窗口恢复并继续）。
   "return-to-session": () => NOTHING,
+  "return-to-session-quietly": () => NOTHING,
   "restart-in-place": () => NOTHING,
   "wait-for-turn": () => NOTHING,
   continue: desktopContinue,

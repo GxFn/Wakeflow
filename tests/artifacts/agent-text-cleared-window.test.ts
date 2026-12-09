@@ -84,7 +84,8 @@ test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给
       "the helper's printed observation (`helper-output`) or the liveness you gave this inspect (`inspect-liveness`)",
       "`ask-user`: nothing to run - tell the user which window and the `reason`",
       // 被清空：没有活认下接替的会话；有活回到原来的对话（宿主做不到时请使用者）；Controller 自己的窗口；之后仍判过期。
-      "`adopt-session`; holding work, `return-to-session` where the host can go back to the bound conversation, `ask-user` where it cannot",
+      // 1.4.12 E3b：继续的那一句只给已落地而结果没导入的投递，屏幕等着使用者时先请使用者。
+      "`adopt-session`; holding work, where the host can go back to the bound conversation, `return-to-session` (with the continue phrase) for a landed delivery whose result is not in, `return-to-session-quietly` otherwise, `wait-for-turn` while it works, `ask-user` for a dialog, menu or typed input; `ask-user` where it cannot go back",
       "Going back to a bound conversation undoes the user's `/clear` in that window - tell them",
       "It may be this window: a fresh session here after a clear meets its own window as `cleared` first",
       "After an adoption a window whose process started under an older plugin still reads `stale`.",
@@ -93,16 +94,16 @@ test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给
       // 来源不是 configured 的每一项、与仍不保留的手设模型，都在投递之前说出来（挑错 B3；评审 M1：按来源说，不按
       // `used` 与 `configured` 是否不同——收紧、不带与桌面上的强度用的都是配置的取值），两个宿主都读得通。
       "starts a fresh session, and a model the user set there by hand is not kept",
-      "name it and, in one sentence, every value whose `source` is not `configured`",
+      // 1.4.12 E3b：要说的取值由登记与换绑的结果带出来（只在重开时），不只写在参考里。
+      "After a relaunch the `register` or `replace` result lists in `launchValuesNotConfigured` every value whose `source` is not `configured`",
       "`tightened` or `not-kept` (the session's value is not kept; the configured one is used)",
       // 1.4.11 tmux 一轮（批 B8）：回去的办法对说出的每一项都给，不只是模型。恢复不应用这些取值：tmux 上恢复与原地重启
       // 不带模型与权限模式，桌面上恢复（发一条消息或 unarchive）三项都不带；所以只在重开之后说出（B8 评审 M1、S1）。
-      "and that a hand-set model is not kept; for each, the way back: change it in that window, and one turn there makes it count",
+      "Before anything is delivered to that window, name it, each of them and that a hand-set model is not kept, in one sentence; for each, the way back: change it in that window, and one turn there makes it count",
       "A relaunch applies them. A resume does not: on Claude Code under tmux a resume or an in-place restart passes neither model nor permission mode, so the session keeps its own and only the effort applies; under desktop sessions a resume passes none of the three.",
       // 1.4.11 desktop 一轮（批 B9）：桌面上重开带的推理强度活不过 app 的接管——接管的会话按 app 自己的强度跑（启动时
       // 要的是 high，投递那一回合的停止记录是 medium；登记簿 X40），Controller 却照配置对使用者说"强度是 high"。
       "A relaunch on Claude Code under desktop sessions does not apply the effort either: the app runs the taken-over session at the app's own effort, so there you also say that the configured effort is not applied and that the user sets it in that window.",
-      "After a relaunch, before anything is delivered to that window, name it",
       "a change made after its last turn, in a cleared session before it was adopted, or to the effort before the first turn after a restart is not seen",
       "Where `launchValues` is null, the fresh session starts at the configured values",
       // 同一轮：只凭 status 两次对使用者说"8 个窗口全部正常"，其中一个换了对话、一个的服务已断开。
@@ -161,8 +162,9 @@ test("Claude 的启动取值教为一个窗口取观察、rebind 与它的拒绝
     // 持有认领的被清空窗口：换回旧会话的那条命令，助手真的认这个开关；续行的那一句随重启一起给。
     "`resume --window <windowId> --in-place --undo-clear`",
     "with the continue phrase as its next prompt",
-    // 那一句是工作区语言的、说明是 Controller 发的（open-items L38，1.4.11）：`--text` 只是换掉它。
-    "(in the workspace's language, saying it comes from you and is not the user's; `--text <phrase>` replaces it)",
+    // 那一句是工作区语言的、说明是 Controller 发的（open-items L38，1.4.11）：`--text` 只是换掉它；没落地的投递
+    // 不带那一句回去（1.4.12 E3b）。
+    "(in the workspace's language, saying it comes from you and is not the user's; `--text <phrase>` replaces it, `--no-continue` leaves it out for a delivery that has not landed)",
     // 让它继续：该不该推由 inspect 判断，助手只守屏幕（设计 4.3；此前只认 API 报错）。
     "`nudge --window <windowId>` sends the continue phrase into an idle, empty input box (`nudged`)",
     "inspect decides when a window is to continue, the helper only guards the screen",
@@ -173,6 +175,7 @@ test("Claude 的启动取值教为一个窗口取观察、rebind 与它的拒绝
     ok(launch.includes(phrase), `windowLaunch lacks: ${phrase}`);
   }
   ok(CLAUDE_CODE_TMUX_ASSET_CONTENT.includes('argument === "--undo-clear"'));
+  ok(CLAUDE_CODE_TMUX_ASSET_CONTENT.includes('argument === "--no-continue"'));
   const resume = flat(CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS.windowResume.en);
   ok(resume.includes("`session-cleared` means that window's conversation was cleared"));
   for (const code of [

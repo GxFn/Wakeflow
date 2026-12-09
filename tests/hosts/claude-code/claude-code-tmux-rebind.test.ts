@@ -2,6 +2,7 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -584,6 +585,51 @@ test("resume --in-place --undo-clear brings the bound session back in a cleared 
     { input: intent() },
   );
   equal(forced.json.reason, "session-cleared");
+});
+
+test("resume --in-place --undo-clear --no-continue brings the bound session back without the continue phrase: the path for a cleared window whose delivery has not landed", async (t) => {
+  const current = await fixture(t);
+  clearedWindow(current);
+  writeFileSync(
+    path.join(current.state, "capture.txt"),
+    "──────────\n❯ \n──────────\n  ⏵⏵ auto mode on (shift+tab to cycle)\n",
+  );
+  const quiet = runHelper(
+    current,
+    [
+      "resume",
+      "--window",
+      PRODUCT_WINDOW_ID,
+      "--in-place",
+      "--undo-clear",
+      "--no-continue",
+      "--wait",
+      "0",
+    ],
+    { input: intent() },
+  );
+  equal(quiet.status, 0, JSON.stringify(quiet.json));
+  equal(quiet.json.resumed, true);
+  deepEqual((quiet.json.observation as { handle: unknown }).handle, {
+    kind: "claude-session",
+    value: SESSION_A,
+  });
+  const respawn = readFileSync(current.log, "utf8")
+    .split("\n")
+    .find((line) => line.startsWith("respawn-pane"));
+  ok(respawn !== undefined, "the pane is restarted in place");
+  ok(respawn.includes("--resume") && respawn.includes(SESSION_A), respawn);
+  // 没有可接着做的：命令里没有那一句，结果不说 continued，也没有推送记录。
+  equal(respawn.includes(PINNED_CONTINUE_PHRASES.en), false, respawn);
+  equal(quiet.json.continued, undefined);
+  equal(quiet.json.textDigest, undefined);
+  const helperDirectory = path.join(current.root, ...RUNTIME.split("/"), "observations", "helper");
+  equal(
+    existsSync(helperDirectory) &&
+      readdirSync(helperDirectory).some((name) => name.includes("-nudge-")),
+    false,
+    "no nudge record",
+  );
 });
 
 test("launch refuses to adopt an unregistered window whose claude process started another session after its launch session", async (t) => {

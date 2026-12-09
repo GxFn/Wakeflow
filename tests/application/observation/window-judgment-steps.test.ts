@@ -104,16 +104,20 @@ const NOT_LANDED = holdingsIn([
   ["delivery-prepared", false, "failed-before-send"],
   ["delivery-prepared", false, "sent"],
   ["delivery-prepared", true, null],
+]);
+/** 发出去了而结局未定：投递事实读成说不出（`landingOf`），所以只在说不出的事实下。 */
+const INDETERMINATE = holdingsIn([
   ["host-effect-indeterminate", false, null],
   ["host-effect-indeterminate", true, null],
 ]);
 /** 投递事实说不出时判断看不见落地：六种都可能。 */
-const UNREAD = [...LANDED, ...NOT_LANDED];
+const UNREAD = [...LANDED, ...NOT_LANDED, ...INDETERMINATE];
 
 /**
  * 可达性。前三条是调研 t0c 第 4 节的，第四条是 T0c 第 1 项读出来的：
- * - 认领只在投递准备好（结局还没记）、已接受（有落地）、indeterminate（没有落地）。判断的"落地"只认已接受的结局点名的
- *   记录（`window-delivery-facts.ts` 的 `landingOf`），所以准备好与 indeterminate 时它为空，而记录可能已经到了；结果导入
+ * - 认领只在投递准备好（结局还没记）、已接受（有落地）、indeterminate（没有落地记录）。判断的"落地"只认已接受的结局
+ *   点名的记录（`window-delivery-facts.ts` 的 `landingOf`），所以准备好时它为空，而记录可能已经到了；indeterminate 时
+ *   投递事实说不出（发送证明不了落地，没有记录也证明不了没落地）；结果导入
  *   了，阶段到 result-reported、认领随导入释放，还持有认领要一次中断（L07 DE2）；投递事实说不出（null）时六种都可能。
  * - 认领在没有登记的窗口上算孤儿：`isReleasableOrphanWorkClaim` 下面照算（去掉第四条时才用得上）。
  * - 在场说不出（unknown、unobservable）时先观察：Controller 给 inspect 一份新的观察再照步骤做（windows-and-pods 参考），
@@ -148,8 +152,14 @@ interface Projection {
   readonly bound: boolean;
   readonly presence: WindowFacts["presence"]["kind"];
   readonly checkout: WindowFacts["checkout"];
+  /**
+   * 记下的结局留着认领时再判断一次的结果（"之后再 inspect"）：accepted 是同一份事实换上落地，indeterminate 是同一份
+   * 事实而投递说不出；没有认领为 null。
+   */
+  readonly afterRecord: Readonly<Record<"accepted" | "indeterminate", Verdict>> | null;
   readonly holding: Holding | null;
 }
+type Verdict = Pick<WindowVerdict, "action" | "reason">;
 /** 步骤一路改的：窗口的绑定、认领、目标的阶段、上一个助手打印的会话、对话有没有被找回来。 */
 interface Run {
   binding: EndpointBindingState | null;
@@ -317,19 +327,55 @@ function ownerHasStep(projection: Projection, run: Run): Outcome {
     : refused(`owner: ${run.phase} waits on a window that does not run the delivery`);
 }
 
-function runSteps(projection: Projection, steps: readonly WakeflowWindowStep[]): Outcome {
-  const run: Run = {
+function renderStepsOf(projection: Projection, verdict: Verdict): readonly WakeflowWindowStep[] {
+  return TRANSPORTS[projection.transport].transport.port.renderSteps({
+    ...verdict,
+    windowId: WINDOW,
+    bound: projection.bound,
+    launchValues: null,
+  });
+}
+
+/**
+ * 一串步骤。记下的结局留着认领（落地记录到了是 accepted，发出去的那一次第一次记是 indeterminate）时步骤到此为止：
+ * Controller 再 inspect，照新的判断做（参考里"结果留着认领就停下"）——这里取同一份事实换了落地的那个判断，从此刻的
+ * 状态接着走，只再判断一次。
+ */
+function runSteps(
+  projection: Projection,
+  steps: readonly WakeflowWindowStep[],
+  run: Run,
+  reinspected = false,
+): Outcome {
+  for (const step of steps) {
+    const outcome = applyStep(step, projection, run);
+    if (outcome !== null) return outcome;
+    if (step.kind !== "tool" || step.tool !== "wakeflow_record_delivery_outcome" || !run.claimHeld)
+      continue;
+    if (reinspected || projection.afterRecord === null || projection.holding === null)
+      return refused(`${step.tool}: the claim is still held after inspecting again`);
+    const landed = run.phase === phaseOf(projection.holding.workType, "host-effect-accepted");
+    const again = projection.afterRecord[landed ? "accepted" : "indeterminate"];
+    // 这一次的尝试已经记过：再记的只能是对 indeterminate 的解决。
+    const holding = { ...projection.holding, phase: run.phase ?? "", attempt: null };
+    return runSteps(
+      { ...projection, ...again, holding },
+      renderStepsOf(projection, again),
+      run,
+      true,
+    );
+  }
+  return ownerHasStep(projection, run);
+}
+
+function startSteps(projection: Projection, steps: readonly WakeflowWindowStep[]): Outcome {
+  return runSteps(projection, steps, {
     binding: projection.bound ? INSPECTED : null,
     claimHeld: projection.holding !== null,
     phase: projection.holding?.phase ?? null,
     observed: null,
     restored: false,
-  };
-  for (const step of steps) {
-    const outcome = applyStep(step, projection, run);
-    if (outcome !== null) return outcome;
-  }
-  return ownerHasStep(projection, run);
+  });
 }
 
 interface ExpectedFailure {
@@ -341,20 +387,10 @@ interface ExpectedFailure {
 /**
  * 预期失败：每条以它代表的登记行为键、写明修它的批次，钉住今天被拒的那一步与原因（每个都要碰到）。条目里的状态
  * 通过了或被拒在别的地方、条目一个状态也碰不到（修在判断里，动作变了）、钉住的拒绝有一个不再出现，或条目外的状态
- * 失败了，测试都失败，消息点名条目。
+ * 失败了，测试都失败，消息点名条目。T0c 钉下的最后一条（检出没了而持有认领时先释放，活着的窗口拒绝）在 1.4.12 E3b
+ * 修好：那一行先看投递，没落地先记结局。
  */
-const EXPECTED_FAILURES: readonly ExpectedFailure[] = [
-  {
-    // 持有认领、窗口在、pod 的检出没了：第一步释放认领，活着的窗口拒绝（批次 E3b）。
-    row: "L03 E3 = L11 D3",
-    batch: "E3b",
-    refused: ["release-claim: claim-active"],
-    when: (projection) =>
-      projection.condition === "checkout-missing" &&
-      projection.action === "release-claim-and-launch" &&
-      projection.presence === "present",
-  },
-];
+const EXPECTED_FAILURES: readonly ExpectedFailure[] = [];
 
 interface Checked {
   readonly steps: readonly WakeflowWindowStep[];
@@ -362,15 +398,9 @@ interface Checked {
   readonly entry: ExpectedFailure | undefined;
 }
 function check(projection: Projection): Checked {
-  const steps = TRANSPORTS[projection.transport].transport.port.renderSteps({
-    action: projection.action,
-    reason: projection.reason,
-    windowId: WINDOW,
-    bound: projection.bound,
-    launchValues: null,
-  });
+  const steps = renderStepsOf(projection, projection);
   const entry = EXPECTED_FAILURES.find((candidate) => candidate.when(projection));
-  return { steps, outcome: runSteps(projection, steps), entry };
+  return { steps, outcome: startSteps(projection, steps), entry };
 }
 /**
  * 同一个投影只检查一次：外层按投影里认领之外的每一个成员取键，里层按认领本身（几个固定的值；按身份认，只会多算、
@@ -378,7 +408,9 @@ function check(projection: Projection): Checked {
  */
 const checked = new Map<string, Map<Holding | null, Checked>>();
 function checkerFor(base: Omit<Projection, "holding">): (holding: Holding | null) => Checked {
-  const key = Object.values(base).join("|");
+  const key = Object.values(base)
+    .map((value) => (typeof value === "object" ? JSON.stringify(value) : String(value)))
+    .join("|");
   const byHolding = checked.get(key) ?? new Map<Holding | null, Checked>();
   checked.set(key, byHolding);
   return (holding) => {
@@ -388,10 +420,30 @@ function checkerFor(base: Omit<Projection, "holding">): (holding: Holding | null
   };
 }
 
+const LANDING = Object.freeze({ recordId: "landing", recordedAt: "2026-12-07T08:00:00.000Z" });
+const verdictKey = ({ action, reason }: Verdict): Verdict => ({ action, reason });
+/** 同一份事实，记下 accepted（投递落地、结果没导入）或 indeterminate（投递说不出）之后的判断。 */
+function afterRecordOf(facts: WindowFacts): Projection["afterRecord"] {
+  if (!facts.claimHeld) return null;
+  const delivery = {
+    landing: null,
+    resultImported: false,
+    outsidePromptsSinceLanding: 0,
+    nudgesSinceLanding: 0,
+    quietMilliseconds: 0,
+    ...facts.delivery,
+  };
+  return {
+    accepted: verdictKey(judgeWindow({ ...facts, delivery: { ...delivery, landing: LANDING } })),
+    indeterminate: verdictKey(judgeWindow({ ...facts, delivery: null })),
+  };
+}
+
 function* states() {
   for (const transport of ["tmux", "desktop"] as const)
     for (const facts of windowFactsOf(TRANSPORTS[transport].transport)) {
       const { condition, action, reason } = judgeWindow(facts);
+      const afterRecord = afterRecordOf(facts);
       const checkHolding = checkerFor({
         transport,
         condition,
@@ -400,6 +452,7 @@ function* states() {
         bound: facts.binding === "registered",
         presence: facts.presence.kind,
         checkout: facts.checkout,
+        afterRecord,
       });
       for (const holding of holdings(facts)) yield { facts, holding, ...checkHolding(holding) };
     }
@@ -431,7 +484,8 @@ test("窗口判断的步骤按次序过各自的准入：每个可达状态通�
     const key = entry?.row ?? outcome.end;
     tally.set(key, (tally.get(key) ?? 0) + 1);
   }
-  equal(count, 742_272);
+  // indeterminate 的认领只配说不出的投递事实（1.4.12 E3b），读得出而没落地的事实下少了它的四种。
+  equal(count, 570_240);
   for (const entry of EXPECTED_FAILURES) {
     if (!tally.has(entry.row))
       throw new Error(

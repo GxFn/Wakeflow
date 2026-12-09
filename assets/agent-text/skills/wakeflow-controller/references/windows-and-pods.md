@@ -109,7 +109,9 @@ Do the steps as given, one call each, then inspect again:
   observation (`helper-output`) or the liveness you gave this inspect
   (`inspect-liveness`), and the `expectedBindingId` / `expectedBindingDigest`
   this inspect returned.
-- `tool`: that Wakeflow tool, for the delivery this window's claim names.
+- `tool`: that Wakeflow tool, for the delivery this window's claim names; a
+  recorded outcome that keeps the claim ends the steps there: inspect the
+  window again.
 - `host-tool`: the host app's own tool; `needs` lists what it takes.
 - `ask-user`: nothing to run - tell the user which window and the `reason`.
 
@@ -117,11 +119,11 @@ Do the steps as given, one call each, then inspect again:
 | --- | --- | --- |
 | `unregistered` | no binding | `launch-and-bind` |
 | `unobservable` | the observation could not be read or does not cover the window | `ask-user`: say what could not be read |
-| `absent-resumable` | the window is gone, its conversation is kept | `recover-session`; holding work, `recover-session-and-continue` |
-| `absent-not-resumable`, `checkout-missing` | gone with nothing to resume, or a pod window whose checkout was removed | `launch-and-bind`; holding work, `release-claim-and-launch`, which prepares the delivery again. `ask-user` when the removed checkout's branch still exists |
-| `cleared` | `/clear` was typed there: the same process runs a session the binding does not name, so no delivery to it can be shown to land | `adopt-session`; holding work, `return-to-session` where the host can go back to the bound conversation, `ask-user` where it cannot |
+| `absent-resumable` | the window is gone, its conversation is kept | `recover-session`; `recover-session-and-continue` when it holds a landed delivery whose result is not in |
+| `absent-not-resumable`, `checkout-missing` | gone with nothing to resume, or a pod window whose checkout was removed | `launch-and-bind`; holding work, `release-claim-and-launch`, which prepares the delivery again; if the steps stop after the window was replaced, prepare the target first: status still names the old delivery. `ask-user` when the removed checkout's branch still exists. A window whose checkout was removed and that holds work: `withdraw-delivery-and-launch` when no send of its delivery is recorded - record the attempt as it went (`failed-before-send` comes back `rejected-before-send`; `sent` comes back `indeterminate` and keeps the claim), relaunch, prepare again; `ask-user` (`checkout-missing-holding-work`) when it was sent, landed or cannot be read - the work may live in that session, so the user cancels the Demand or lets you close the window; then inspect it with a fresh observation, and it is judged gone |
+| `cleared` | `/clear` was typed there: the same process runs a session the binding does not name, so no delivery to it can be shown to land | `adopt-session`; holding work, where the host can go back to the bound conversation, `return-to-session` (with the continue phrase) for a landed delivery whose result is not in, `return-to-session-quietly` otherwise, `wait-for-turn` while it works, `ask-user` for a dialog, menu or typed input; `ask-user` where it cannot go back |
 | `switched` | another conversation was resumed in that window | `ask-user` |
-| `stale` | it started under an older plugin | `restart-in-place` once idle, `return-to-session` when it holds a landed delivery whose result is not in (its outdated server refuses that import, so the continue phrase goes with the restart), `wait-for-turn` while it works, `launch-and-bind` when it never held a conversation (`wait-for-turn` while it holds a claim), `ask-user` for a dialog, menu or typed input. Where the host restarts a session on its next message: nothing unless it holds such a delivery, and then `wait-for-turn` while it works, `ask-user` for a dialog, menu or typed input, otherwise `ask-user` (`stale-holding-work`) |
+| `stale` | it started under an older plugin | `restart-in-place` once idle, `return-to-session` when it holds a landed delivery whose result is not in (its outdated server refuses that import, so the continue phrase goes with the restart), `wait-for-turn` while it works, `launch-and-bind` when it never held a conversation (`wait-for-turn` while it holds a claim), `ask-user` for a dialog, menu or typed input. Where the host restarts a session on its next message, only while it holds such a delivery: `wait-for-turn` while it works, `ask-user` for a dialog, menu or typed input, otherwise `ask-user` (`stale-holding-work`); without one it is judged as if it were current |
 | `stalled` | its delivery landed, no result came back, it sits idle and nobody else has prompted it for ten minutes | `continue`; `ask-user` (`nudges-exhausted`) once it was pushed three times |
 | `awaiting-user` | a dialog, a menu, typed input, or the host waiting for the user there | `ask-user` |
 | `nominal` | none of these | `none` |
@@ -184,11 +186,13 @@ on Claude Code under desktop sessions does not apply the effort either: the
 app runs the taken-over session at the app's own effort, so there you also
 say that the configured effort is not applied and that the user sets it in
 that window. After a
-relaunch, before anything is delivered to that window, name it and, in one
-sentence, every value whose `source` is not `configured` - `session` (the session's tighter value is
+relaunch the `register` or `replace` result lists in
+`launchValuesNotConfigured` every value whose `source` is not `configured` -
+`session` (the session's tighter value is
 kept), `tightened` or `not-kept` (the session's value is not kept; the
-configured one is used), `transport` (this transport sets another value) -
-and that a hand-set model is not kept; for each, the way back: change it in
+configured one is used), `transport` (this transport sets another value).
+Before anything is delivered to that window, name it, each of them and that
+a hand-set model is not kept, in one sentence; for each, the way back: change it in
 that window, and one turn there makes it count. What the session had comes
 from its hook records, so a
 change made after its last turn, in a cleared session before it was adopted,

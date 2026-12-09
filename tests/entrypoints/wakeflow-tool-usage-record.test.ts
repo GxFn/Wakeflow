@@ -719,7 +719,8 @@ test("每个工具按它的一行能带的每个成员最长的取值同时拼�
   const overall = Math.max(...Object.values(widest));
   ok(overall <= TOOL_USAGE_LINE_MAXIMUM_BYTES, `widest line is ${overall} bytes`);
   // 1.4.12 量出的字节数（上限不变）：最宽的是窗口登记（op 取最长的操作再加 liveness、槽是工作树 pod 的产品窗口、
-  // 判断三段都取最长、前沿取前沿表里最长的键），离上限 15 字节；导入带满六个两位数的计数。这个量法还假定版本
+  // 判断三段都取最长、前沿取前沿表里最长的键），离上限 9 字节（批 E3b 的请使用者原因
+  // `checkout-missing-holding-work` 比原来最长的多 6 个字符）；导入带满六个两位数的计数。这个量法还假定版本
   // 32 个字符、`dropped` 是最大的安全整数、耗时到了封顶，真实的一行短得多。再加一个成员之前先重量：撞上上限就
   // 按一个说明了的步长提高上限，别把记号缩到失去意思。
   deepEqual(
@@ -729,6 +730,6 @@ test("每个工具按它的一行能带的每个成员最长的取值同时拼�
       widest.wakeflow_import_target_result,
       widest.wakeflow_status,
     ],
-    [497, 497, 487, 382],
+    [503, 503, 487, 382],
   );
 });

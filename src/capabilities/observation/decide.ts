@@ -261,7 +261,9 @@ const WINDOW_CONDITION_FRONTIERS = Object.freeze({
 /**
  * 一个窗口的路线跟随判断的动作，每种动作一行（1.4.12 批 E2a，G20）：判断请使用者时归使用者、不点名工具；要先
  * 放掉认领时是认领恢复（与 inspect 说的同一步）；恢复会话与原地重启是就地 resume；重开并换绑按状况是
- * `window-launch` 或 `stale-window-relaunch`；认下接替的会话是重新接上；回到原来的对话不带工具；等这一轮、
+ * `window-launch` 或 `stale-window-relaunch`；先记下没发送的投递再重开的也是 `window-launch`（只在检出没了时有），
+ * 点名记下投递结果的工具——认领放掉之前登记工具不收重开；
+ * 认下接替的会话是重新接上；回到原来的对话（带不带继续的那一句）不带工具；等这一轮、
  * 不用动与接着做（要投递事实，status 没有）没有路线——等这一轮没有哪个工具收。
  */
 function windowActionRoute(window: Readonly<WindowRouteInput>): NextAction | null {
@@ -275,6 +277,10 @@ function windowActionRoute(window: Readonly<WindowRouteInput>): NextAction | nul
     case "recover-session-and-continue":
     case "restart-in-place":
       return tableAction(STALE_WINDOW_RESUME, window.windowId);
+    case "withdraw-delivery-and-launch":
+      return tableAction(WINDOW_LAUNCH, window.windowId, {
+        tool: "wakeflow_record_delivery_outcome",
+      });
     case "launch-and-bind":
       return tableAction(
         window.condition === "checkout-missing" ? WINDOW_LAUNCH : STALE_WINDOW_RELAUNCH,
@@ -283,6 +289,7 @@ function windowActionRoute(window: Readonly<WindowRouteInput>): NextAction | nul
     case "adopt-session":
       return tableAction(WINDOW_SESSION_CLEARED, window.windowId);
     case "return-to-session":
+    case "return-to-session-quietly":
       return tableAction(own, window.windowId, { tool: null });
     case "wait-for-turn":
     case "continue":

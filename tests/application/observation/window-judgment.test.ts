@@ -102,6 +102,8 @@ const STALLED_DELIVERY = Object.freeze({
   nudgesSinceLanding: 0,
   quietMilliseconds: WINDOW_STALL_QUIET_MILLISECONDS,
 });
+/** 准备好、还没落地的投递（读得出）。 */
+const NOT_LANDED = Object.freeze({ ...STALLED_DELIVERY, landing: null });
 
 test("表的每一行：状况与没有认领、手里有认领时的动作（设计 4.2 的十行，加没有登记的那一行）", () => {
   const rows: readonly [
@@ -128,9 +130,16 @@ test("表的每一行：状况与没有认领、手里有认领时的动作（�
       ["unobservable", "ask-user", "observation-unavailable"],
       ["unobservable", "ask-user", "observation-unavailable"],
     ],
+    // 手里的投递没落地（这里没有投递事实）：只把会话找回来，不带继续的那一句（1.4.12 E3b）。
     [
       "2 absent, resumable",
       { presence: ABSENT_RESUMABLE },
+      ["absent-resumable", "recover-session", null],
+      ["absent-resumable", "recover-session", null],
+    ],
+    [
+      "2 absent, resumable, holding a landed delivery",
+      { presence: ABSENT_RESUMABLE, delivery: STALLED_DELIVERY },
       ["absent-resumable", "recover-session", null],
       ["absent-resumable", "recover-session-and-continue", null],
     ],
@@ -140,11 +149,24 @@ test("表的每一行：状况与没有认领、手里有认领时的动作（�
       ["absent-not-resumable", "launch-and-bind", null],
       ["absent-not-resumable", "release-claim-and-launch", null],
     ],
+    // 手里有认领时先看投递（1.4.12 E3b）：读不出或落地了请使用者，没落地先记结局再重开。
     [
       "4 checkout missing, branch gone",
       { checkout: "missing", checkoutBranch: "absent" },
       ["checkout-missing", "launch-and-bind", null],
-      ["checkout-missing", "release-claim-and-launch", null],
+      ["checkout-missing", "ask-user", "checkout-missing-holding-work"],
+    ],
+    [
+      "4 checkout missing, branch gone, holding a landed delivery",
+      { checkout: "missing", checkoutBranch: "absent", delivery: STALLED_DELIVERY },
+      ["checkout-missing", "launch-and-bind", null],
+      ["checkout-missing", "ask-user", "checkout-missing-holding-work"],
+    ],
+    [
+      "4 checkout missing, branch gone, holding a delivery that has not landed",
+      { checkout: "missing", checkoutBranch: "absent", delivery: NOT_LANDED },
+      ["checkout-missing", "launch-and-bind", null],
+      ["checkout-missing", "withdraw-delivery-and-launch", null],
     ],
     [
       "4 checkout missing, branch still there",
@@ -155,6 +177,12 @@ test("表的每一行：状况与没有认领、手里有认领时的动作（�
     [
       "5 cleared",
       { cleared: true },
+      ["cleared", "adopt-session", null],
+      ["cleared", "return-to-session-quietly", null],
+    ],
+    [
+      "5 cleared, holding a landed delivery",
+      { cleared: true, delivery: STALLED_DELIVERY },
       ["cleared", "adopt-session", null],
       ["cleared", "return-to-session", null],
     ],
@@ -177,11 +205,12 @@ test("表的每一行：状况与没有认领、手里有认领时的动作（�
       ["stale", "restart-in-place", null],
       ["stale", "restart-in-place", null],
     ],
+    // 宿主下一条消息自己换代、手里没有在做的活：这一行不成立，与不过期的同一个窗口一样（1.4.12 E3b）。
     [
       "7 stale, the host restarts on the next message",
       { stale: true, transport: DESKTOP_JUDGMENT_TRANSPORT },
-      ["stale", "none", null],
-      ["stale", "none", null],
+      ["nominal", "none", null],
+      ["nominal", "none", null],
     ],
     [
       "7 stale, holding delivered work, restarted by the helper",
@@ -192,7 +221,7 @@ test("表的每一行：状况与没有认领、手里有认领时的动作（�
     [
       "7 stale, holding delivered work, the host restarts on the next message",
       { stale: true, delivery: STALLED_DELIVERY, transport: DESKTOP_JUDGMENT_TRANSPORT },
-      ["stale", "none", null],
+      ["nominal", "none", null],
       ["stale", "ask-user", "stale-holding-work"],
     ],
     [
@@ -243,7 +272,11 @@ test("第 7 行的动作：从未对话过的重开；先确认空闲——在�
     "restart-in-place",
     null,
   ]);
-  deepEqual(verdict({ stale: true, transport: CODEX_JUDGMENT_TRANSPORT }), ["stale", "none", null]);
+  deepEqual(verdict({ stale: true, transport: CODEX_JUDGMENT_TRANSPORT }), [
+    "nominal",
+    "none",
+    null,
+  ]);
 });
 
 test("版本旧了又持有在做的活（1.4.11，V2 L02 D1）：只在忙时等这一轮；屏幕等着使用者就请使用者；空闲时原地重启带一句继续的话（桌面请使用者归档再恢复）；投递没落地或结果已导入时与没有认领一样", () => {
@@ -301,16 +334,90 @@ test("版本旧了又持有在做的活（1.4.11，V2 L02 D1）：只在忙时�
   ]);
   deepEqual(verdict({ ...desktop, presence: row("working") }), ["stale", "wait-for-turn", null]);
   deepEqual(verdict({ ...desktop, hostAwaitingUser: true }), ["stale", "ask-user", "dialog"]);
-  deepEqual(verdict({ ...desktop, delivery: { ...STALLED_DELIVERY, landing: null } }), [
-    "stale",
-    "none",
-    null,
-  ]);
+  deepEqual(verdict({ ...desktop, delivery: NOT_LANDED }), ["nominal", "none", null]);
   // Codex 的会话从不判为旧（staleness unverified）；即使判了，那里也没有这一步。
   deepEqual(verdict({ ...holding, transport: CODEX_JUDGMENT_TRANSPORT }), [
     "stale",
     "ask-user",
     "stale-holding-work",
+  ]);
+});
+
+test("一句继续的话只给已落地而结果没导入的投递；被清空而持有认领时屏幕等着使用者先请使用者；宿主自己换代的过期窗口没有在做的活时照屏幕请使用者；检出没了先看投递（1.4.12 E3b）", () => {
+  const imported = { ...STALLED_DELIVERY, resultImported: true };
+  const screens = ["dialog", "menu", "input-not-empty"] as const;
+  const successor = (screen: (typeof screens)[number]) =>
+    ({ kind: "present", sessionId: "session-b", screen }) as const;
+  // 找回来与回到被清空的对话：结果已导入时也不带那一句。
+  deepEqual(verdict({ presence: ABSENT_RESUMABLE, claimHeld: true, delivery: imported }), [
+    "absent-resumable",
+    "recover-session",
+    null,
+  ]);
+  deepEqual(verdict({ cleared: true, claimHeld: true, delivery: imported }), [
+    "cleared",
+    "return-to-session-quietly",
+    null,
+  ]);
+  // 被清空而持有认领：屏幕等着使用者时先请使用者（助手会以 window-busy 拒绝回去），落没落地都一样。
+  for (const screen of screens) {
+    for (const delivery of [NOT_LANDED, STALLED_DELIVERY]) {
+      deepEqual(
+        verdict({ cleared: true, claimHeld: true, delivery, presence: successor(screen) }),
+        ["cleared", "ask-user", screen],
+      );
+    }
+  }
+  // 接替的会话在忙：等这一轮结束再回去（助手只在空闲时回去）。
+  for (const delivery of [NOT_LANDED, STALLED_DELIVERY]) {
+    deepEqual(
+      verdict({
+        cleared: true,
+        claimHeld: true,
+        delivery,
+        presence: { kind: "present", sessionId: "session-b", screen: "working" },
+      }),
+      ["cleared", "wait-for-turn", null],
+    );
+  }
+  // 宿主下一条消息才换代、手里的投递没落地：与不过期的同一个窗口一样，屏幕或记录说在等就请使用者。
+  const desktopStale = {
+    stale: true,
+    claimHeld: true,
+    delivery: NOT_LANDED,
+    transport: DESKTOP_JUDGMENT_TRANSPORT,
+  } as const;
+  for (const screen of screens) {
+    deepEqual(
+      verdict({ ...desktopStale, presence: { kind: "present", sessionId: null, screen } }),
+      ["awaiting-user", "ask-user", screen],
+    );
+  }
+  deepEqual(verdict({ ...desktopStale, hostAwaitingUser: true }), [
+    "awaiting-user",
+    "ask-user",
+    "dialog",
+  ]);
+  // 检出没了：分支还在时先问分支；在场时没落地的照样先记结局再重开（重开不必回答旧屏幕）。
+  const missing = { checkout: "missing", claimHeld: true } as const;
+  deepEqual(verdict({ ...missing, checkoutBranch: "present", delivery: STALLED_DELIVERY }), [
+    "checkout-missing",
+    "ask-user",
+    "checkout-branch-exists",
+  ]);
+  deepEqual(
+    verdict({
+      ...missing,
+      checkoutBranch: "unknown",
+      delivery: NOT_LANDED,
+      presence: present("menu"),
+    }),
+    ["checkout-missing", "withdraw-delivery-and-launch", null],
+  );
+  deepEqual(verdict({ ...missing, checkoutBranch: "absent", delivery: imported }), [
+    "checkout-missing",
+    "ask-user",
+    "checkout-missing-holding-work",
   ]);
 });
 

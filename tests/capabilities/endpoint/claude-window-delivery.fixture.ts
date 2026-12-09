@@ -92,8 +92,10 @@ export interface ClaudeWindowDelivery {
   readonly prepared: PrepareDeliveryResult;
 }
 
+/** `beforePrepare`：登记之后、准备之前在工作区上做的事（例如会话先结束）；它收到会话的工作目录。 */
 export async function prepareClaudeWindowDelivery(
   transport: ClaudeTransport,
+  beforePrepare: (cwd: string) => Promise<void> = async () => {},
 ): Promise<ClaudeWindowDelivery> {
   const fixture = await createTargetTaskPlanningWorkspaceFixture();
   try {
@@ -141,6 +143,7 @@ export async function prepareClaudeWindowDelivery(
       },
       clockAt(3),
     );
+    await beforePrepare(cwd);
     const prepared = await PREPARE_DELIVERY_TOOL.run(
       runtime,
       {

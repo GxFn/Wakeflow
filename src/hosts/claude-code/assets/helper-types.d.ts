@@ -96,6 +96,8 @@ interface TmuxHelperOptions {
   inPlace: boolean;
   /** `resume --in-place --undo-clear`：把被清空的窗口换回它绑定的那个会话（窗口持有工作认领时的那条路）。 */
   undoClear: boolean;
+  /** `--undo-clear --no-continue`：换回绑定的会话而不带继续的那一句（手里的投递还没落地）。 */
+  noContinue: boolean;
   wait: number;
   handleDigest: string | null;
   promptRef: string | null;

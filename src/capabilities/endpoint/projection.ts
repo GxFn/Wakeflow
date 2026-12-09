@@ -42,28 +42,24 @@ export async function publishProjectionDocument(
 export interface EndpointNextInput {
   readonly registered: boolean;
   readonly claimHeld: boolean;
-  readonly claimExpired: boolean;
-  /** 认领是孤儿：持有者不是活动 Demand，或窗口当前绑定不是它记下的那一代。 */
+  /** 认领是 release-claim 会放行的孤儿：持有者不是活动 Demand，或窗口当前绑定不是它记下的那一代。 */
   readonly claimOrphan: boolean;
-  /**
-   * 持有会话的记录说窗口不在了（端点状态的 `holderGone`，即 `windowGoneByRecords`）：以清空以外的方式结束、这种
-   * 传输上会话结束就是窗口没了、进程也没有接着跑别的会话。
-   */
-  readonly claimHolderEnded: boolean;
+  /** 这一次 inspect 的判断以释放认领开头（`release-claim-and-launch`）；不判断的结果（登记的变更）为假。 */
+  readonly judgmentReleasesClaim: boolean;
   /** 本宿主下仍未登记的其他窗口。 */
   readonly unregisteredWindowIds: readonly string[];
 }
 
 /**
- * 端点切片对 `next` 的贡献：先登记本窗口，再恢复工作声明，最后登记 pod 内其余窗口。声明是孤儿、已过期、或持有
- * 会话以清空以外的方式结束时指向恢复——release-claim 可能放行的三种情形；过期的那一种还要释放时没有观察到窗口
- * 活着，存活由释放请求带来的观察决定（使用者裁决 2026-12-01 第 4 条）。开窗与登记都是 Controller（首跑时是
- * 引导会话）自己用宿主手段做的步骤，owner 与 status 的 `pod-window-registration` 一致（现场 L22：同一局面下
+ * 端点切片对 `next` 的贡献：先登记本窗口，再恢复工作声明，最后登记 pod 内其余窗口。声明恢复只在判断的动作以释放
+ * 认领开头、或认领是会被放行的孤儿时点名；别的情形照判断给的步骤做（找回会话、回到原来的对话、请使用者……），不指向
+ * 一个判断没有要的释放——释放一个还能找回来的会话的认领，会让已落地的投递再也导入不了。开窗与登记都是 Controller
+ * （首跑时是引导会话）自己用宿主手段做的步骤，owner 与 status 的 `pod-window-registration` 一致（现场 L22：同一局面下
  * 这里报 user、status 报 controller）。
  */
 export function deriveEndpointNext(input: Readonly<EndpointNextInput>): Readonly<NextProjection> {
   if (!input.registered) return nextAt("window-registration");
-  if (input.claimHeld && (input.claimOrphan || input.claimExpired || input.claimHolderEnded)) {
+  if (input.claimHeld && (input.claimOrphan || input.judgmentReleasesClaim)) {
     return nextAt("work-claim-recovery");
   }
   if (input.unregisteredWindowIds.length > 0) {

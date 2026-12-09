@@ -17,12 +17,12 @@ import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.j
  * | --- | --- | --- |
  * | 0 | 没有登记（R14：认下或重开，同一个判断） | 开窗口并登记 / 先释放认领再开 |
  * | 1 | 观察不了（登记表读不出，或宿主的观察读不出） | 请使用者 |
- * | 2 | 不在场，会话还能恢复 | 把会话找回来 / 找回来之后带一句继续的话 |
+ * | 2 | 不在场，会话还能恢复 | 把会话找回来 / 投递已落地时找回来之后带一句继续的话 |
  * | 3 | 不在场，恢复不了（没对话过、被删除、检出没了） | 重开并换绑 / 先释放认领再重开 |
- * | 4 | 检出没了（pod 的产品窗口，助手开窗口的传输） | 重开并换绑，分支还在时请使用者；不走恢复 |
- * | 5 | 进程里换成了别的会话，是清空造成的 | 认下接替的会话 / 回到原来的会话接着做（没有办法回去的传输请使用者） |
+ * | 4 | 检出没了（pod 的产品窗口，助手开窗口的传输） | 重开并换绑，分支还在时请使用者；不走恢复 / 发出去了、落地了或读不出请使用者，没记下发送先记下结局再重开 |
+ * | 5 | 进程里换成了别的会话，是清空造成的 | 认下接替的会话 / 屏幕等着使用者先请使用者，在忙等这一轮结束，否则回到原来的会话，投递已落地时带一句继续的话（没有办法回去的传输请使用者） |
  * | 6 | 进程里换成了别的会话，不是清空（`/resume`） | 请使用者 |
- * | 7 | 版本旧了 | 助手原地重启（从未对话过的重开）/ 在忙时等这一轮结束，否则原地重启并带一句继续的话；宿主下一条消息自己换的传输不用动 / 请使用者 |
+ * | 7 | 版本旧了（宿主下一条消息自己换的传输：只在持有在做的活时） | 助手原地重启（从未对话过的重开）/ 在忙时等这一轮结束，否则原地重启并带一句继续的话；宿主下一条消息自己换的传输请使用者 |
  * | 8 | 在场、是绑定的会话、空闲，投递已落地而没有结果，静了一段时间，其间没有外来的提示，宿主不在等使用者 | 让它继续；推过三次之后请使用者 |
  * | 9 | 屏幕上是对话框、菜单，或输入框里有字；或者记录说宿主在等使用者（按对话框说） | 请使用者，说明是哪一种 |
  * | 10 | 以上都不是 | 不用动 |
@@ -32,6 +32,16 @@ import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.j
  * - "会话还能恢复"排除检出没了的窗口：恢复时宿主会从远端的默认分支另建一个检出（第 4 行"不走恢复"），所以
  *   不在场又检出没了的窗口落到第 3 行重开，分支还在时同样请使用者——启动会因 `worktree-branch-exists` 拒绝。
  * - 版本旧了而从未对话过的会话不能恢复（W41）：助手的原地重启会以 `resume-never-conversed` 拒绝，动作是重开。
+ * - 一句继续的话只给已落地、结果还没导入的投递（找回来、回到被清空的对话、版本旧了的重启）：认领在准备投递时就
+ *   有了，那时提示还没到过窗口，对话里"当前的任务"是上一件——做完的或取消了的。没落地时只把会话带回来，准备好的
+ *   投递照常送。投递事实读不出时同样不带；第 8 行读的是同一份事实，读不出期间也不让它继续，下一步由 Demand 的前沿说。
+ * - 检出没了而手里有认领（第 4 行）：先看投递，再放掉任何东西。在场或说不出在不在（status 不带观察）时：落地了，那份活
+ *   在没了检出的会话里，重开会丢掉它，请使用者；读不出落没落地时同样，发出去而结局未定也是读不出——发送证明不了落地，
+ *   之后没有记录也证明不了没落地。没记下发送（准备好、还没发），先把那次投递照实记下（发送前失败的是被拒，认领随之
+ *   放掉），再照没有认领时重开并重新准备。记下的结局若仍留着认领（落地记录到了是 accepted，发出去了是 indeterminate），
+ *   步骤停下、再判断一次，那时请使用者。
+ * - 版本旧了的那一行只在它有动作时才先于第 9 行：助手能原地重启，或手里有在做的活；否则这个窗口与不过期的同一个窗口
+ *   一样判断（屏幕等着使用者就请使用者）。
  * - 原地重启先确认空闲：屏幕在忙就等这一轮结束，屏幕上是对话框、菜单或有字、或记录说宿主在等使用者，就请使用者
  *   （与第 9 行同一个原因）。**Controller 重启自己**是唯一的例外：它此刻正在运行这一步。从未对话过的窗口也先看屏幕：
  *   重开从关掉它开始，输入框里的字或对话框会随它一起没了（L03 G3）。
@@ -40,7 +50,7 @@ import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.j
  *   （助手记为 Controller 推的，与回到被清空的会话同一组步骤）。宿主下一条消息才换代的传输上，旧进程可能还活着好几个
  *   小时，一句继续的话只会落进旧服务：请使用者（桌面上同意归档那个会话——归档了它就是不在场、能恢复的窗口，恢复并
  *   继续的那组步骤在当前插件上起新进程）。投递还没落地或结果已经导入时，
- *   手里的认领不是窗口在做的活：与没有认领一样原地重启（或不用动）。
+ *   手里的认领不是窗口在做的活：与没有认领一样原地重启（宿主自己换代的传输上这一行不成立）。
  * - 宿主在等使用者（第 9 行的记录一半）排在被清空、换了会话与版本旧了之后：被清空之后绑定会话最近一条记录是清空的
  *   结束，这个事实不成立；换了会话本来就请使用者；版本旧了的原地重启按上一条先请使用者。
  * - 丢不丢一段还能继续的对话是分界线：保留对话的动作归 Controller；`/resume` 换进来的对话可能是使用者自己的，
@@ -209,15 +219,18 @@ function resumable(facts: Readonly<WindowFacts>): boolean {
   );
 }
 
-/** 重开并换绑；检出没了而分支还在时启动会拒绝，先请使用者。 */
+/** 检出没了而分支还在：启动会拒绝，先请使用者。 */
+function checkoutBranchBlocks(facts: Readonly<WindowFacts>): boolean {
+  return facts.checkout === "missing" && facts.checkoutBranch === "present";
+}
+
+/** 重开并换绑（不在场的窗口）；手里有认领时先释放它。 */
 function relaunch(facts: Readonly<WindowFacts>): Outcome {
-  if (facts.checkout === "missing" && facts.checkoutBranch === "present") {
-    return ask("checkout-branch-exists");
-  }
+  if (checkoutBranchBlocks(facts)) return ask("checkout-branch-exists");
   return byClaim("launch-and-bind", "release-claim-and-launch")(facts);
 }
 
-/** 手里的认领是窗口在做的活：它的投递落地了，结果还没导入（版本旧了的那一行；说不出投递事实时不算）。 */
+/** 手里的认领是窗口在做的活：它的投递落地了，结果还没导入（说不出投递事实时不算）。 */
 function deliveredWorkInFlight(facts: Readonly<WindowFacts>): boolean {
   return (
     facts.claimHeld &&
@@ -225,6 +238,18 @@ function deliveredWorkInFlight(facts: Readonly<WindowFacts>): boolean {
     facts.delivery.landing !== null &&
     !facts.delivery.resultImported
   );
+}
+
+/**
+ * 检出没了的窗口还在或说不出在不在：手里有认领时先看投递。落地了或读不出（发出去而结局未定也是），请使用者；没记下
+ * 发送，先照实记下结局再重开。
+ */
+function relaunchMissingCheckout(facts: Readonly<WindowFacts>): Outcome {
+  if (checkoutBranchBlocks(facts)) return ask("checkout-branch-exists");
+  if (!facts.claimHeld) return plain("launch-and-bind");
+  return facts.delivery === null || facts.delivery.landing !== null
+    ? ask("checkout-missing-holding-work")
+    : plain("withdraw-delivery-and-launch");
 }
 
 /**
@@ -242,23 +267,32 @@ function restartByHelper(facts: Readonly<WindowFacts>): Outcome {
 }
 
 /**
- * 被清空（第 5 行）：没有认领时认下接替的会话；手里有认领时在途的投递属于原来的对话，能回去的传输回去，没有量过
- * 办法的传输请使用者（X37：桌面）。
+ * 被清空（第 5 行）：没有认领时认下接替的会话（不往窗口里打字）；手里有认领时在途的投递属于原来的对话，没有量过
+ * 办法回去的传输请使用者（桌面）；能回去的传输上屏幕等着使用者先请使用者、在忙就等这一轮结束（助手只在空闲时回去，
+ * 否则以 window-busy 拒绝），否则回去，投递已落地时带上继续的那一句。
  */
 function clearedAction(facts: Readonly<WindowFacts>): Outcome {
   if (!facts.claimHeld) return plain("adopt-session");
-  return facts.transport.clearedSessionReturn === "helper"
-    ? plain("return-to-session")
-    : ask("cleared-holding-work");
+  if (facts.transport.clearedSessionReturn !== "helper") return ask("cleared-holding-work");
+  const blocking = awaitingUserReason(facts);
+  if (blocking !== null) return ask(blocking);
+  if (screenOf(facts) === "working") return plain("wait-for-turn");
+  return plain(deliveredWorkInFlight(facts) ? "return-to-session" : "return-to-session-quietly");
+}
+
+/** 版本旧了的那一行有动作：助手能原地重启，或手里有在做的活。 */
+function staleActs(facts: Readonly<WindowFacts>): boolean {
+  return (
+    facts.stale && (facts.transport.restartInPlace === "helper" || deliveredWorkInFlight(facts))
+  );
 }
 
 /**
- * 宿主下一条消息才换代的传输：不用动，除非窗口持有在做的活——那时在忙等这一轮结束，屏幕等着使用者照它说，否则请
- * 使用者让那个会话换到当前插件上（`stale-holding-work`）。
+ * 宿主下一条消息才换代的传输上只有持有在做的活时走到这里：在忙等这一轮结束，屏幕等着使用者照它说，否则请使用者
+ * 让那个会话换到当前插件上（`stale-holding-work`）。
  */
 function staleAction(facts: Readonly<WindowFacts>): Outcome {
   if (facts.transport.restartInPlace === "helper") return restartByHelper(facts);
-  if (!deliveredWorkInFlight(facts)) return plain("none");
   const blocking = awaitingUserReason(facts);
   if (blocking !== null) return ask(blocking);
   return screenOf(facts) === "working" ? plain("wait-for-turn") : ask("stale-holding-work");
@@ -306,7 +340,8 @@ export const WINDOW_JUDGMENT_TABLE: readonly Readonly<WindowRule>[] = Object.fre
   {
     condition: "absent-resumable",
     holds: resumable,
-    act: byClaim("recover-session", "recover-session-and-continue"),
+    act: (facts) =>
+      plain(deliveredWorkInFlight(facts) ? "recover-session-and-continue" : "recover-session"),
   },
   {
     condition: "absent-not-resumable",
@@ -316,7 +351,7 @@ export const WINDOW_JUDGMENT_TABLE: readonly Readonly<WindowRule>[] = Object.fre
   {
     condition: "checkout-missing",
     holds: (facts) => facts.checkout === "missing" && facts.transport.windowLaunch === "helper",
-    act: relaunch,
+    act: relaunchMissingCheckout,
   },
   { condition: "cleared", holds: (facts) => facts.cleared, act: clearedAction },
   {
@@ -324,7 +359,7 @@ export const WINDOW_JUDGMENT_TABLE: readonly Readonly<WindowRule>[] = Object.fre
     holds: (facts) => facts.switched,
     act: () => ask("session-switched"),
   },
-  { condition: "stale", holds: (facts) => facts.stale, act: staleAction },
+  { condition: "stale", holds: staleActs, act: staleAction },
   {
     condition: "stalled",
     holds: stalled,

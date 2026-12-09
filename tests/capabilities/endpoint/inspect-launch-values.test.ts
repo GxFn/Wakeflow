@@ -165,6 +165,7 @@ async function replace(
   if (result.kind !== "WakeflowWindowBindingMutation" || result.disposition !== "replaced") {
     throw new Error("Expected a replaced binding.");
   }
+  return result;
 }
 
 async function reconfigureClaude(root: string, claude: Record<string, unknown>) {
@@ -228,7 +229,9 @@ test("tmux，现场没过的那一行（L36）：手动与改过的强度、一�
   await start(workspace, S2, "2026-12-01T09:30:01.000Z", "clear", 100, OLDER);
   const cleared = await inspectWindow(workspace, RUNTIME, windowId);
   deepEqual([cleared.judgment.condition, cleared.judgment.action], ["cleared", "adopt-session"]);
-  await replace(workspace, windowId, S2, tmuxAt(1), "2026-12-01T10:01:00.000Z");
+  const adopted = await replace(workspace, windowId, S2, tmuxAt(1), "2026-12-01T10:01:00.000Z");
+  // 认下清空之后接着跑的会话不是重开：结果不列启动取值（1.4.12 E3b）。
+  equal(adopted.launchValuesNotConfigured, null);
   equal(bindingFile(workspace, windowId).sessionPermissionMode, "default");
   equal(bindingFile(workspace, windowId).sessionEffort, "low");
 
@@ -252,7 +255,12 @@ test("tmux，现场没过的那一行（L36）：手动与改过的强度、一�
 
   // 重开：新进程里的新会话 S3，换绑把带上的手动写进绑定取值表。
   await start(workspace, S3, "2026-12-01T10:01:30.000Z", "startup", 200);
-  await replace(workspace, windowId, S3, tmuxAt(2), "2026-12-01T10:02:00.000Z");
+  const relaunched = await replace(workspace, windowId, S3, tmuxAt(2), "2026-12-01T10:02:00.000Z");
+  // 重开的换绑结果列出来源不是 configured 的每一项，Controller 在投递之前说一次（1.4.12 E3b）；模型照配置，不列。
+  deepEqual(plain(relaunched.launchValuesNotConfigured), {
+    permissionMode: { configured: "auto", observed: "default", used: "default", source: "session" },
+    effort: { configured: "xhigh", observed: "low", used: "low", source: "session" },
+  });
   const values = bindingFile(workspace, windowId);
   equal(values.sessionPermissionMode, "default");
   equal(values.sessionEffort, "low");
@@ -299,7 +307,15 @@ test("tmux，现场没过的那一行（L36）：手动与改过的强度、一�
   await turn(workspace, S3, 3700, "acceptEdits", "low");
   await turn(workspace, S3, 3710, "acceptEdits", "xhigh");
   await start(workspace, S4, "2026-12-01T10:02:30.000Z", "startup", 300);
-  await replace(workspace, windowId, S4, tmuxAt(3), "2026-12-01T10:03:00.000Z");
+  const settledReplace = await replace(
+    workspace,
+    windowId,
+    S4,
+    tmuxAt(3),
+    "2026-12-01T10:03:00.000Z",
+  );
+  // 都是配置的取值：没有要说的。
+  equal(settledReplace.launchValuesNotConfigured, null);
   const cleaned = bindingFile(workspace, windowId);
   equal("sessionPermissionMode" in cleaned, false, "a carried mode equal to the config is gone");
   equal("sessionEffort" in cleaned, false, "a carried effort equal to the config is gone");
@@ -396,13 +412,31 @@ test("桌面：设权限模式的那一步带解析出的取值——配置的 b
   );
 
   await start(workspace, S1, "2026-12-01T09:00:00.000Z", "startup", 100);
-  await registerJudgmentWindow(
-    workspace,
+  const registered = await WINDOW_BINDING_TOOL.run(
     RUNTIME,
-    windowId,
-    { kind: "claude-session", value: S1 },
-    { desktop: { sessionId: `local_${S1}` } },
+    {
+      root: workspace.root,
+      operation: "register",
+      windowId,
+      observation: {
+        handle: { kind: "claude-session", value: S1 },
+        launchIntentDigest: unregistered.launchIntent.intentDigest,
+        observedAt: "2026-12-01T09:00:30.000Z",
+        desktop: { sessionId: `local_${S1}` },
+      },
+    },
+    JUDGMENT_CLOCK,
   );
+  if (registered.kind !== "WakeflowWindowBindingMutation") throw new Error("Expected register.");
+  // 第一次开窗口的登记结果也列出这种传输改了的取值（1.4.12 E3b）：设的是 auto，不是配置的 bypassPermissions。
+  deepEqual(plain(registered.launchValuesNotConfigured), {
+    permissionMode: {
+      configured: "bypassPermissions",
+      observed: null,
+      used: "auto",
+      source: "transport",
+    },
+  });
   await turn(workspace, S1, 300, "default", "xhigh");
   // 为这个窗口查过、查无此会话：重开并换绑，设的是会话的手动。
   const gone = await WINDOW_BINDING_TOOL.run(

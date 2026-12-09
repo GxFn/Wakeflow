@@ -1,5 +1,5 @@
 import { deepEqual, equal } from "node:assert/strict";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -21,6 +21,7 @@ import {
   deliverFixtureTarget,
   fixtureLandingInstant,
   prepareFixtureDelivery,
+  recordFixtureDeliveryOutcome,
   replaceFixtureWindowRoute,
 } from "../../governance/delivery/delivery-workspace.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -38,7 +39,7 @@ useDisposableDurability();
  * 记录读全了、在落地的那个会话里、摘要对得上这个窗口的推送记录（助手的推送记录照它的形状直接写成文件）。
  */
 
-test("落地之后：落地记录与时刻、结果未导入、外来提示与静默按会话里落地之后的记录算；还没落地没有落地；读不出为 null", {
+test("落地之后：落地记录与时刻、结果未导入、外来提示与静默按会话里落地之后的记录算；还没发出去没有落地；发出去了而结局未定、读不出为 null", {
   timeout: 60_000,
 }, async () => {
   const fixture = await createDeliveryWorkspaceFixture();
@@ -65,6 +66,21 @@ test("落地之后：落地记录与时刻、结果未导入、外来提示与�
       },
     );
     equal(pending.delivery.generation, 1);
+    // 发出去了、没有落地记录：结局是 indeterminate，认领还在。发送证明不了落地，之后没有记录也证明不了没落地：说不出
+    // （null），不是"没落地"——检出没了的窗口因此请使用者，不把一份发出去的投递记成发送前被拒（1.4.12 E3b）。
+    const sent = await recordFixtureDeliveryOutcome(fixture, pending);
+    equal(sent.outcome.disposition, "indeterminate");
+    equal(
+      await observeWindowDelivery({
+        root: fixture.workspaceRoot,
+        hostId: "codex",
+        claim: claimed,
+        now,
+        signal: undefined,
+      }),
+      null,
+      "a sent delivery with no landing record says nothing",
+    );
   } finally {
     await cleanupDeliveryWorkspaceFixture(fixture);
   }
@@ -123,6 +139,18 @@ test("落地之后：落地记录与时刻、结果未导入、外来提示与�
       }),
       null,
     );
+    // 被接受了而落地的那条记录读不出（过期清掉了）：落了地却说不出是哪一条，也是说不出（null），不是"没落地"
+    // ——检出没了的窗口因此请使用者，不去撤回一份已被接受的投递（1.4.12 E3b）。
+    const hooks = path.join(
+      landedFixture.workspacePath,
+      ...hostHookObservationsRootRef("codex").split("/"),
+    );
+    const landingFile = readdirSync(hooks, { recursive: true, encoding: "utf8" }).find((name) =>
+      name.includes(delivered.landed.record.recordId),
+    );
+    if (landingFile === undefined) throw new Error("Expected the landing record's file.");
+    rmSync(path.join(hooks, landingFile));
+    equal(await observe(), null, "an accepted delivery whose landing record is gone says nothing");
   } finally {
     await cleanupDeliveryWorkspaceFixture(landedFixture);
   }

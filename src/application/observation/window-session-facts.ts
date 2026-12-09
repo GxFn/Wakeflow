@@ -76,6 +76,11 @@ export interface WindowSessionIndex {
   /** B14：会话所在进程启动时的制品；找不到进程启动记录为 null。 */
   readonly runtimeOf: (sessionId: string) => Readonly<WindowSessionRuntime> | null;
   /**
+   * 会话的开始记录只说它在一个已经在跑的进程里接着另一个会话（清空、压缩），没有一次装载运行时的开始：它不是新启动
+   * 的。只在有开始记录的会话上问：登记与换绑的准入要求那条记录（`hook-evidence-missing`）。
+   */
+  readonly continuesInProcess: (sessionId: string) => boolean;
+  /**
    * 会话所在的进程后来接着跑的另一个、没有绑定、还没结束的会话（清空或会话内的 `/resume`）；没有、进程号缺、那次
    * 开始是一个新进程、或那个会话已经结束时为 null。
    */
@@ -266,6 +271,7 @@ export function createWindowSessionFactsBuilder(maximum: number): WindowSessionF
             ? null
             : (state.runtimeStart.get(runtimeSession)?.runtime ?? null);
         },
+        continuesInProcess: (sessionId: string) => !loadsRuntime(sessionId),
         movedOnFrom: (sessionId: string, boundSessionIds: ReadonlySet<string>) =>
           movedOnIn(state, built, sessionId, boundSessionIds),
       });
@@ -280,5 +286,6 @@ export const NO_WINDOW_SESSION_FACTS: Readonly<WindowSessionIndex> = Object.free
   conversed: () => false,
   attentionOf: () => null,
   runtimeOf: () => null,
+  continuesInProcess: () => false,
   movedOnFrom: () => null,
 });

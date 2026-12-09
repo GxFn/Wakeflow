@@ -342,6 +342,9 @@ const READS: readonly Read[] = [
     "artifactVersion",
   ]),
   R("conversed", FACTS, BOTH, ["bound"], "user-prompt-submit"),
+  // 登记与换绑的结果只在新会话是新起的进程时列出启动取值（1.4.12 E3b）：读要登记的那个会话（这时还没绑定）的开始
+  // 记录有没有一条起进程的；Codex 不报来源，没有来源算起进程。
+  R("launch values at relaunch", FACTS, BOTH, ["unbound"], "session-start", [], ["startSource"]),
   R("host awaits the user", FACTS, CLAUDE, ["bound"], "notification", ["notificationType"]),
   // 沿清空接替链取记录：链上有绑定的会话，也有没被认下的前任与认下之前的接替（没有绑定的时段）。
   R("session choices: mode", CHOICES, CLAUDE, ["bound", "unbound"], "any", ["permissionMode"]),

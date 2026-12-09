@@ -34,10 +34,9 @@ const showsBlockingScreen = (facts: WindowFacts) =>
   ["dialog", "menu", "input-not-empty"].includes(screenOf(facts));
 
 /**
- * 这样的窗口不按屏幕请使用者的情形：每条是表里先于"在等使用者"的一行，按表的次序，写明它给的判断与为什么。其中
- * `cleared-holding-work-returns` 与 `stale-nothing-in-flight` 是登记了的产品缺口，不是想要的行为（1.4.12 T0a 的复看，
- * 维护者登记给批次 E3）。例外里的窗口若已按屏幕请使用者，这条例外就不再需要，测试因此失败：E3 修好它们时这两条
- * 必须删掉。
+ * 这样的窗口不按屏幕请使用者的情形：每条是表里先于"在等使用者"的一行，按表的次序，写明它给的判断与为什么。例外里的
+ * 窗口若已按屏幕请使用者，这条例外就不再需要，测试因此失败。T0a 的复看登记的两条产品缺口（被清空而持有认领时
+ * 回到原对话、过期而没有在做的活时不用动）在 1.4.12 E3b 修好，它们的例外随之删掉。
  */
 const BLOCKING_SCREEN_EXCEPTIONS: readonly {
   readonly name: string;
@@ -69,31 +68,40 @@ const BLOCKING_SCREEN_EXCEPTIONS: readonly {
       facts.cleared && facts.claimHeld && facts.transport.clearedSessionReturn !== "helper",
   },
   {
-    name: "cleared-holding-work-returns",
-    condition: "cleared",
-    action: "return-to-session",
-    why: "registered gap (E3): cleared and holding a claim where the helper returns: return-to-session on the blocking screen, which the helper refuses with window-busy",
-    when: (facts) =>
-      facts.cleared && facts.claimHeld && facts.transport.clearedSessionReturn === "helper",
-  },
-  {
     name: "switched",
     condition: "switched",
     reason: "session-switched",
     why: "the window runs another conversation: the user is asked about that",
     when: (facts) => facts.switched,
   },
-  {
-    name: "stale-nothing-in-flight",
-    condition: "stale",
-    action: "none",
-    why: "registered gap (E3): stale on a transport that moves on at the host's next message, with no delivered work in flight: none (window-judgment.ts:252-253), where the same window not stale is asked",
-    when: (facts) =>
-      facts.stale &&
-      facts.transport.restartInPlace !== "helper" &&
-      !(facts.claimHeld && facts.delivery?.landing != null && !facts.delivery.resultImported),
-  },
 ];
+
+/**
+ * 手里的投递落没落地定的性质（1.4.12 E3b）：一句继续的话只给已落地而结果没导入的投递，这样的投递被带回来时总带上
+ * 它；撤回只给检出没了、读得出而没落地的投递；请使用者的那个新原因只在检出没了的那一行。
+ */
+function deliveredWorkViolation(
+  facts: WindowFacts,
+  { condition, action, reason }: WindowVerdict,
+): string | null {
+  const workInFlight =
+    facts.claimHeld && facts.delivery?.landing != null && !facts.delivery.resultImported;
+  if (
+    ["recover-session-and-continue", "return-to-session", "continue"].includes(action) &&
+    !workInFlight
+  )
+    return "the continue phrase only for a landed delivery whose result is not in";
+  if (["recover-session", "return-to-session-quietly"].includes(action) && workInFlight)
+    return "landed work whose result is not in comes back with the continue phrase";
+  if (
+    action === "withdraw-delivery-and-launch" &&
+    (condition !== "checkout-missing" || facts.delivery === null || facts.delivery.landing !== null)
+  )
+    return "withdraw only a delivery that has not landed by readable facts, where the checkout is gone";
+  if (reason === "checkout-missing-holding-work" && condition !== "checkout-missing")
+    return "checkout-missing-holding-work only where the checkout is gone";
+  return null;
+}
 
 /** 横跨各行的性质：违反时给出名字，否则为 null。 */
 function violation(
@@ -121,6 +129,7 @@ function violation(
       "continue",
       "adopt-session",
       "return-to-session",
+      "return-to-session-quietly",
       "restart-in-place",
       "wait-for-turn",
     ].includes(action)
@@ -130,14 +139,18 @@ function violation(
     !facts.claimHeld &&
     [
       "release-claim-and-launch",
+      "withdraw-delivery-and-launch",
       "recover-session-and-continue",
       "continue",
       "return-to-session",
+      "return-to-session-quietly",
     ].includes(action)
   )
     return "no claim, no action that carries or releases one";
-  if (facts.claimHeld && ["launch-and-bind", "recover-session", "adopt-session"].includes(action))
+  if (facts.claimHeld && ["launch-and-bind", "adopt-session"].includes(action))
     return "a held claim is never dropped silently";
+  const delivered = deliveredWorkViolation(facts, { condition, action, reason });
+  if (delivered !== null) return delivered;
   if (action === "continue") {
     const delivery = facts.delivery;
     const quietLanded =
@@ -166,7 +179,7 @@ function violation(
       return "restart in place only a window that is not busy and not waiting for the user";
   }
   if (
-    action === "return-to-session" &&
+    ["return-to-session", "return-to-session-quietly"].includes(action) &&
     facts.transport.restartInPlace !== "helper" &&
     facts.transport.clearedSessionReturn !== "helper"
   )
@@ -209,4 +222,29 @@ test("窗口判断在事实乘积上穷举：横跨各行的性质处处成立�
     [...seen.blocking].sort(),
     ["asks", ...BLOCKING_SCREEN_EXCEPTIONS.map((entry) => entry.name)].sort(),
   );
+});
+
+test("投递说不出与读得出而没落地只在检出没了的那一行分开：撤回换成请使用者，别的行不动（1.4.12 E3b：发出去而结局未定读成说不出）", () => {
+  let moved = 0;
+  for (const facts of product()) {
+    if (!facts.claimHeld || facts.delivery === null || facts.delivery.landing !== null) continue;
+    const readable = judgeWindow(facts);
+    const unread = judgeWindow({ ...facts, delivery: null });
+    const pair = [readable, unread].flatMap(({ condition, action, reason }) => [
+      condition,
+      action,
+      reason,
+    ]);
+    if (pair.slice(0, 3).every((value, index) => value === pair[index + 3])) continue;
+    deepEqual(pair, [
+      "checkout-missing",
+      "withdraw-delivery-and-launch",
+      null,
+      "checkout-missing",
+      "ask-user",
+      "checkout-missing-holding-work",
+    ]);
+    moved += 1;
+  }
+  equal(moved > 0, true, "the checkout-missing row is reached");
 });

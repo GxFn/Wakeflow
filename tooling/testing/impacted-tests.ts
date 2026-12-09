@@ -106,10 +106,12 @@ const RESOURCE_EDGES: readonly Readonly<{
   {
     // 按路径直接读 Schema 源文件的测试（线上 Schema 自包含、请求的成员清单）不经任何导入：Schema 一动就带上
     // 它们。1.4.8 第 1 批给两个决定请求加了成员，各批的第 0 档都没选到钉着成员清单的那个测试，整门才红
-    // （gate-log §13.330）。
+    // （gate-log §13.330）。点名的是目录本身，不带结尾的斜杠：走整棵目录的测试写 `"src/contracts/schemas"`，带着
+    // 斜杠时选不到它们——1.4.12 N1 给状态结果加了一条带标识的标签规则，钉着标识规则的那个测试从那时起是红的，
+    // 到 E2a 的选择集大到带上它才看见（gate-log §13.371）。
     pattern: /^src\/contracts\/schemas\//u,
     owners: [],
-    mention: "src/contracts/schemas/",
+    mention: "src/contracts/schemas",
   },
   {
     // `wf live` 与 `wf metrics` 不导入 `src/`，而是按路径从制品加载运行时的模块：`src/` 里这些模块改名或改签名，

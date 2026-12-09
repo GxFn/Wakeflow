@@ -383,6 +383,12 @@ test("按路径直接读 Schema 源文件的测试不经任何导入：Schema �
     "tests/codegen/wire-schema.test.ts",
     'const request = readSchema("src/contracts/schemas/entrypoints/example-request.schema.json");\n',
   );
+  // 走整棵目录的测试点名的是目录本身，没有结尾的斜杠（gate-log §13.371）。
+  write(
+    root,
+    "tests/contracts/schema-walk.test.ts",
+    'const SCHEMA_ROOT = path.join(process.cwd(), "src/contracts/schemas");\n',
+  );
   write(
     root,
     "src/contracts/schemas/entrypoints/example-request.schema.json",
@@ -399,6 +405,7 @@ test("按路径直接读 Schema 源文件的测试不经任何导入：Schema �
   );
   const selection = selectImpactedTests(root);
   ok(selection.tests.includes("tests/codegen/wire-schema.test.ts"));
+  ok(selection.tests.includes("tests/contracts/schema-walk.test.ts"));
   // Schema 的改动照旧建议整门：这条边只是不让第 0 档漏掉最直接的那几个测试。
   equal(selection.fullGateRecommended, true);
 });

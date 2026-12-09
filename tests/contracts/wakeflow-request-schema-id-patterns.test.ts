@@ -55,6 +55,24 @@ function hostTextRule(prefix: string): DomainParser {
   };
 }
 
+/**
+ * 带着标识的标签：整条不是标识，生成器照旧留成 `string`，这是对的——它不是谁的品牌。这样的规则逐字登记在这里，
+ * 嵌着的那一段必须是有领域解析器的 `<prefix>_<UUID v4>`，并在同一组边界样本上与解析器判定相同。Schema 里出现
+ * 没登记的写法时测试失败：加一条登记，不放宽下面的规则。
+ *
+ * 验收条目的标签（`demandFrontier.uncovered`，1.4.12 N1）：源需求的写 `ac-N`，supplement 包的写
+ * `<requirementId>/ac-N`（`demand-acceptance-coverage.ts`）。
+ */
+const EMBEDDED_ID_LABELS: ReadonlyMap<
+  string,
+  Readonly<{ prefix: string; plain: string; around: (id: string) => string }>
+> = new Map([
+  [
+    `^(requirement_${UUID_V4_CORE}/)?ac-[1-9][0-9]{0,2}$`,
+    { prefix: "requirement", plain: "ac-1", around: (id: string) => `${id}/ac-1` },
+  ],
+]);
+
 /** 生成器的推断不进这些关键字（数据或只做判定的子树）；这里收集的范围与它相同。 */
 const SKIPPED_KEYWORDS: ReadonlySet<string> = new Set([
   "const",
@@ -155,7 +173,24 @@ test("every UUID-shaped pattern in every Schema is <prefix>_<UUID v4> or the bar
   const uuidSites = SITES.filter((site) => site.pattern.includes("[0-9a-f]{8}-"));
   ok(uuidSites.length > 0);
   const prefixes = new Set<string>();
+  const labels = new Set<string>();
   for (const site of uuidSites) {
+    const label = EMBEDDED_ID_LABELS.get(site.pattern);
+    if (label !== undefined) {
+      labels.add(site.pattern);
+      equal(site.type, "string", `${site.where}: a label pattern sits on a string node`);
+      const parseEmbedded = DOMAIN_RULES.get(label.prefix);
+      ok(parseEmbedded !== undefined, `${site.where}: no domain rule for "${label.prefix}"`);
+      ok(schemaAccepts(site.pattern, label.plain), `${site.where}: ${label.plain}`);
+      for (const sample of idSamples(label.prefix)) {
+        equal(
+          schemaAccepts(site.pattern, label.around(sample)),
+          domainAccepts(parseEmbedded, sample),
+          `${site.where}: ${JSON.stringify(label.around(sample))}`,
+        );
+      }
+      continue;
+    }
     const match = /^\^(?:([a-z][a-z-]*(?:_[a-z][a-z-]*)*)_)?(.*)\$$/u.exec(site.pattern);
     equal(match?.[2], UUID_V4_CORE, `${site.where}: the UUID part is the lowercase UUID v4 rule`);
     // 只有 pattern 的节点也接受非字符串；生成器给品牌要求 `type: "string"`。
@@ -177,6 +212,9 @@ test("every UUID-shaped pattern in every Schema is <prefix>_<UUID v4> or the bar
   for (const prefix of HOST_TEXT_PREFIXES) ok(prefixes.has(prefix), `Schemas carry ${prefix}_ ids`);
   for (const prefix of ["", "maintenance_operation", "window_binding"]) {
     ok(prefixes.has(prefix), `Schemas carry "${prefix}" ids`);
+  }
+  for (const pattern of EMBEDDED_ID_LABELS.keys()) {
+    ok(labels.has(pattern), `Schemas carry the label rule ${pattern}`);
   }
 });
 

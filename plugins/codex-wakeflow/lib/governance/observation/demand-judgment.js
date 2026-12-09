@@ -497,6 +497,6 @@ export function judgeDemand(records) {
         criteria: Object.freeze(criteria.map((entry) => entry.judgment)),
         attention: Object.freeze(attention),
         acceptsBeforeJudgmentFacts: drafts.filter((draft) => draft.accepting !== null && !draft.accepting.knowsJudgmentFacts).length,
-        answersRecorded: answersRecordedOf(records),
+        answersRecorded: Math.max(0, answersRecordedOf(records) - (records.answersShownEarlier ?? 0)),
     });
 }

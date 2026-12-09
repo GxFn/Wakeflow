@@ -218,6 +218,17 @@ function evidenceRecordOf(source) {
             }),
     });
 }
+/** 流修订不大于 `revision` 的使用者回答：回答过的升级，加带着回答的搁置解除。 */
+function answersThrough(history, revision) {
+    const escalations = history.decisionRecords.filter((source) => source.sourceEvent.streamRevision <= revision).length;
+    const parks = history.targetReviewDecisions.filter((source) => {
+        const basis = source.decision.resumption?.basis;
+        return (source.sourceEvent.streamRevision <= revision &&
+            basis?.kind === "condition-cleared" &&
+            (basis.userAnswer ?? null) !== null);
+    }).length;
+    return escalations + parks;
+}
 function within(context, source) {
     return source.sourceEvent.streamRevision <= context.cut;
 }
@@ -350,5 +361,8 @@ export function demandJudgmentRecordsOf(history, options = {}) {
             .filter((source) => within(context, source))
             .map((source) => source.decision.escalationEventId)),
         criteria: options.criteria === undefined ? null : Object.freeze([...options.criteria]),
+        ...(options.answersShownThrough === undefined
+            ? {}
+            : { answersShownEarlier: answersThrough(history, options.answersShownThrough) }),
     });
 }

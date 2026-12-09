@@ -86,12 +86,15 @@ file. Never hand-edit it or trust a remembered value; read it back through a too
   wider than 0700 / 0600 in a safe way (a `chmod -R go+rX`, a Finder `.DS_Store`), the preview's plan
   is a `WakeflowPrivateModeConvergencePlan` (counts and areas) and `next` names you as its owner: it only
   restores permission bits, so apply it without asking, then preview again; the user confirms that next plan. The same holds for a reconcile whose plan only reinstalls Wakeflow's own published files or completes its private protocol directories (every step a `statusline-asset`, `tmux-asset`, `desktop-asset` or `core:local-protocol`, the plan after a plugin update) and for one whose plan has no step (it only rewrites Wakeflow's own status pages): `next.owner` is `controller`, apply it without asking and say afterwards what was reinstalled or refreshed. Any other step in the plan puts the apply back with the user.
-  A private node another user owns, that group or others can write, or that
-  is a symlink is reported as `private-mode-unsafe:<area>` and never touched,
-  and the other intents refuse with `private-mode-drift` until reconcile has
-  run; `wakeflow_verify` names the same areas in its `local-layout` gate. A
-  hand-edited block, a foreign file where a Wakeflow directory belongs, or an
-  unreadable projection is reported as a blocker and never overwritten.
+  A private node that is a symlink or special file, another user's, writable by
+  group or others, short of owner bits or carrying setuid, setgid or sticky bits
+  is reported as `private-mode-unsafe:<area>` and never touched, and the other
+  intents refuse with `private-mode-drift` until reconcile has run; `wakeflow_verify`
+  names the same areas in its `local-layout` gate. A hand-edited block, a foreign
+  file where a Wakeflow directory belongs, or an unreadable projection is a
+  blocker, never overwritten. The way out is the user's; tell them: move their
+  own text out of the block and delete it with its two marker lines, move or delete
+  the foreign file or the projection, fix the unsafe node. Reconcile then writes Wakeflow's.
   After any apply, the no-op one included, Wakeflow re-renders the pages
   people read: the board index and the ledger's `history.md` in the workspace
   language, plus the page of every archived Demand that has none yet. So one

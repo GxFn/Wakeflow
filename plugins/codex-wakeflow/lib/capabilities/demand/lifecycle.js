@@ -22,10 +22,10 @@ import { readArchivedDemandJudgment } from "../../governance/observation/archive
 import { renderDemandAttention, renderUnavailableDemandAttention, } from "../../governance/observation/demand-attention-text.js";
 import { refreshLedgerReadingPagesQuietly } from "../../governance/observation/ledger-reading-pages.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
-import { demandArchivePageRef, demandArchiveRef } from "../../kernel/layout.js";
+import { demandArchivePageRef, demandArchiveRef, demandArchiveStreamRevision, } from "../../kernel/layout.js";
 import { DEMAND_RECOVERY_TOOLS } from "../../kernel/next-projection.js";
 import { archiveRequirementClaim, claimRequirementPackage, readRequirementClaimState, reclaimRequirementPackage, refreshRequirementBoardIndexQuietly, replaceRequirementClaimStateFile, withdrawRequirementClaim, } from "../../governance/ledger/requirement-board.js";
-import { createArchiveManifest, findLatestDemandArchive, mapFoundationError, readArchivePayload, readDemandRootSnapshot, readPayloadFiles, restoreDemandRoot, retireDemandRoot, sealDemandArchive, settleAbsentDemandRoot, settleSealedArchive, payloadTexts, } from "./archive.js";
+import { archiveManifestIssue, createArchiveManifest, findLatestDemandArchive, listDemandArchiveRefs, mapFoundationError, readArchivePayload, readDemandArchiveAt, readDemandRootSnapshot, readPayloadFiles, restoreDemandRoot, retireDemandRoot, sealDemandArchive, settleAbsentDemandRoot, settleSealedArchive, payloadTexts, } from "./archive.js";
 import { closeSliceContext, demandRootExists, nextAfterMutation, now, openDemandHandle, openSliceContext, releaseDemandHandle, } from "./context.js";
 import { OperationAbortedError, signalOptions } from "../../foundation/node/abort-signal.js";
 import { WAKEFLOW_DEMAND_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
@@ -34,7 +34,30 @@ import { demandWindowIds } from "../../governance/demand/demand-verify-gates.js"
 import { deleteLifecycleJournal, writeLifecycleJournal } from "./lifecycle-journal.js";
 import { activeDemandOnPod, loadPackage } from "./service.js";
 import { evaluateVerifyGates, } from "../../governance/demand/demand-verify-gates.js";
-const NO_TERMINAL_FACTS = Object.freeze({ verify: null, archiveRef: null });
+const NO_TERMINAL_FACTS = Object.freeze({
+    verify: null,
+    archiveRef: null,
+    earlierArchive: null,
+});
+/**
+ * 续接过的 Demand 的上一份归档（计划的修订之前最新的那一份）读不读得出：读不出时报出它与原因，读得出或没有为
+ * null（L10 DE2）。完成与取消对更早的修订只读冲突检查要的名字，这一次读只为了在结果里说出损坏。
+ */
+async function earlierArchiveIssueOf(context, archives, archiveRef, afterCommit = false) {
+    const earlier = archives.filter((ref) => ref < archiveRef).at(-1);
+    if (earlier === undefined)
+        return null;
+    try {
+        const issue = await archiveManifestIssue(context.ledgerRoot, earlier, context.signal);
+        return issue === null ? null : Object.freeze({ archiveRef: earlier, issue });
+    }
+    catch (error) {
+        // 提交之后终态已经落下、日志已经删掉：读不出只报出，结果不因它失败；预览照旧拒绝。
+        if (!afterCommit || !(error instanceof WakeflowError))
+            throw error;
+        return Object.freeze({ archiveRef: earlier, issue: "archive-manifest-unreadable" });
+    }
+}
 function planDigest(plan) {
     return computeCanonicalJsonSha256Digest(plan, "$plan");
 }
@@ -257,13 +280,19 @@ async function planTerminal(context, input) {
         signal: context.signal,
     });
     const archiveRef = demandArchiveRef(demandId, loaded.aggregate.streamRevision + 1);
-    const facts = Object.freeze({ verify, archiveRef });
-    const existingArchive = await findLatestDemandArchive(context.ledgerRoot, demandId, context.signal);
+    // 冲突检查只要名字：更早修订的清单坏了不挡完成与取消，只在结果里报出（L10 DE2）。
+    const archives = await listDemandArchiveRefs(context.ledgerRoot, demandId, context.signal);
+    const facts = Object.freeze({
+        verify,
+        archiveRef,
+        earlierArchive: await earlierArchiveIssueOf(context, archives, archiveRef),
+    });
     const blockers = deriveTerminalBlockers({
         action: input.action,
         lifecycle: state.lifecycle,
         awaitingDecision: state.awaitingDecision !== undefined,
         postAcceptanceStage: route === null ? "unavailable" : route.nextStage.status,
+        planningRequired: state.continuation?.planningRequired === true,
         demandId,
         claim: claim?.state ?? null,
         pendingReviews: pendingReviewTargets(state),
@@ -275,7 +304,7 @@ async function planTerminal(context, input) {
                 ...textPrivacyBlockers("reason", input.reason),
                 ...cancellationReasonBlockers(demandId, input.reason),
             ],
-        archiveConflict: existingArchive !== null && existingArchive.archiveRef === archiveRef,
+        archiveConflict: archives.includes(archiveRef),
         supplementClaims: supplements.map(({ lineage, claim: attached }) => ({
             requirementId: lineage.requirementId,
             claim: attached?.state ?? null,
@@ -612,16 +641,28 @@ async function applyTerminalLocked(context, plan, verify, disposition) {
  * 日志之前刷新（B21 后续）：删日志是事务最后一个落盘步骤，进程死在它之前，日志还在、status 点名 recover，
  * recover 再刷新一次；死在它之后，页面已经是新的。都是自愈的派生物，写不成不报失败。投影借外壳那一轮静默
  * 刷新的写法（`afterMutationRefresh`，空的变更）；外壳在调用返回之后照样再刷新一次，多一轮观察，内容相同。
+ * 三样各自的静默版本会上抛一部分错误（看板索引除争用外都上抛，另两样上抛 `unexpected` 与非 Wakeflow 的错误）：
+ * 在这里它们停不住事务（1.4.12 E2a，L10 D2）——否则日志删不掉，recover 每次重放到同一处。没写成的页面
+ * 留着不是当前的，下一次刷新再写；只有中止照常上抛。
  */
 async function refreshDerivedPagesQuietly(context, demandId) {
     const language = context.snapshot.model.presentation.language;
-    await refreshRequirementBoardIndexQuietly(context.root, context.signal, language);
-    await refreshLedgerReadingPagesQuietly(context.ledgerRoot, {
+    const quietly = async (refresh) => {
+        try {
+            await refresh();
+        }
+        catch (error) {
+            if (error instanceof OperationAbortedError)
+                throw error;
+        }
+    };
+    await quietly(() => refreshRequirementBoardIndexQuietly(context.root, context.signal, language));
+    await quietly(() => refreshLedgerReadingPagesQuietly(context.ledgerRoot, {
         language,
         preferDemandId: demandId,
         ...signalOptions(context.signal),
-    });
-    await afterMutationRefresh(context.root, context.signal, async () => undefined);
+    }));
+    await quietly(() => afterMutationRefresh(context.root, context.signal, async () => undefined));
 }
 /**
  * 步骤 3 到最后：需求包置终态、（取消）释放工作声明、删活动根、安静地刷新页面、删日志。照日志应用或重放
@@ -693,9 +734,14 @@ async function settleTerminalAndArchive(context, plan, verify) {
  * 它在即说明终态事件已提交、归档已封；之后的步骤不再依赖活动根，残根按日志授权清除。
  */
 async function sealedArchiveOfPlan(context, plan) {
-    const located = await findLatestDemandArchive(context.ledgerRoot, plan.demandId, context.signal);
-    if (located === null)
+    // 只读计划自己的那一份（L10 DE2）：更早修订的清单与这次事务无关。它的目录在而清单不在照旧拒绝。
+    const archiveRef = demandArchiveRef(plan.demandId, plan.expectedStreamRevision + 1);
+    const archives = await listDemandArchiveRefs(context.ledgerRoot, plan.demandId, context.signal);
+    if (!archives.includes(archiveRef))
         return null;
+    const located = await readDemandArchiveAt(context.ledgerRoot, archiveRef, context.signal);
+    if (located === null)
+        fail("precondition-failed", "archive-manifest-missing", "$archive");
     const manifest = located.manifest;
     const bound = manifest.demandId === plan.demandId &&
         manifest.outcome === (plan.action === "complete" ? "completed" : "cancelled") &&
@@ -1046,15 +1092,19 @@ function isUnavailableArchiveRead(error) {
     return error instanceof ModuleError || errorReasonOf(error) !== null;
 }
 /**
- * 完成的返回里"需要你看的"（1.4.8）：从刚封好的归档读回历史算这条 Demand 的判断——完成、恢复与找到归档已封的
- * 应用都只有归档可读，所以三者的回答相同。完成不是确认点，最后一次接受可能同一个调用里就归档；Controller 的收尾
- * 汇报原样列出这几行，再给页面的位置（相对账本根）。归档读不回时是 `unavailable`，完成照样成立。
+ * 完成与取消的返回里"需要你看的"（1.4.8；取消 1.4.12 批 E2a，L10 G1）：从刚封好的归档读回历史算这条 Demand 的
+ * 判断——完成、恢复与找到归档已封的应用都只有归档可读，所以三者的回答相同。收尾不是确认点，最后一次接受可能同一个
+ * 调用里就归档；Controller 的收尾汇报原样列出这几行，再给页面的位置（相对账本根）。续接过的 Demand 只数上一次收尾
+ * 之后记下的回答（上一份归档的名字就是那次终态提交的流修订）。归档读不回时是 `unavailable`，收尾照样成立。这个界只靠
+ * 归档的名字、不另存：手动删掉的上一份归档让它那几个回答再数一次，上一次收尾没给出数（`unavailable`、1.4.8 之前
+ * 的完成）时它之前的回答从此不数。
  */
-async function completionAttention(context, outcome) {
+async function closingAttention(context, outcome, archives) {
     const language = context.snapshot.model.presentation.language;
     const page = demandArchivePageRef(outcome.archive.archiveRef);
+    const earlier = archives.filter((ref) => ref < outcome.archive.archiveRef).at(-1);
     try {
-        const judgment = await readArchivedDemandJudgment(context.ledgerRoot, outcome.archive.archiveRef, context.signal);
+        const judgment = await readArchivedDemandJudgment(context.ledgerRoot, outcome.archive.archiveRef, context.signal, earlier === undefined ? {} : { answersShownThrough: demandArchiveStreamRevision(earlier) });
         const rendered = renderDemandAttention({
             items: judgment.attention,
             language,
@@ -1098,22 +1148,25 @@ function terminalSpec(action, kinds) {
                     ? null
                     : { observationDigest: facts.verify.observationDigest, gates: facts.verify.gates },
                 archiveRef: facts.archiveRef,
+                ...(facts.earlierArchive === null ? {} : { earlierArchive: facts.earlierArchive }),
             }),
-            mutation: async (context, { outcome }) => ({
-                body: {
-                    disposition: outcome.disposition,
-                    demandId: outcome.demandId,
-                    terminalEvent: outcome.terminalEvent,
-                    archive: outcome.archive,
-                    package: outcome.package,
-                    releasedClaims: outcome.releasedClaims,
-                    // 取消的结果有自己的 Schema，不带这一项；被取消的 Demand 由归档页列出同一节。
-                    ...(action === "complete"
-                        ? { attention: await completionAttention(context, outcome) }
-                        : {}),
-                },
-                next: await nextAfterMutation(context, outcome.demandId),
-            }),
+            mutation: async (context, { outcome }) => {
+                const archives = await listDemandArchiveRefs(context.ledgerRoot, outcome.demandId, context.signal);
+                const earlierArchive = await earlierArchiveIssueOf(context, archives, outcome.archive.archiveRef, true);
+                return {
+                    body: {
+                        disposition: outcome.disposition,
+                        demandId: outcome.demandId,
+                        terminalEvent: outcome.terminalEvent,
+                        archive: outcome.archive,
+                        package: outcome.package,
+                        releasedClaims: outcome.releasedClaims,
+                        attention: await closingAttention(context, outcome, archives),
+                        ...(earlierArchive === null ? {} : { earlierArchive }),
+                    },
+                    next: await nextAfterMutation(context, outcome.demandId),
+                };
+            },
         },
     };
 }

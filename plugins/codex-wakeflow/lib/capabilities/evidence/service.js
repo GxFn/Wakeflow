@@ -3,7 +3,7 @@ import { ModuleError } from "../../foundation/error/module-error.js";
 import { readStableRootResourceTree, StableResourceTreeReadError, } from "../../foundation/filesystem/stable-resource-tree-read.js";
 import { parseByteCount } from "../../foundation/numeric/byte-count.js";
 import { deriveDemandRouteNext } from "../../governance/controller/demand-controller-route.js";
-import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandOperationAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
+import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, failDemandOperationContext, failIfDemandArchived, openDemandOperationAuthorityContext, } from "../../governance/demand/demand-operation-authority-context.js";
 import { DemandEventSourcingRepository } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { ManagedEvidenceCapturePlanningService, ManagedEvidenceCapturePlanningServiceError, } from "../../governance/evidence-publication/managed-evidence-capture-planning-service.js";
 import { ManagedEvidencePublicationApplicationService, ManagedEvidencePublicationApplicationServiceError, } from "../../governance/evidence-publication/managed-evidence-publication-application-service.js";
@@ -236,6 +236,10 @@ async function planEvidence(context, request) {
         });
     }
     catch (error) {
+        // 计划先打开 Demand：已归档（或取消）的 Demand 在这里得到 `demand-archived` 与结局（1.4.12 E2a，L10 D1）。
+        if (error instanceof ManagedEvidenceCapturePlanningServiceError) {
+            await failIfDemandArchived(context.root, demandId, error, "$request.demandId", context.options.signal);
+        }
         mapPlanningError(error);
     }
     if (preview.status === "blocked") {

@@ -1,7 +1,7 @@
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 import { fail } from "../../kernel/error.js";
 import { deriveDemandCommitId } from "../../kernel/ids.js";
-import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, failDemandOperationContext, openDemandOperationAuthorityContext, } from "./demand-operation-authority-context.js";
+import { closeDemandOperationAuthorityContext, DemandOperationAuthorityContextError, failDemandOperationContext, failIfDemandArchived, openDemandOperationAuthorityContext, } from "./demand-operation-authority-context.js";
 import { DemandEventSourcingCommandHandlerError, executeDemandEventSourcingCommand, } from "./event-sourcing/demand-event-sourcing-command-handler.js";
 import { DemandEventSourcingRepository, DemandEventSourcingRepositoryError, } from "./event-sourcing/demand-event-sourcing-repository.js";
 import { upcastDemandEventSourcingStoredEvent } from "./event-sourcing/demand-event-sourcing-upcaster.js";
@@ -13,6 +13,7 @@ export async function openDemandToolAuthority(root, demandId, signal) {
     }
     catch (error) {
         if (error instanceof DemandOperationAuthorityContextError) {
+            await failIfDemandArchived(root, demandId, error, "$request.demandId", signal);
             failDemandOperationContext(error, "$request.demandId");
         }
         throw error;

@@ -131,7 +131,7 @@ Wakeflow knows, the user's own. Status names it `window-session-switched`,
 owned by the user, when its hook records can tell, and
 `wakeflow_prepare_delivery` and a re-arm for that window are then refused
 with the same reason. Deliver nothing to it and do not restart, resume or
-relaunch it - not even when it also reads `stale`, though verify still counts
+relaunch it - not even when it also reads `stale`, and verify does not count
 it in `windows-stale:<n>` - until the user has answered. Tell the user which
 window it is, that it is running another conversation, and that the choice is
 theirs; do not switch it back on your own. It holds up nothing else: go on
@@ -242,11 +242,11 @@ that the window's MCP or instructions reloaded. Each bound window's `runtime`
 therefore carries one of three states. `stale` means its latest `session-start`
 record was written by an observer older than the installed artifact: that
 session started under the previous plugin and has not restarted since. Where you
-restart windows, strict verification counts these as `windows-stale:<n>`, fails the
+restart windows, strict verification counts those you restart as `windows-stale:<n>`, fails the
 `runtime-artifact` gate and names `window-artifact-stale` in `next`. Status `nextActions` routes
 each stale window, so do not probe them: `stale-window-resume` (its session holds a prompt record:
 restart it in place) or `stale-window-relaunch` (it never conversed: a fresh window replaces it); that window's inspect gives the steps.
-A stale window that runs another conversation is routed `window-session-switched` instead: it stays the user's, so the count can exceed the stale-window routes.
+A stale window that runs another conversation is routed `window-session-switched` instead: it stays the user's and the count leaves it out.
 Where the host restarts a session on its next turn they are `windows-refresh-pending:<n>` on a passing gate.
 `unverified` is the state of every bound window that is not stale - a start
 record never proves a reload, so a window just restarted on the current
@@ -368,7 +368,7 @@ Projections are deterministic rewrites. A projection file edited by hand is no
 longer overwritten but reported: not a failure to repair, the edit respected. A
 window's runtime projection that is missing or stale is different - verify
 names the window in its `window-runtime-projection` gate and reconcile rebuilds
-it; only an unreadable one stays reported.
+it; an unreadable one is only reported, and it holds the whole reconcile back.
 
 `hostAssets` lists the files Wakeflow published per host (on Claude Code the
 window helper of the workspace's transport, `tmux.mjs` or `desktop.mjs`, and

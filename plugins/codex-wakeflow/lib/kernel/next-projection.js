@@ -81,6 +81,7 @@ export const NEXT_FRONTIER_TABLE = Object.freeze({
         tool: "wakeflow_complete_demand",
     },
     "decision-required": { owner: "user", tool: "wakeflow_continue_demand" },
+    // 1.4.12 起没有产出者（归档之后没有 Controller 的下一步）；留着让 1.4.12 之前写下的用量行照旧读得出。
     "demand-continuation": {
         owner: "controller",
         tool: "wakeflow_continue_demand",
@@ -126,6 +127,14 @@ export const NEXT_FRONTIER_TABLE = Object.freeze({
     // 一个 Demand 的规划事实读不出（需求或 supplement 的成员核对不上、活目标的包不在，1.4.12 批 N1）：路由不带
     // 它们建，下一步是去 verify 看哪一处读不出；阻塞项带读不出的原因。
     "planning-facts-unreadable": { owner: "controller", tool: "wakeflow_verify" },
+    // status 读不出一个活动 Demand（根打不开、没有路线，又没有恢复记录）或整个 demands / board 域（1.4.12 批 E2a）：
+    // 不是空闲；下一步是去 verify 看哪一处读不出，再告诉使用者。
+    "demand-unavailable": { owner: "controller", tool: "wakeflow_verify" },
+    "domain-unavailable": { owner: "controller", tool: "wakeflow_verify" },
+    // 派生页面被手改或不是私有的普通文件（status 的 `projection.wayOut` 说出路）：维护修不了，归使用者。
+    "projection-page-unsafe": { owner: "user", tool: null },
+    // 父需求撤回了的 supplement 包永远并不进去：由 Design 撤回它或改发给后继（看板条目的 `parentWithdrawal`）。
+    "supplement-stranded": { owner: "user", tool: "wakeflow_publish_requirement" },
 });
 function isWakeflowFrontier(kind) {
     return Object.hasOwn(NEXT_FRONTIER_TABLE, kind);

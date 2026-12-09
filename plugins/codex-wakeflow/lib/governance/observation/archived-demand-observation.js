@@ -60,8 +60,10 @@ export async function readArchivedDemandHistory(ledgerRoot, archiveRef, signal) 
  * 一个归档包的判断（1.4.8）：按单元、按验收条目与"需要你看的"那份清单，连同记下的使用者回答数。读不出时带
  * 原因上抛（调用方把它说成"没算出来"），中止照常上抛。
  */
-export async function readArchivedDemandJudgment(ledgerRoot, archiveRef, signal) {
-    return judgeDemand(demandJudgmentRecordsOf(await readArchivedDemandHistory(ledgerRoot, archiveRef, signal)));
+export async function readArchivedDemandJudgment(ledgerRoot, archiveRef, signal, options = {}) {
+    return judgeDemand(demandJudgmentRecordsOf(await readArchivedDemandHistory(ledgerRoot, archiveRef, signal), options.answersShownThrough === undefined
+        ? {}
+        : { answersShownThrough: options.answersShownThrough }));
 }
 const DEFAULT_SCAN_LIMITS = Object.freeze({
     manifests: ARCHIVED_DEMAND_MANIFEST_SCAN_MAXIMUM,

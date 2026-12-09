@@ -55,7 +55,7 @@ const ENGLISH = {
         demandListed: (count) => `${count} ${plural(count, "thing in this Demand's record needs", "things in this Demand's record need")} your attention:`,
         decisionNone: "This accept leaves nothing in the record that needs the user's attention.",
         decisionListed: (count) => `This accept leaves ${count} ${plural(count, "thing", "things")} in the record that ${plural(count, "needs", "need")} the user's attention; completion lists those the Demand's outcome rests on:`,
-        unavailable: "The archive could not be read back, so this list was not computed; the page lists it once it is rendered.",
+        unavailable: "The archive could not be read back, so this list was not computed; the page lists it at the first refresh that can read the archive.",
         acceptsBefore: (count) => ` ${count} ${plural(count, "accept was", "accepts were")} written before 1.4.8 and ${plural(count, "does", "do")} not record what ${plural(count, "it", "they")} rested on.`,
     },
 };
@@ -84,7 +84,7 @@ const CHINESE = {
         demandListed: (count) => `这条 Demand 的记录里有 ${count} 处需要你看：`,
         decisionNone: "这次接受没有在记录里留下需要使用者看的事。",
         decisionListed: (count) => `这次接受在记录里留下 ${count} 处需要使用者看的事；完成时列出的是 Demand 的结果所依的那些：`,
-        unavailable: "归档没能读回，这份清单没有算出来；页面渲染之后会列出。",
+        unavailable: "归档没能读回，这份清单没有算出来；页面在第一次读得出归档的刷新时列出它。",
         acceptsBefore: (count) => `有 ${count} 个接受决定写于 1.4.8 之前，没有记录凭什么接受。`,
     },
 };

@@ -118,7 +118,11 @@ function lifecycleBlockers(input) {
     if (input.action === "complete") {
         if (input.awaitingDecision)
             blockers.push("awaiting-decision");
-        if (input.postAcceptanceStage !== "completion-preflight") {
+        // 路由此刻点名的是实现任务的规划（`demand-controller-route.ts` 读同一个标志）：阻塞项照它写。
+        if (input.planningRequired === true) {
+            blockers.push("route:implementation-task-planning");
+        }
+        else if (input.postAcceptanceStage !== "completion-preflight") {
             blockers.push(`route:${input.postAcceptanceStage}`);
         }
     }

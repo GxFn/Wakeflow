@@ -110,7 +110,7 @@ export interface ControllerImplementationReviewDecision
   readonly reviewed: Readonly<ControllerReviewedTargetResult>;
   /** Controller 会话对 wake-controller 回调的落地记录；无记录为 null。 */
   readonly callbackLanding: Readonly<ControllerReviewCallbackLanding> | null;
-  /** 目标会话在结果之后的 Stop/turn-complete 记录；accept 必须具备。 */
+  /** 目标会话在结果之后的 Stop/turn-complete/session-end 记录；accept 必须具备。 */
   readonly targetCompletion: Readonly<ControllerReviewTargetCompletion> | null;
   /** accept 一个 needs-review 结果时 Controller 的锚点→托管证据绑定；其它情形为 null（§13.121 D7）。 */
   readonly anchorEvidence: readonly Readonly<ControllerReviewAnchorEvidence>[] | null;

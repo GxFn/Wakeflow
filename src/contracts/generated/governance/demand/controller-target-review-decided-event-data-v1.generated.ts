@@ -40,7 +40,7 @@ landedAt: WakeflowUtcInstantText
 })
 targetCompletion: (null | {
 recordId: string
-event: ("stop" | "turn-complete")
+event: ("stop" | "turn-complete" | "session-end")
 observedAt: WakeflowUtcInstantText
 })
 waitingOn?: ({
@@ -101,7 +101,7 @@ landedAt: WakeflowUtcInstantText
 })
 targetCompletion: (null | {
 recordId: string
-event: ("stop" | "turn-complete")
+event: ("stop" | "turn-complete" | "session-end")
 observedAt: WakeflowUtcInstantText
 })
 waitingOn?: ({

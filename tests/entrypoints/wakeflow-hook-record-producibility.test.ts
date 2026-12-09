@@ -285,6 +285,9 @@ const READS: readonly Read[] = [
     "hostProcessId",
   ]),
   R("completion evidence: turn-complete", COMPLETION, BOTH, ["bound"], "turn-complete"),
+  // 会话自己的结束也算完成证据（1.4.12 E1c）：观察器为每个会话写结束，绑定着的（清空、关窗）与换绑之后不再绑定的
+  // 旧会话、清空链上还没认下的会话都有；读的会话照旧是上面那几个。
+  R("completion evidence: session end", COMPLETION, BOTH, ["bound", "unbound"], "session-end"),
   R("prompts after landing", PROMPTS, BOTH, ["bound"], "user-prompt-submit", [
     "promptDigest",
     "promptPermitIds",

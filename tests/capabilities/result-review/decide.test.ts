@@ -1,8 +1,10 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { test } from "node:test";
+import { WINDOW_STALL_QUIET_MILLISECONDS } from "../../../src/application/observation/window-judgment.js";
 import {
   collectEvidenceReferences,
   deriveCallbackLanding,
+  deriveCompletionQuiet,
   deriveCredentialBlockers,
   deriveDelegatedItemBlockers,
   deriveImplementationAllowedDecisions,
@@ -39,7 +41,8 @@ import type { TestContractStep } from "../../../src/governance/tasking/task-pack
  * 恰为未决步骤（W23；逐步视图的推导本身在 `tests/governance/result/test-step-view.test.ts`）；1.4.8 的三条规则——检查点名的锚点或步骤必须在任务包里、搁置着等使用者的结果由
  * 结束等待的决定带回回答、决定所依的条目必须在需求里；1.4.11 B4 的合同替换——能点名的步骤、产品缺陷优先、选项由
  * Wakeflow 填与两个选项的影响说明；1.4.11 B7b——accept 看范围内的记录而不看标签，out-of-scope 与连续第二次的
- * flaky 也能点名。这里没有 I/O。级别 0（纯逻辑）。
+ * flaky 也能点名；1.4.12 E1c——步骤全部通过而完成记录没确认时重跑恰为这次尝试的工作集，重跑的检查全部通过时点名
+ * 拒绝，会话自己的结束也是完成证据。这里没有 I/O。级别 0（纯逻辑）。
  */
 
 const EVIDENCE_ID = "evidence_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -283,6 +286,59 @@ test("完成证据取结果之后的首条 Stop/turn-complete 记录，回调落
     "acknowledged",
   );
 });
+
+test("会话自己的结束也是完成证据（1.4.12 E1c）：报告之后的 session-end 确认、事件记成 session-end；报告之前的不算；一轮结束与会话结束取早的那条", () => {
+  const entry = (recordId: string, event: string, time: string) => ({
+    recordId,
+    event,
+    promptDigest: null,
+    promptPermitIds: null,
+    recordedAt: parseUtcInstant(`2026-08-29T${time}.000Z`),
+  });
+  const ended = entry("end", "session-end", "12:15:00");
+  // 记录视图不带结束原因：清空（reason clear）、关窗、退出都一样确认，原因从不读。
+  deepEqual(deriveTargetCompletion([ended], REPORTED_AT), {
+    status: "confirmed",
+    recordId: "end",
+    event: "session-end",
+    observedAt: parseUtcInstant("2026-08-29T12:15:00.000Z"),
+  });
+  deepEqual(deriveTargetCompletion([ended], REPORTED_AT, true), {
+    status: "confirmed",
+    recordId: "end",
+    event: "session-end",
+    observedAt: parseUtcInstant("2026-08-29T12:15:00.000Z"),
+  });
+  // 报告之前结束的、只是开始的：都不算。
+  const early = [
+    entry("before", "session-end", "12:09:00"),
+    entry("s", "session-start", "12:11:00"),
+  ];
+  deepEqual(deriveTargetCompletion(early, REPORTED_AT), { status: "pending" });
+  deepEqual(deriveTargetCompletion(early, REPORTED_AT, true), { status: "session-replaced" });
+  // 取早的那条，与次序无关。
+  const stop = entry("stop", "stop", "12:12:00");
+  const lateEnd = entry("late-end", "session-end", "12:13:00");
+  const earlyEnd = entry("early-end", "session-end", "12:11:00");
+  for (const records of [
+    [lateEnd, stop],
+    [stop, lateEnd],
+  ]) {
+    equal(confirmedRecordId(deriveTargetCompletion(records, REPORTED_AT)), "stop");
+  }
+  for (const records of [
+    [stop, earlyEnd],
+    [earlyEnd, stop],
+  ]) {
+    const completion = deriveTargetCompletion(records, REPORTED_AT);
+    equal(confirmedRecordId(completion), "early-end");
+    equal(completion.status === "confirmed" ? completion.event : null, "session-end");
+  }
+});
+
+function confirmedRecordId(completion: ReturnType<typeof deriveTargetCompletion>) {
+  return completion.status === "confirmed" ? completion.recordId : null;
+}
 
 test("实现决定：accept 要求 completed 与完成证据；resumption 只接在 blocked/escalated 之后", () => {
   const confirmed = {
@@ -644,6 +700,8 @@ function admission(
       observedAt: REPORTED_AT,
     },
     steps,
+    attemptStepIds: null,
+    completionQuiet: false,
     attemptCount: 1,
     maxAttempts: 3,
     previouslyFlakyStepIds: [],
@@ -926,6 +984,177 @@ test("重跑记下的范围就是下一次尝试的工作集（1.4.12 E1）：�
   deepEqual(testAttemptWorkSet(contract, ["ts-2", "ts-3"], new Set(["ts-1"])), notValidPass);
 });
 
+test("每一步都通过而完成记录没有确认（pending 或 session-replaced）：窗口现在的会话把这次尝试再做一遍，重跑恰为它的工作集；到容量只剩上报，确认之后照旧（1.4.12 E1c）", () => {
+  const contract = [
+    contractStep("ts-1", "A"),
+    contractStep("ts-2", "B"),
+    contractStep("ts-3", "C"),
+  ];
+  const rerun = (stepIds: readonly string[], view: TestAdmissionView) =>
+    deriveTestDecisionBlockers({ decision: "request-another-attempt", stepIds }, view);
+  const unconfirmed = [{ status: "pending" as const }, { status: "session-replaced" as const }];
+  // 没有范围的尝试（工作集是整份合同）：点名每一步才准入。
+  const wholeContract = deriveStepViews(
+    contract,
+    { steps: [step("ts-1", "pass"), step("ts-2", "pass"), step("ts-3", "pass")], stepIds: null },
+    [],
+    new Map(),
+  );
+  // 读的会话已经静够了（pending 的准入另见下一个测试）。
+  for (const targetCompletion of unconfirmed) {
+    const view = admission(wholeContract, { targetCompletion, completionQuiet: true });
+    deepEqual(deriveTestAllowedDecisions(view), ["request-another-attempt", "escalate"]);
+    deepEqual(rerun(["ts-1", "ts-2", "ts-3"], view), []);
+    deepEqual(rerun(["ts-1", "ts-3"], view), ["step-uncovered:ts-2"]);
+  }
+  // 带范围的尝试：只重跑过 ts-2，另两步是更早尝试的有效通过。工作集之外的一步是 step-scope，少一步是 step-uncovered。
+  const scoped = deriveStepViews(
+    contract,
+    { steps: [step("ts-2", "pass")], stepIds: ["ts-2"] },
+    [
+      {
+        targetTaskId: TARGET_A,
+        attemptOrdinal: 1,
+        steps: [step("ts-1", "pass"), step("ts-2", "fail", "flaky"), step("ts-3", "pass")],
+      },
+    ],
+    new Map(),
+  );
+  equal(deriveUnionVerdict(scoped), "pass");
+  for (const targetCompletion of unconfirmed) {
+    const view = admission(scoped, {
+      targetCompletion,
+      completionQuiet: true,
+      attemptStepIds: ["ts-2"],
+      attemptCount: 2,
+    });
+    deepEqual(deriveTestAllowedDecisions(view), ["request-another-attempt", "escalate"]);
+    deepEqual(rerun(["ts-2"], view), []);
+    deepEqual(rerun(["ts-1", "ts-2"], view), ["step-scope:ts-1"]);
+    deepEqual(rerun(["ts-1"], view), ["step-scope:ts-1", "step-uncovered:ts-2"]);
+    // 到尝试上限：重跑照旧被拒，只剩上报。
+    const full = { ...view, attemptCount: 3 };
+    deepEqual(rerun(["ts-2"], full), ["attempt-capacity:3"]);
+    deepEqual(deriveTestAllowedDecisions(full), ["escalate"]);
+  }
+  // 完成记录确认之后照旧：没有要再跑的步骤，点名已通过的步骤是 step-scope。
+  const confirmed = admission(scoped, { attemptStepIds: ["ts-2"], attemptCount: 2 });
+  deepEqual(rerun(["ts-2"], confirmed), ["no-pending-step", "step-scope:ts-2"]);
+  deepEqual(deriveTestAllowedDecisions(confirmed), ["accept", "escalate"]);
+  // 有失败步骤的结果不变（E1b）：完成记录没确认也只能点名不是有效通过的步骤。
+  const flaky = deriveStepViews(
+    contract,
+    {
+      steps: [step("ts-1", "pass"), step("ts-2", "fail", "flaky"), step("ts-3", "pass")],
+      stepIds: null,
+    },
+    [],
+    new Map(),
+  );
+  const flakyPending = admission(flaky, { targetCompletion: { status: "session-replaced" } });
+  deepEqual(rerun(["ts-2"], flakyPending), []);
+  deepEqual(rerun(["ts-1", "ts-2", "ts-3"], flakyPending), ["step-scope:ts-1", "step-scope:ts-3"]);
+});
+
+test("pending 里再做一遍等读的会话静够了（窗口判断 stalled 的那段静）：之前允许集与拒绝同这一批之前（target-completion-pending），之后准入；session-replaced 立即准入；边界（1.4.12 E1c）", () => {
+  const contract = [contractStep("ts-1", "A"), contractStep("ts-2", "B")];
+  const allPass = deriveStepViews(
+    contract,
+    { steps: [step("ts-1", "pass"), step("ts-2", "pass")], stepIds: null },
+    [],
+    new Map(),
+  );
+  const rerun = (view: TestAdmissionView) =>
+    deriveTestDecisionBlockers(
+      { decision: "request-another-attempt", stepIds: ["ts-1", "ts-2"] },
+      view,
+    );
+  const waiting = admission(allPass, { targetCompletion: { status: "pending" } });
+  deepEqual(deriveTestAllowedDecisions(waiting), ["escalate"]);
+  deepEqual(rerun(waiting), ["target-completion-pending"]);
+  const quiet = admission(allPass, {
+    targetCompletion: { status: "pending" },
+    completionQuiet: true,
+  });
+  deepEqual(deriveTestAllowedDecisions(quiet), ["request-another-attempt", "escalate"]);
+  deepEqual(rerun(quiet), []);
+  // 那条记录来不了：不等。
+  const replaced = admission(allPass, { targetCompletion: { status: "session-replaced" } });
+  deepEqual(deriveTestAllowedDecisions(replaced), ["request-another-attempt", "escalate"]);
+  deepEqual(rerun(replaced), []);
+  // 静够了指报告与它之后最后一条记录离现在至少那段静：恰好是那段静算，少一毫秒不算；之后的记录把起点往后挪。
+  const after = (milliseconds: number) =>
+    parseUtcInstant(new Date(Date.parse(REPORTED_AT) + milliseconds).toISOString());
+  const quietTime = WINDOW_STALL_QUIET_MILLISECONDS;
+  equal(deriveCompletionQuiet([], REPORTED_AT, after(quietTime)), true);
+  equal(deriveCompletionQuiet([], REPORTED_AT, after(quietTime - 1)), false);
+  const prompt = {
+    recordId: "r-prompt",
+    event: "user-prompt-submit",
+    promptDigest: null,
+    promptPermitIds: null,
+    recordedAt: after(60_000),
+  };
+  equal(deriveCompletionQuiet([prompt], REPORTED_AT, after(quietTime)), false);
+  equal(deriveCompletionQuiet([prompt], REPORTED_AT, after(60_000 + quietTime)), true);
+});
+
+test("重跑的记录关系逐项点名：检查全部通过是 rerun-checks，判断与阻塞原因是 rerun-assessment 与 rerun-blocking-reasons，不落成记录的关系错误；允许集推导不给它们（1.4.12 E1c）", () => {
+  const contract = [contractStep("ts-1", "A"), contractStep("ts-2", "B")];
+  const allPass = deriveStepViews(
+    contract,
+    { steps: [step("ts-1", "pass"), step("ts-2", "pass")], stepIds: null },
+    [],
+    new Map(),
+  );
+  const replaced = admission(allPass, { targetCompletion: { status: "session-replaced" } });
+  const rerun = (outcomes: readonly ("passed" | "failed" | "inconclusive")[]) =>
+    deriveTestDecisionBlockers(
+      {
+        decision: "request-another-attempt",
+        stepIds: ["ts-1", "ts-2"],
+        independentChecks: outcomes.map((outcome) => ({ outcome })),
+      },
+      replaced,
+    );
+  deepEqual(rerun(["passed"]), ["rerun-checks:no-failed-or-inconclusive"]);
+  deepEqual(rerun(["passed", "passed"]), ["rerun-checks:no-failed-or-inconclusive"]);
+  deepEqual(rerun(["passed", "inconclusive"]), []);
+  deepEqual(rerun(["failed"]), []);
+  // 关系的另两项也点名（N1）：判断既不是 inconclusive 也不是 insufficient、阻塞原因不空。
+  deepEqual(
+    deriveTestDecisionBlockers(
+      {
+        decision: "request-another-attempt",
+        stepIds: ["ts-1", "ts-2"],
+        assessment: { conclusion: "satisfied", evidenceSufficiency: "sufficient" },
+        independentChecks: [{ outcome: "inconclusive" }],
+        blockingReasons: ["The record never came."],
+      },
+      replaced,
+    ),
+    ["rerun-assessment:not-inconclusive-or-insufficient", "rerun-blocking-reasons:not-empty"],
+  );
+  // 同一条规则也管重跑失败的步骤：它是记录的规则，不只属于再做一遍。
+  const flaky = deriveStepViews(
+    contract,
+    { steps: [step("ts-1", "pass"), step("ts-2", "fail", "flaky")], stepIds: null },
+    [],
+    new Map(),
+  );
+  deepEqual(
+    deriveTestDecisionBlockers(
+      {
+        decision: "request-another-attempt",
+        stepIds: ["ts-2"],
+        independentChecks: [{ outcome: "passed" }],
+      },
+      admission(flaky),
+    ),
+    ["rerun-checks:no-failed-or-inconclusive"],
+  );
+});
+
 test("检查点名的步骤必须是这份测试合同的步骤：每种决定都核对，排在路由阻塞项之后（1.4.8）", () => {
   const contract = [contractStep("ts-1", "A"), contractStep("ts-2", "B")];
   const allPass = admission(
@@ -941,14 +1170,21 @@ test("检查点名的步骤必须是这份测试合同的步骤：每种决定�
     deriveTestDecisionBlockers(
       {
         decision: "accept",
-        independentChecks: [{ stepIds: ["ts-1"] }, { stepIds: ["ts-1", "ts-2"] }, {}],
+        independentChecks: [
+          { outcome: "passed", stepIds: ["ts-1"] },
+          { outcome: "passed", stepIds: ["ts-1", "ts-2"] },
+          { outcome: "passed" },
+        ],
       },
       allPass,
     ),
     [],
   );
   // 不在合同里的步骤：每种决定都报，同一步只报一次；路由自己的阻塞项照旧排在前面。
-  const strangers = [{ stepIds: ["ts-9", "ts-1"] }, { stepIds: ["ts-9", "ts-7"] }];
+  const strangers = [
+    { outcome: "passed" as const, stepIds: ["ts-9", "ts-1"] },
+    { outcome: "passed" as const, stepIds: ["ts-9", "ts-7"] },
+  ];
   deepEqual(
     deriveTestDecisionBlockers({ decision: "accept", independentChecks: strangers }, allPass),
     ["check-steps:unknown-step:ts-9", "check-steps:unknown-step:ts-7"],
@@ -969,6 +1205,7 @@ test("检查点名的步骤必须是这份测试合同的步骤：每种决定�
     [
       "no-pending-step",
       "step-scope:ts-1",
+      "rerun-checks:no-failed-or-inconclusive",
       "check-steps:unknown-step:ts-9",
       "check-steps:unknown-step:ts-7",
     ],

@@ -129,7 +129,8 @@ export interface ControllerReviewCallbackLanding {
   readonly landedAt: UtcInstant;
 }
 
-export type ControllerReviewTargetCompletionEvent = "stop" | "turn-complete";
+/** 目标会话在结果之后的一轮结束，或会话自己的结束（`session-end`，1.4.12 E1c）。 */
+export type ControllerReviewTargetCompletionEvent = "stop" | "turn-complete" | "session-end";
 
 export interface ControllerReviewTargetCompletion {
   readonly recordId: string;

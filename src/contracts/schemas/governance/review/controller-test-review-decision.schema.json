@@ -164,7 +164,7 @@
               "pattern": "^[A-Za-z0-9._:-]{1,256}$"
             },
             "event": {
-              "enum": ["stop", "turn-complete"]
+              "enum": ["stop", "turn-complete", "session-end"]
             },
             "observedAt": {
               "$ref": "urn:wakeflow:foundation:time:utc-instant:v1"

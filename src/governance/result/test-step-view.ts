@@ -6,12 +6,13 @@ import type { TestTargetResultStep } from "./test-target-result-report.js";
 /**
  * Wakeflow Governance / Result：测试结果的逐步视图与并集判定（D6），以及一步的三种状态（1.4.12 E1，登记 H29）。
  *
- * 一步只有三种状态：有效通过、失败、未决。本次尝试在范围内记了它，按记录（通过是有效通过，其余是失败）；否则看
- * 同目标更早的尝试里记了它的最近一份：通过是有效通过，不通过是未决——最近一份记录为准，更早的通过不越过它；再
- * 否则看谱系的前一代沿用过来的来源（`demandTestStepViews` 按没变的链接算好、按 stepId 传进来，可以一代代传下去）；
- * 都没有是未决。视图里的读法：verdict 为 pass，或 verdict 为 null 而 baseline 是来源，是有效通过；有记录而不通过是
- * 失败；verdict 与 baseline 都为 null 是未决。评审的允许集、`step-unreported`、导入的覆盖、投递的“只跑”与 1.4.8
- * 的判断函数读的都是这一份，所以它在治理层（1.4.8 从结果评审能力切片挪下来）。这里没有 I/O。
+ * 一步只有三种状态：有效通过、失败、未决。本次尝试在范围内记了它，按记录（通过是有效通过，其余是失败）；决定
+ * 范围点名了它而没有记录，未决（1.4.12 E1c）；否则看同目标更早的尝试里记了它的最近一份：通过是有效通过，不通过
+ * 是未决——最近一份记录为准，更早的通过不越过它；再否则看谱系的前一代沿用过来的来源（`demandTestStepViews` 按
+ * 没变的链接算好、按 stepId 传进来，可以一代代传下去）；都没有是未决。视图里的读法：verdict 为 pass，或 verdict
+ * 为 null 而 baseline 是来源，是有效通过；有记录而不通过是失败；verdict 与 baseline 都为 null 是未决。评审的允许集、
+ * `step-unreported`、导入的覆盖、投递的“只跑”与 1.4.8 的判断函数读的都是这一份，所以它在治理层（1.4.8 从结果评审
+ * 能力切片挪下来）。这里没有 I/O。
  */
 
 /** 逐步记录里的证据引用：路径与摘要，种类由整份报告的定位符表达。 */
@@ -106,8 +107,9 @@ function earlierAttemptSource(
 }
 
 /**
- * 一步的三种状态写成逐步视图（见文件头）：本次尝试范围内的记录；否则同目标更早尝试里最近的那条记录；否则
- * `carried`——这一代开始时从谱系沿用的来源，按 stepId（`demandTestStepViews` 按没变的链接算，1.4.12 E1）。
+ * 一步的三种状态写成逐步视图（见文件头）：本次尝试范围内的记录；决定范围点名而没有记录时未决；否则同目标
+ * 更早尝试里最近的那条记录；否则 `carried`——这一代开始时从谱系沿用的来源，按 stepId（`demandTestStepViews` 按
+ * 没变的链接算，1.4.12 E1）。
  */
 export function deriveStepViews(
   contractSteps: readonly Readonly<TestContractStep>[],
@@ -138,7 +140,12 @@ export function deriveStepViews(
           baseline: null,
         });
       }
-      const earlier = earlierAttemptSource(attempts, contractStep.stepId);
+      // 这次尝试的决定范围点名了它却没有记录：不取更早的来源，未决（1.4.12 E1c）。E1b 的路上点名的步骤决定时就是
+      // 失败或未决，照旧；再做一遍时它们是完成没来的通过，跳过它的那次尝试没有证明任何新的东西。
+      const earlier =
+        current.stepIds !== null && inScope
+          ? null
+          : earlierAttemptSource(attempts, contractStep.stepId);
       return Object.freeze({
         stepId: contractStep.stepId,
         given: contractStep.given,
@@ -164,8 +171,9 @@ export function undecidedStepIds(views: readonly Readonly<StepView>[]): readonly
 }
 
 /**
- * 一次尝试的工作集（1.4.12 E1）：它开始时不是有效通过的合同步骤。带着决定范围的尝试（重跑）就是那份范围——决定
- * 的准入已要求它恰为失败加未决的步骤；其余的尝试是谱系没有沿用的每一步。null 表示整份合同。投递的“只跑”、
+ * 一次尝试的工作集（1.4.12 E1）：带着决定范围的尝试（重跑）就是那份范围——决定的准入要求它恰为失败加未决的步骤，
+ * 只有每一步都通过而完成记录没确认时恰为上一次尝试的工作集（1.4.12 E1c）；其余的尝试是谱系没有沿用的每一步，
+ * 即它开始时不是有效通过的合同步骤。null 表示整份合同。投递的“只跑”、
  * `completed` 导入要覆盖的步骤、检查结果的 `attemptScope.stepIds` 都是它，没有哪一个读者另算。
  * 今天的两条路上它不会是空的：替换合同至少点名一个在被换掉的那一代没通过的步骤（点名的步骤不沿用），产品缺陷
  * 修复至少换掉一项实现基线（什么都不沿用）；没有第三条路，所以这里不为空集写分支（ADR-0031）。

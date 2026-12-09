@@ -490,3 +490,28 @@ test("1.4.8 的可选成员的拒绝：重复的锚点与条目、blocked 之外
     (error: unknown) => isDecisionError(error) && error.reason === "schema",
   );
 });
+
+test("会话自己的结束也是完成证据（1.4.12 E1c）：带 session-end 的 accept 解析、往返摘要不变；不认识的事件仍是 Schema 拒绝", () => {
+  const input = controllerImplementationReviewDecisionInput("accept");
+  const completion = input.targetCompletion;
+  if (completion === null) throw new Error("Expected the accept fixture to carry a completion.");
+  const decision = createDecision({
+    ...input,
+    targetCompletion: { ...completion, event: "session-end" },
+  });
+  equal(decision.targetCompletion?.event, "session-end");
+  // 事件进摘要：与带 stop 的夹具摘要不同。
+  ok(String(decision.decisionDigest) !== PRE_1_4_8_FIXTURE_DIGESTS.accept);
+  const back = reparsed(decision);
+  equal(back.decisionDigest, decision.decisionDigest);
+  deepEqual(back, decision);
+  const stored = JSON.parse(JSON.stringify(decision));
+  throws(
+    () =>
+      parseControllerImplementationReviewDecision({
+        ...stored,
+        targetCompletion: { ...stored.targetCompletion, event: "session-start" },
+      }),
+    (error: unknown) => isDecisionError(error) && error.reason === "schema",
+  );
+});

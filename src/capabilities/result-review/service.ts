@@ -162,6 +162,7 @@ import {
   collectEvidenceReferences,
   deriveAnchorResultBlockers,
   deriveCallbackLanding,
+  deriveCompletionQuiet,
   deriveCredentialBlockers,
   deriveDelegatedItemBlockers,
   deriveImplementationAllowedDecisions,
@@ -1332,6 +1333,8 @@ function reviewUnitOf(
 
 interface ReviewEvidence {
   readonly targetCompletion: TargetCompletionView;
+  /** 读的会话在报告之后静够了（`deriveCompletionQuiet`，按这次读的时钟）。 */
+  readonly completionQuiet: boolean;
   readonly callbackLanding: Readonly<{
     readonly recordId: string;
     readonly landedAt: UtcInstant;
@@ -1363,6 +1366,11 @@ async function loadReviewEvidence(
       result.report.reportedAt,
       completion.sessionReplaced,
     ),
+    completionQuiet: deriveCompletionQuiet(
+      completion.records,
+      result.report.reportedAt,
+      nowFrom(context.execution),
+    ),
     callbackLanding: deriveCallbackLanding(
       callbackRecords,
       { promptDigest: callback.promptDigest, permitId: callback.callbackId },
@@ -1385,7 +1393,7 @@ interface TestUnitView {
 function testUnitView(
   history: Readonly<AuditedDemandTargetResultHistory>,
   unit: ReviewUnit,
-  targetCompletion: TargetCompletionView,
+  evidence: Readonly<Pick<ReviewEvidence, "targetCompletion" | "completionQuiet">>,
 ): TestUnitView | null {
   const { target, aggregateTarget } = unit;
   if (
@@ -1410,8 +1418,10 @@ function testUnitView(
     steps,
     admission: Object.freeze({
       outcome: result.report.outcome,
-      targetCompletion,
+      targetCompletion: evidence.targetCompletion,
       steps,
+      attemptStepIds: workSet,
+      completionQuiet: evidence.completionQuiet,
       attemptCount: aggregateTarget.testAttempts.length,
       maxAttempts: target.taskPackage.testContract.maxAttempts,
       previouslyFlakyStepIds: Object.freeze(
@@ -1644,7 +1654,7 @@ async function inspectReview(context: SliceContext, request: TargetResultReviewI
     // 回调的静默阈值就是投递落地的那一个（S5）。
     silenceMilliseconds: DELIVERY_LANDING_SILENCE_MILLISECONDS,
   });
-  const testView = testUnitView(history, unit, evidence.targetCompletion);
+  const testView = testUnitView(history, unit, evidence);
   const resumptionBasis = resumptionBasisView(unit);
   const reportedCommits = await reportedCommitViews(context, unit.target.targetResult);
   const sessionPrompts = sessionPromptsOf(history, unit.target.targetResult.targetResultId);
@@ -2292,7 +2302,7 @@ function escalationWithFixedOptions(
 async function decideTest(context: SliceContext, request: TestReviewDecisionRequest) {
   const sources = await loadDecisionSources(context, request, "test");
   assertControllerAuthority(context, sources);
-  const testView = testUnitView(sources.history, sources.unit, sources.evidence.targetCompletion);
+  const testView = testUnitView(sources.history, sources.unit, sources.evidence);
   if (testView === null || sources.unit.target.targetResult.workType !== "test") {
     fail("precondition-failed", "work-type", "$request.targetResultId");
   }

@@ -42,9 +42,12 @@ function withdrawingDelivery(launch) {
     return (input) => Object.freeze([RECORD_OUTCOME, ...launch(input), PREPARE_AGAIN]);
 }
 // ---- tmux ----------------------------------------------------------------------
-/** 在新窗格里恢复绑定的会话，记下新位置并打标识。 */
+/**
+ * 在新窗格里恢复绑定的会话，记下新位置并打标识。与开窗口等一样久（L03 E1）：worktree pod 的窗口续上之后要等它的
+ * 开始记录才读得出检出；等不到时再跑一次同一个 resume，它收养那个窗格、不再起进程。
+ */
 const tmuxRecover = (input) => Object.freeze([
-    helper("resume", windowArguments(input), "inspect-result"),
+    helper("resume", [...windowArguments(input), "--wait", "60"], "inspect-result"),
     registration("relocate", "helper-output"),
     helper("mark", windowArguments(input), null),
 ]);
@@ -62,6 +65,7 @@ const TMUX_STEPS = Object.freeze({
     "launch-and-bind": tmuxLaunch,
     "release-claim-and-launch": releasingClaim(tmuxLaunch),
     "withdraw-delivery-and-launch": withdrawingDelivery(tmuxLaunch),
+    "prepare-delivery": () => Object.freeze([PREPARE_AGAIN]),
     "adopt-session": (input) => Object.freeze([
         helper("rebind", windowArguments(input), "inspect-result"),
         registration("replace", "helper-output"),
@@ -110,6 +114,7 @@ const DESKTOP_STEPS = Object.freeze({
     "launch-and-bind": desktopLaunch,
     "release-claim-and-launch": releasingClaim(desktopLaunch),
     "withdraw-delivery-and-launch": withdrawingDelivery(desktopLaunch),
+    "prepare-delivery": () => Object.freeze([PREPARE_AGAIN]),
     // 清空之后认下接替的会话（X37）：桌面 id 不变，助手的 `rebind` 按 hook 记录取新会话，`replace` 登记。
     "adopt-session": (input) => Object.freeze([
         helper("rebind", windowArguments(input), "inspect-result"),

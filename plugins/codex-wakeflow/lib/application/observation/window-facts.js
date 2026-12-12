@@ -10,6 +10,7 @@ export const NO_WINDOW_TRANSPORT_FACTS = Object.freeze({
     sessionEndMeansGone: false,
     restartInPlace: "none",
     windowLaunch: "host-tool",
+    windowClose: "user-agreement",
 });
 /**
  * 检出事实：只有当前绑定那一代的回执说话（别的代、没有回执时 pod 还在 creating，登记路线管它）；检出观察
@@ -181,9 +182,11 @@ export function assembleWindowFacts(source) {
         checkoutBranch: source.checkout.checkoutBranch,
         claimHeld: source.claimHeld,
         delivery: source.delivery,
+        earlierBindingDelivery: bound !== null && !source.claimHeld && source.earlierBindingDelivery,
         transport: Object.freeze({
             restartInPlace: source.transport.restartInPlace,
             windowLaunch: source.transport.windowLaunch,
+            windowClose: source.transport.windowClose,
             clearedSessionReturn: source.transport.clearedSessionReturn,
         }),
     });

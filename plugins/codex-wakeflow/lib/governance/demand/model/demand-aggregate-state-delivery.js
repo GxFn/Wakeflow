@@ -29,13 +29,42 @@ function assertClaimUnused(current, claimId) {
     }
 }
 /**
+ * 当前投递签发给的不是窗口现在的绑定：窗口在这份投递签发之后被替换过（1.4.12 E1a）。新信封能不能取代当前这份、
+ * 投递切片准备时读路由的 `bindingReplaced`、窗口判断找等一份新信封的目标（E3c，H40），都是这一个比较。
+ */
+export function deliveryIssuedToAnotherBinding(current, bindingId) {
+    return current.bindingId !== bindingId;
+}
+/**
+ * 当前投递签发给的不是 `bindingId`（窗口在那之后换绑了），这一阶段的当前信封能被签发给 `bindingId` 的新信封取代：
+ * 投递还在飞（`after-binding-replaced`：结局再也记不下；先前那个窗口的结果在新的准备取代这份信封之前仍导入得进来
+ * ——所以换绑不是来自 inspect 的步骤时，文本先问使用者），或发送前被拒（`after-rearm-exhausted`：rearm 要原来的
+ * 绑定，拒绝 `binding-changed`）。准备的准入（`currentEnvelopeReplaceable`）与窗口判断找等新信封的目标
+ * （`targetAwaitingNewEnvelope`，1.4.12 E3c，H40）是这同一个判断：判断点名的准备，准入必收；准入收的，判断必点名。
+ */
+function envelopeReplaceableAfterBindingChange(admission, current, bindingId) {
+    return (deliveryIssuedToAnotherBinding(current, bindingId) &&
+        (admission === "after-rearm-exhausted" || admission === "after-binding-replaced"));
+}
+/**
+ * 这个窗口上等一份新信封的目标（1.4.12 E3c，H40）：当前投递签发给了窗口先前的绑定，而准备的准入换得掉它
+ * （`envelopeReplaceableAfterBindingChange`：还在飞，或发送前被拒），即放掉认领或撤回、重开并换绑之后步骤停下了。
+ * 没有为 null；有几个时取最先规划的那个（各自要准备，一次一个）。
+ */
+export function targetAwaitingNewEnvelope(state, windowId, bindingId) {
+    return (state.targetTasks.find((entry) => entry.windowId === windowId &&
+        entry.phase !== "planned" &&
+        entry.phase !== "superseded" &&
+        envelopeReplaceableAfterBindingChange(wakeflowTargetPhaseAdmission(entry.workType === "test" ? "test" : "implementation", entry.phase)?.prepare, entry.currentDelivery, bindingId)) ?? null);
+}
+/**
  * 当前信封何时可以被一份新信封取代：新信封绑定的窗口绑定不是当前信封的那一个——窗口在那之后被替换过，那份信封
- * 再也 rearm 不了（rearm 拒绝 `binding-changed`），投递还在飞的也再等不到结局或导入（1.4.12 E1a）；发送前被拒的
+ * 再也 rearm 不了（rearm 拒绝 `binding-changed`），投递还在飞的也再记不下结局（1.4.12 E1a）；发送前被拒的
  * 另有一条：rearm 已经用尽。只认代际时，窗口一被替换目标就既不能重签也不能重新准备（1.3.0 终验的桌面一轮）。
  */
 function currentEnvelopeReplaceable(admission, current, replacementBindingId) {
-    if (replacementBindingId !== current.bindingId) {
-        return admission === "after-rearm-exhausted" || admission === "after-binding-replaced";
+    if (deliveryIssuedToAnotherBinding(current, replacementBindingId)) {
+        return envelopeReplaceableAfterBindingChange(admission, current, replacementBindingId);
     }
     return admission === "after-rearm-exhausted" && current.generation > DELIVERY_REARM_LIMIT;
 }

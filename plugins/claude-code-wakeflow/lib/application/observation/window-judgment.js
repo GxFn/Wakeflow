@@ -80,17 +80,18 @@ function deliveredWorkInFlight(facts) {
         !facts.delivery.resultImported);
 }
 /**
- * 检出没了的窗口还在或说不出在不在：手里有认领时先看投递。落地了或读不出（发出去而结局未定也是），请使用者；没记下
- * 发送，先照实记下结局再重开。
+ * 检出没了的窗口还在或说不出在不在：手里有认领时先看投递。落地了或读不出（发出去而结局未定也是），请使用者。助手
+ * 关不掉还在的窗口的传输上（桌面归档要使用者同意）接着请使用者同意关掉它，关掉之后按不在场的窗口重开（1.4.12 E3c，
+ * 决定 4）；助手关得掉时没有认领就关掉重开，没记下发送先照实记下结局再重开。
  */
 function relaunchMissingCheckout(facts) {
     if (checkoutBranchBlocks(facts))
         return ask("checkout-branch-exists");
-    if (!facts.claimHeld)
-        return plain("launch-and-bind");
-    return facts.delivery === null || facts.delivery.landing !== null
-        ? ask("checkout-missing-holding-work")
-        : plain("withdraw-delivery-and-launch");
+    if (facts.claimHeld && (facts.delivery === null || facts.delivery.landing !== null))
+        return ask("checkout-missing-holding-work");
+    if (facts.transport.windowClose !== "helper")
+        return ask("checkout-missing-window-open");
+    return plain(facts.claimHeld ? "withdraw-delivery-and-launch" : "launch-and-bind");
 }
 /**
  * 助手原地重启：先确认空闲（Controller 重启自己除外）——屏幕等着使用者就请使用者，在忙就等这一轮结束；从未对话过的
@@ -209,7 +210,11 @@ export const WINDOW_JUDGMENT_TABLE = Object.freeze([
         holds: (facts) => awaitingUserReason(facts) !== null,
         act: (facts) => ask(awaitingUserReason(facts) ?? "observation-unavailable"),
     },
-    { condition: "nominal", holds: () => true, act: () => plain("none") },
+    {
+        condition: "nominal",
+        holds: () => true,
+        act: (facts) => plain(facts.earlierBindingDelivery && !facts.claimHeld ? "prepare-delivery" : "none"),
+    },
 ]);
 export function judgeWindow(facts) {
     for (const rule of WINDOW_JUDGMENT_TABLE) {

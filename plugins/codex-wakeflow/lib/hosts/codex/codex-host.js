@@ -25,6 +25,7 @@ export const CODEX_HOST = Object.freeze({
             sessionEndMeansGone: false,
             restartInPlace: "none",
             windowLaunch: "host-tool",
+            windowClose: "user-agreement",
         }),
     }),
     renderLaunchInstructions: renderCodexWindowLaunchInstructions,

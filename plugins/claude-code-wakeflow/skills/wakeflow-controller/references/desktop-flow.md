@@ -40,9 +40,11 @@ not depend on the transport stays in `references/windows-and-pods.md` and
    and the `value` its inspect step carries: the app applied the folder's
    remembered mode when it took the session over. Where the launch was not a
    step of the judgment - the user asked for a fresh session in a window that
-   was fine, so inspect carries no step - the value is
-   `launchValues.permissionMode.used` of the inspect result you piped into
-   `launch`. That value is the
+   was fine, so inspect carries no step - the value is the
+   `afterTakeover.permissionMode` that `launch` printed from the inspect
+   result you piped into it; when `launch` printed no `afterTakeover` (a
+   helper from before the update), the inspect result's
+   `launchValues.permissionMode.used`. That value is the
    configured mode (`auto` unless the config says otherwise) or the tighter
    mode a relaunched session kept: set it as it stands, never the
    configured mode in its place and never a mode you work out yourself;
@@ -138,7 +140,9 @@ inspect `locator.sessionId`) and pass what it says as inspect's `liveness`:
   windowId: <the window>, sessions: [<one row>] }`, the row as
   `references/desktop-transport.md` spells it, with its `archived` flag;
 - the tool says there is no such session: the same object with
-  `sessions: []`.
+  `sessions: []`;
+- the tool errors or the host refuses it: no `liveness` at all, never
+  `sessions: []` - without a session list nothing can call the session gone.
 
 Only such an observation - a session list taken for that window - says a
 session is gone: archived (it can be restored) or not there at all (it
@@ -207,13 +211,17 @@ callback's `user-prompt-submit` record in the Controller session.
   it. `relocate` does not apply on this transport - a session is never moved
   into another process - and `wakeflow_register_window_binding` refuses it.
 - **Close** is `archive_session`, only when the user authorizes retiring
-  that window. Under the `auto` permission mode the host may still refuse that call (and `unarchive_session`) after the user agreed in the conversation: do not retry or look for another way - ask the user to archive (and, for a restart, restore) that session in the sidebar themselves, then go on from the observation. Archiving stops the process and removes the session from the
+  that window. Under the `auto` permission mode that call (and `unarchive_session`) may come back after the user agreed in the conversation: when it asks to be sent again with a label it quotes, send it once more that way; when the host refuses it, do not retry or look for another way - ask the user to archive (and, for a restart, restore) that session in the sidebar themselves, then go on from the observation. Archiving stops the process and removes the session from the
   sidebar; `get_session` then reports it archived, which Wakeflow
   classifies as absent and restorable. Never archive a pod's window while the pod is open:
   the app can take a clean checkout off its pod branch when it archives the
   session working there, and only that session's next turn puts it back
   (a new `launch` there puts it back too, or refuses when commits were made
-  off the branch). Never run `claude rm` on any Wakeflow session - it
+  off the branch). The one exception is a window inspect judges
+  `checkout-missing` with `ask-user` (`checkout-missing-window-open` or
+  `checkout-missing-holding-work`): its checkout is already gone, so once
+  the user agreed you archive it, inspect it with its observation and do the
+  steps, which relaunch it. Never run `claude rm` on any Wakeflow session - it
   deletes checkouts the app believes it owns.
 - **Bring back** a session that is gone yourself, without asking - nothing
   is destroyed either way - and say in one sentence what you did: inspect

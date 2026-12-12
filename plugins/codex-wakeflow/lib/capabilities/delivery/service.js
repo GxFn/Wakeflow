@@ -15,6 +15,7 @@ import { createTargetDeliveryReworkContext } from "../../governance/review/targe
 import { preparedEnvelopeOf, } from "../../governance/demand/demand-append.js";
 import { demandTestCarriedSources } from "../../governance/demand/demand-test-step-views.js";
 import { deliveryBearingTargetOf, } from "../../governance/demand/model/demand-aggregate-state-model.js";
+import { deliveryIssuedToAnotherBinding } from "../../governance/demand/model/demand-aggregate-state-delivery.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
 import { LedgerAuthorityStoreError } from "../../governance/ledger/ledger-authority-store-contract.js";
@@ -435,7 +436,7 @@ async function rejectedTargetRoute(context, target, workType, taskPackage) {
     const route = await loadRoute(context, taskPackage.assignment.windowId);
     return Object.freeze({
         route,
-        bindingReplaced: route.binding.bindingId !== target.currentDelivery.bindingId,
+        bindingReplaced: deliveryIssuedToAnotherBinding(target.currentDelivery, route.binding.bindingId),
     });
 }
 /** 准入之后的路由：发送前被拒的目标在判断阻塞项时已经读过，别的阶段到这里才读。 */

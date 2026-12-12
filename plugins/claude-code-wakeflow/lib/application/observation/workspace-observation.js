@@ -106,7 +106,8 @@ function demandIdOf(name) {
         throw error;
     }
 }
-async function listActiveDemandIds(root, signal) {
+/** 活动根下的 Demand 身份，排好序（窗口判断也读它找等一份新信封的目标，1.4.12 E3c）。 */
+export async function listActiveDemandIds(root, signal) {
     const listing = await readStableResourceDirectoryOrNull(root, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, {
         maximumEntries: DIRECTORY_MAXIMUM_ENTRIES,
         ...signalOptions(signal),

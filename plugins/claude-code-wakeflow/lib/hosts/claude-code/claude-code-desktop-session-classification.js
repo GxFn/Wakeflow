@@ -13,7 +13,8 @@
  * 写下那一行，查无此会话时一行不写）带上那个窗口的 `windowId`：
  *
  * - 为别的窗口取的：不覆盖这个窗口（list-for-other-window）。
- * - 有未归档的行：在（present-busy / present-idle），任何来源都一样。
+ * - 有未归档的行：在（present-busy / present-idle），任何来源都一样；行带 app 的 `state: needs_input` 时是在而等着
+ *   使用者（present-needs-input，1.4.12 E3c，决定 16：会话停在权限卡片或侧边聊天的提问上，`isRunning` 可能仍是真）。
  * - 只有归档的行：归档了（archived，可以恢复）。归档位只有 app 的会话清单给，行本身就是证据，所以与来源无关。
  * - 会话清单、为这个窗口取的，一行也没有：不在了（absent，删除了，不能恢复）。
  * - 会话清单、没写为谁取的，一行也没有：什么也证明不了（not-listed）。
@@ -26,6 +27,7 @@ const DESKTOP_SESSION_STATUSES = Object.freeze([
     "list-for-other-window",
     "present-busy",
     "present-idle",
+    "present-needs-input",
     "archived",
     "absent",
     "not-listed",
@@ -48,7 +50,10 @@ function withoutLiveRow(listing, archived) {
         return "not-listed";
     return listing.windowId === undefined ? "not-listed" : "absent";
 }
-/** 按固定顺序分类；同一会话出现多行时只要有一行 busy 就是 present-busy。 */
+/**
+ * 按固定顺序分类；同一会话出现多行时只要有一行等着使用者就是 present-needs-input，否则只要有一行 busy 就是
+ * present-busy。
+ */
 export function classifyDesktopSessions(expectation, listing) {
     if (listing.windowId !== undefined && listing.windowId !== expectation.windowId) {
         return "list-for-other-window";
@@ -57,5 +62,7 @@ export function classifyDesktopSessions(expectation, listing) {
     const live = rows.filter((session) => session.archived !== true);
     if (live.length === 0)
         return withoutLiveRow(listing, rows.length > 0);
+    if (live.some((session) => session.state === "needs_input"))
+        return "present-needs-input";
     return live.some((session) => session.status === "busy") ? "present-busy" : "present-idle";
 }

@@ -24,7 +24,7 @@ import { deriveWindowRuntime } from "../../application/observation/window-runtim
 import { createClearedSessionLinkBuilder } from "../../application/observation/cleared-session-link.js";
 import { clearedSessionChainOf, windowSessionChoicesOf, } from "../../application/observation/window-session-choices.js";
 import { createWindowSessionFactsBuilder, NO_WINDOW_SESSION_FACTS, } from "../../application/observation/window-session-facts.js";
-import { observeWindowDelivery } from "../../application/observation/window-delivery-facts.js";
+import { observeEarlierBindingDelivery, observeWindowDelivery, } from "../../application/observation/window-delivery-facts.js";
 import { fail, failIo, failLockUnavailable, isWakeflowError } from "../../kernel/error.js";
 import { isHelperObservationFileReference, readHelperObservationFile, } from "../../kernel/helper-observation-file.js";
 import { HOST_HOOK_RECORDS_MAXIMUM, readHostHookObservations, scanHostHookObservations, } from "../../kernel/hook-observations.js";
@@ -567,14 +567,14 @@ function claimNextFacts(loaded, judgment = null) {
         judgmentReleasesClaim: judgment?.action === "release-claim-and-launch",
     });
 }
-function nextFor(context, bindings, registered, claim) {
+function nextFor(context, bindings, registered, claim, prepare = null) {
     const bound = new Set(bindings.map((entry) => entry.windowId));
     const unregisteredWindowIds = context.windows
         .filter((entry) => context.podWindowIds.has(entry.windowId) &&
         !bound.has(entry.windowId) &&
         entry.windowId !== context.window?.windowId)
         .map((entry) => entry.windowId);
-    return deriveEndpointNext({ registered, ...claim, unregisteredWindowIds });
+    return deriveEndpointNext({ registered, ...claim, prepare, unregisteredWindowIds });
 }
 /**
  * 握手时的启动事实（open-items G14、A3）：取值与摘要由服务端按此刻的 Config 与宿主画像为这个窗口算出，
@@ -691,10 +691,19 @@ function presenceObservationOf(context, loaded, windowId, liveness) {
 /**
  * 这个窗口的状况与唯一的动作（1.4.10 设计 4.2）：与 status 同一个汇集（`assembleWindowFacts`）、同一个判断
  * （`judgeWindow`）。inspect 带了存活观察时由窗口传输端口分类成在场；手里有认领时读这份投递的事实（第 8 行）；
- * 认出调用窗口就是这个窗口时，Controller 重启自己不先确认空闲。
+ * 不持有认领的已登记窗口找它的目标有没有一份签发给先前绑定、准备换得掉的投递（1.4.12 E3c，H40），找到的随判断交回，
+ * `next` 据此点名那个目标；认出调用窗口就是这个窗口时，Controller 重启自己不先确认空闲。
  */
 async function windowJudgmentOf(context, loaded, windowId, liveness) {
     const binding = loaded.binding;
+    const earlier = binding === null || loaded.claim !== null
+        ? null
+        : await observeEarlierBindingDelivery({
+            root: context.root,
+            windowId,
+            bindingId: binding.bindingId,
+            signal: context.signal,
+        });
     const index = loaded.sessions.index;
     const started = binding === null ? null : index.runtimeOf(binding.handle.value);
     const stale = deriveWindowRuntime({
@@ -706,7 +715,7 @@ async function windowJudgmentOf(context, loaded, windowId, liveness) {
         sessionStartObserverManifestDigest: started?.manifestDigest ?? null,
         sessionStartArtifactVersion: started?.version ?? null,
     }).status === "stale";
-    return judgeWindow(assembleWindowFacts({
+    const verdict = judgeWindow(assembleWindowFacts({
         binding: binding === null ? null : { sessionId: binding.handle.value },
         boundSessionIds: boundSessionIdsOf(loaded.bindings),
         sessions: index,
@@ -722,10 +731,12 @@ async function windowJudgmentOf(context, loaded, windowId, liveness) {
                 now: loaded.now,
                 signal: context.signal,
             }),
+        earlierBindingDelivery: earlier !== null,
         observation: presenceObservationOf(context, loaded, windowId, liveness),
         self: context.caller !== null && context.caller.windowId === context.window?.windowId,
         transport: context.host.transport,
     }));
+    return Object.freeze({ verdict, earlier });
 }
 /**
  * inspect 结果里的定位：在不在；定位记下的宿主会话（桌面 app 的 `local_` id，由传输端口给出，没有为空）也一并给出，
@@ -743,7 +754,7 @@ async function inspectionResult(context, loaded, liveness) {
     if (context.window === null || context.intent === null) {
         fail("not-found", "window-unknown", "$request.windowId");
     }
-    const judgment = await windowJudgmentOf(context, loaded, context.window.windowId, liveness);
+    const { verdict: judgment, earlier } = await windowJudgmentOf(context, loaded, context.window.windowId, liveness);
     const launchValues = resolvedLaunchValuesOf(context, loaded.sessionChoices);
     return {
         kind: "WakeflowWindowBindingInspection",
@@ -789,7 +800,7 @@ async function inspectionResult(context, loaded, liveness) {
                 launchValues,
             }),
         },
-        next: nextFor(context, loaded.bindings, loaded.binding !== null, claimNextFacts(loaded, judgment)),
+        next: nextFor(context, loaded.bindings, loaded.binding !== null, claimNextFacts(loaded, judgment), judgment.action === "prepare-delivery" ? earlier : null),
     };
 }
 async function readBindingSource(context, ref) {

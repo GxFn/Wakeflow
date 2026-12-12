@@ -17,7 +17,7 @@ import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-s
 import { observeProjectionTargets, unmergedAcceptedFacts, } from "../../application/observation/active-projection-facts.js";
 import { describeDemandArchive, locateLatestDemandArchive, } from "../../governance/demand/demand-archive-locator.js";
 import { deriveOverallStatus, observeWorkspace, orphanWorkClaims, releasableOrphanWorkClaims, } from "../../application/observation/workspace-observation.js";
-import { observeWindowDelivery } from "../../application/observation/window-delivery-facts.js";
+import { earlierBindingDeliveryOfAggregate, observeWindowDelivery, } from "../../application/observation/window-delivery-facts.js";
 import { assembleWindowFacts, NO_WINDOW_TRANSPORT_FACTS, windowCheckoutFacts, } from "../../application/observation/window-facts.js";
 import { judgeWindow, } from "../../application/observation/window-judgment.js";
 import { deriveWindowRuntime, } from "../../application/observation/window-runtime.js";
@@ -37,7 +37,7 @@ import { inspectWakeflowWorkspaceCoreLayout, WakeflowWorkspaceCoreLayoutInspecti
 import { isWakeflowWindowCarriedSessionValueName } from "../../workspace/wakeflow-window-session-values.js";
 import { compileWakeflowWindowLaunchIntents, computeWakeflowWindowLaunchExecutionDigest, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
 import { STATUS_CONTRACT, VERIFY_CONTRACT, WAKEFLOW_OBSERVATION_PUBLIC_SCHEMA_VERSION, } from "./contract.js";
-import { capStatusList, controllerLaunchWindows, controllerRestartWindows, DETACHED_WORKSPACE_NEXT, deriveNextActions, deriveServerRuntime, deriveWorkspaceGates, detachedWorkspaceGates, hostAssetsNeedRepair, callerNextFromActions, projectionFreshness, STATUS_LIST_MAXIMUMS, summarizeGates, verifyNext, withGateRepairs, } from "./decide.js";
+import { capStatusList, controllerLaunchWindows, controllerRestartWindows, DETACHED_WORKSPACE_NEXT, demandRouteNext, deriveNextActions, deriveServerRuntime, deriveWorkspaceGates, detachedWorkspaceGates, hostAssetsNeedRepair, callerNextFromActions, projectionFreshness, STATUS_LIST_MAXIMUMS, summarizeGates, verifyNext, withGateRepairs, } from "./decide.js";
 /** status 的残留列表上限（wire 的 maxItems）；超出只报略去的条数。 */
 const MAINTENANCE_RESIDUES_MAXIMUM = 64;
 const RESIDUE_NAME_MAXIMUM = 128;
@@ -148,6 +148,7 @@ function observationHostsOf(runtime, model) {
             sessionEndMeansGone: transport.sessionEndMeansGone,
             restartInPlace: transport.restartInPlace,
             windowLaunch: transport.windowLaunch,
+            windowClose: transport.windowClose,
         }),
     });
 }
@@ -715,6 +716,29 @@ async function statusDeliveryOf(context, hostId, claim, checkout) {
     });
 }
 /**
+ * 这个窗口上等新信封的目标（1.4.12 E3c，H40）：从观察已读出的活动 Demand 聚合里找，与 inspect 同一个函数
+ * （`earlierBindingDeliveryOfAggregate`），不多读；认领在不在由汇集看。它的 Demand 与目标随路线走，带 demandId 的
+ * status 以它给出那个 Demand 的 `next`。
+ */
+function earlierBindingDeliveryOf(observation, windowId, binding, currentHostId) {
+    // 换绑之后的重新准备只在持有这个窗口绑定的宿主上说（第二评审 F3）；别的宿主上没有这件事实。
+    if (binding === null || binding.hostId !== currentHostId)
+        return null;
+    for (const demand of observation.demands.value ?? []) {
+        if (demand.loaded === null)
+            continue;
+        const found = earlierBindingDeliveryOfAggregate(demand.loaded.aggregate, windowId, binding.bindingId);
+        if (found !== null)
+            return found;
+    }
+    return null;
+}
+/** 判断带来的路线状况；换绑之后只差重新准备的窗口判断是 nominal，路线跟随动作（1.4.12 E3c，H40）。 */
+function routedConditionOf(verdict) {
+    return (ROUTED_CONDITIONS[verdict.condition] ??
+        (verdict.action === "prepare-delivery" ? "replaced" : undefined));
+}
+/**
  * 每个配置窗口的事实与判断，按拓扑顺序。事实的汇集在 `assembleWindowFacts`：绑定（任一宿主）、该宿主的会话事实、
  * 运行身份、检出、认领，以及传输的行为事实——绑定在本宿主上的窗口用选出的那种传输的，对端宿主的窗口用
  * `NO_WINDOW_TRANSPORT_FACTS`。status 不带观察，所以要观察的那几行（在场、屏幕、让它继续）这里不成立。投递事实只为
@@ -732,6 +756,7 @@ async function windowJudgmentsOf(context, runtime) {
         const hooks = observation.hooks.find((entry) => entry.hostId === hostId);
         const checkout = windowCheckoutFacts(checkoutSourceOf(observation, window.windowId, binding));
         const claim = (observation.claims.value?.claims ?? []).find((entry) => entry.windowId === window.windowId) ?? null;
+        const earlier = earlierBindingDeliveryOf(observation, window.windowId, binding, context.current.hostId);
         const facts = assembleWindowFacts({
             binding: binding !== null
                 ? { sessionId: binding.handleValue }
@@ -744,11 +769,12 @@ async function windowJudgmentsOf(context, runtime) {
             checkout,
             claimHeld: claim !== null,
             delivery: await statusDeliveryOf(context, hostId, claim, checkout.checkout),
+            earlierBindingDelivery: earlier !== null,
             observation: null,
             self: false,
             transport: hostId === context.current.hostId ? context.transport : NO_WINDOW_TRANSPORT_FACTS,
         });
-        judgments.push(Object.freeze({ windowId: window.windowId, facts, verdict: judgeWindow(facts) }));
+        judgments.push(Object.freeze({ windowId: window.windowId, facts, verdict: judgeWindow(facts), earlier }));
     }
     return judgments;
 }
@@ -760,6 +786,16 @@ const ROUTED_CONDITIONS = Object.freeze({
     cleared: "cleared",
     switched: "switched",
 });
+/**
+ * 路线的动作：判断点名的照判断的动作。重启集合里的窗口判断说不用动：status 的判断没有对端宿主的传输事实
+ * （`NO_WINDOW_TRANSPORT_FACTS`），也不读投递，由重启集合定（与此前相同：对话过的恢复、没对话过的重开）。
+ */
+function routeActionOf(routed, verdict, facts) {
+    const idle = routed === undefined && (verdict.action === "none" || verdict.action === "continue");
+    if (!idle)
+        return verdict.action;
+    return facts.conversed ? "restart-in-place" : "launch-and-bind";
+}
 /**
  * status 点名哪些窗口（1.4.10 批 1 起），路线怎么走由判断的动作定（1.4.12 批 E2a，G20）：
  *
@@ -774,20 +810,18 @@ function windowRoutesOf(context, judgments) {
     const restart = new Set(staleWindowIdsByRefresh(context).restart);
     const routes = [];
     const named = new Set();
-    for (const { windowId, facts, verdict } of judgments) {
-        const routed = ROUTED_CONDITIONS[verdict.condition];
+    for (const { windowId, facts, verdict, earlier } of judgments) {
+        const routed = routedConditionOf(verdict);
         if (routed === undefined && !restart.has(windowId))
             continue;
         const condition = routed ?? "stale";
-        // 重启集合里的窗口判断说不用动：status 的判断没有对端宿主的传输事实（`NO_WINDOW_TRANSPORT_FACTS`），也不读投递，
-        // 由重启集合定（与此前相同：对话过的恢复、没对话过的重开）。
-        const idle = routed === undefined && (verdict.action === "none" || verdict.action === "continue");
         routes.push(Object.freeze({
             windowId,
             condition,
-            action: idle ? (facts.conversed ? "restart-in-place" : "launch-and-bind") : verdict.action,
+            action: routeActionOf(routed, verdict, facts),
             artifactStale: condition === "stale",
             claimHeld: facts.claimHeld,
+            ...(condition === "replaced" ? { prepare: earlier } : {}),
         }));
         if (routed !== undefined)
             named.add(windowId);
@@ -1180,21 +1214,24 @@ function claimablePodIdsOf(observation) {
 function archivedNext(recovery) {
     return recovery === undefined ? NO_NEXT : recoveryNext(recovery);
 }
-/** 活动集合里一个 Demand 的路线一节：路线与 `next` 是同一次观察读出的。 */
-function activeRouteSection(active, recovery) {
+/**
+ * 活动集合里一个 Demand 的路线一节：路线与 `next` 是同一次观察读出的。它的一个目标的窗口换绑之后还没重新准备时，
+ * `next` 是那个目标的准备（1.4.12 E3c，H40），与 inspect 给那个窗口的同一步；被打断的事务先收尾。先后在纯函数
+ * `demandRouteNext` 里。
+ */
+function activeRouteSection(active, recovery, windows) {
     // 停在被打断的事务上：读不出的根不再只是拒绝，下一步指向接手的 recover（有路线时路线照给）。
-    if (recovery !== undefined) {
-        return Object.freeze({ route: active.route, archive: null, next: recoveryNext(recovery) });
-    }
-    if (active.route === null || active.next === null) {
+    const recovered = recovery === undefined ? null : recoveryNext(recovery);
+    const next = demandRouteNext(recovered, active.next, windows, active.demandId);
+    if (next === null || (recovered === null && active.route === null)) {
         // 读不出它的那个错误作 cause：这个 Demand 卡在哪一步由 `causeReason` 说（L24）。
         fail("precondition-failed", "demand-unavailable", "$request.demandId", {
             ...(active.cause === null ? {} : { cause: active.cause }),
         });
     }
-    return Object.freeze({ route: active.route, archive: null, next: active.next });
+    return Object.freeze({ route: active.route, archive: null, next });
 }
-async function routeSection(context, demandId, recoveries) {
+async function routeSection(context, demandId, recoveries, windows) {
     if (demandId === undefined)
         return Object.freeze({ route: null, archive: null, next: null });
     const recovery = recoveries.get(demandId);
@@ -1205,7 +1242,7 @@ async function routeSection(context, demandId, recoveries) {
     }
     const active = (domain.value ?? []).find((demand) => demand.demandId === demandId);
     if (active !== undefined)
-        return activeRouteSection(active, recovery);
+        return activeRouteSection(active, recovery, windows);
     const archive = await locateLatestDemandArchive(context.ledgerRoot, demandId, context.options.signal);
     if (archive === null)
         fail("not-found", "demand-unknown", "$request.demandId");
@@ -1296,7 +1333,7 @@ async function assembleStatus(context, request) {
             callerPodId: callerControllerPodId(context.snapshot, context.options.caller),
         };
     const actions = input === null ? [] : deriveNextActions(input);
-    const section = await routeSection(context, request.demandId, recoveries);
+    const section = await routeSection(context, request.demandId, recoveries, routes.routes);
     const claims = claimViews(observation);
     const repositories = repositoryViews(observation);
     const unmergedAccepted = unmergedAcceptedViews(observation);

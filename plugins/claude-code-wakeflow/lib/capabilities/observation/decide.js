@@ -1,3 +1,4 @@
+import { earlierBindingPrepareNext, } from "../../application/observation/window-delivery-facts.js";
 import { WAKEFLOW_ACTIVE_WORKSPACE_INDEX_REF, WAKEFLOW_ACTIVE_WORKSPACE_STATUS_REF, } from "../../kernel/layout.js";
 import { blockedNext, DEMAND_RECOVERY_FRONTIER, NEXT_FRONTIER_TABLE, NO_NEXT, nextAt, } from "../../kernel/next-projection.js";
 import { compareWakeflowArtifactVersions, newestWakeflowArtifactVersion, } from "../../kernel/wakeflow-artifact-identity.js";
@@ -92,6 +93,7 @@ const WINDOW_CONDITION_FRONTIERS = Object.freeze({
     stale: STALE_WINDOW_RESUME,
     absent: STALE_WINDOW_RELAUNCH,
     "checkout-missing": WINDOW_LAUNCH,
+    replaced: WINDOW_LAUNCH,
     cleared: WINDOW_SESSION_CLEARED,
     switched: WINDOW_SESSION_SWITCHED,
 });
@@ -99,9 +101,9 @@ const WINDOW_CONDITION_FRONTIERS = Object.freeze({
  * 一个窗口的路线跟随判断的动作，每种动作一行（1.4.12 批 E2a，G20）：判断请使用者时归使用者、不点名工具；要先
  * 放掉认领时是认领恢复（与 inspect 说的同一步）；恢复会话与原地重启是就地 resume；重开并换绑按状况是
  * `window-launch` 或 `stale-window-relaunch`；先记下没发送的投递再重开的也是 `window-launch`（只在检出没了时有），
- * 点名记下投递结果的工具——认领放掉之前登记工具不收重开；
- * 认下接替的会话是重新接上；回到原来的对话（带不带继续的那一句）不带工具；等这一轮、
- * 不用动与接着做（要投递事实，status 没有）没有路线——等这一轮没有哪个工具收。
+ * 点名记下投递结果的工具——认领放掉之前登记工具不收重开；换绑之后只差重新准备的也是 `window-launch`，点名准备投递
+ * 的工具（那串步骤的最后一步，1.4.12 E3c，H40）；认下接替的会话是重新接上；回到原来的对话（带不带继续的那一句）
+ * 不带工具；等这一轮、不用动与接着做（要投递事实，status 没有）没有路线——等这一轮没有哪个工具收。
  */
 function windowActionRoute(window) {
     const own = WINDOW_CONDITION_FRONTIERS[window.condition];
@@ -118,6 +120,8 @@ function windowActionRoute(window) {
             return tableAction(WINDOW_LAUNCH, window.windowId, {
                 tool: "wakeflow_record_delivery_outcome",
             });
+        case "prepare-delivery":
+            return tableAction(WINDOW_LAUNCH, window.windowId, { tool: "wakeflow_prepare_delivery" });
         case "launch-and-bind":
             return tableAction(window.condition === "checkout-missing" ? WINDOW_LAUNCH : STALE_WINDOW_RELAUNCH, window.windowId);
         case "adopt-session":
@@ -142,20 +146,29 @@ export function controllerRestartWindows(windows) {
         windowActionRoute(window)?.owner === "controller")
         .map((window) => window.windowId);
 }
-/** 路线是 Controller 开窗口的窗口：pod-execution-location 的 `:checkout-missing` 只在这时归 `window-launch`。 */
+/**
+ * 路线是 Controller 开窗口的窗口：pod-execution-location 的 `:checkout-missing` 只在这时归 `window-launch`。只差重新
+ * 准备的窗口已经开着，不算。
+ */
 export function controllerLaunchWindows(windows) {
     return windows
         .filter((window) => {
         const route = windowActionRoute(window);
-        return route?.reason === WINDOW_LAUNCH && route.owner === "controller";
+        return (route?.reason === WINDOW_LAUNCH &&
+            route.owner === "controller" &&
+            window.action !== "prepare-delivery");
     })
         .map((window) => window.windowId);
 }
-/** 窗口路线的先后：过期（含持有认领的不在场窗口）、被清空、检出没了、换了对话；同一组按 windowId。 */
+/**
+ * 窗口路线的先后：过期（含持有认领的不在场窗口）、被清空、检出没了、换绑之后还没重新准备、换了对话；同一组按
+ * windowId。
+ */
 const WINDOW_ROUTE_GROUPS = Object.freeze([
     "stale",
     "cleared",
     "checkout-missing",
+    "replaced",
     "switched",
 ]);
 /**
@@ -240,8 +253,8 @@ function demandFrontierActions(demands, recovering, callerPodId) {
 }
 /**
  * 顺序：制品过期（用户）> 宿主资产待修或维护协议欠一步（维护，先于窗口重启）> 窗口路线的前一段（`windowRouteActions`：
- * 过期与持有认领的不在场窗口、被清空、检出没了、换了对话；在投递之前，投递会落进一个证明不了落地或使用者的另一段对话
- * 的窗口；归使用者的那几条不挡 Controller 自己的事）> 维护（只在维护修得了时，L12 D1）> 被打断的 Demand 事务的恢复
+ * 过期与持有认领的不在场窗口、被清空、检出没了、换绑之后还没重新准备、换了对话；在投递之前，投递会落进一个证明不了
+ * 落地或使用者的另一段对话的窗口；归使用者的那几条不挡 Controller 自己的事）> 维护（只在维护修得了时，L12 D1）> 被打断的 Demand 事务的恢复
  * （认出的 Controller 自己 pod 的先，再按 demandId）> 孤儿工作认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 >
  * 活动 Demand 前沿（认出的 Controller 自己 pod 的先，再 primary 先，再按 demandId）> 读不出的 Demand 与域 > 不在场
  * 而不持有认领的窗口 > 待认领需求包（看板顺序）> 空闲时的起草 > 派生页面的提醒；去重，上限 64。除 Demand 前沿外，
@@ -343,6 +356,22 @@ export function callerNextFromActions(input, actions) {
     const canClaim = claimable === null || claimable.includes(callerPodId);
     return nextFromActions(actions.filter((action) => !(action.subject !== null && others.has(action.subject)) &&
         (action.reason !== "requirement-claim" || canClaim)));
+}
+/**
+ * 带 demandId 的 `next`（1.4.12 E3c，H40）：被打断的事务先于一切，是它的恢复出口（`recovered`，原样返回）；其次，
+ * 这个 Demand 的一个目标的窗口换绑之后还没重新准备（路线状况 `replaced`）时，是那个目标的准备——与 inspect 给那个
+ * 窗口的 `next` 同一步，几个窗口都是时取 windowId 最小的；否则是 Demand 路线给的 `next`，原样返回（同一个对象，
+ * 读不出时为 null）。
+ */
+export function demandRouteNext(recovered, next, windows, demandId) {
+    if (recovered !== null)
+        return recovered;
+    const [replaced] = windows
+        .filter((window) => window.condition === "replaced" && window.prepare?.demandId === demandId)
+        .sort((left, right) => left.windowId.localeCompare(right.windowId));
+    return replaced?.prepare == null || next === null
+        ? next
+        : earlierBindingPrepareNext(replaced.prepare);
 }
 /** 不带 demandId 的 `next`：头项动作；没有动作即无前沿。 */
 export function nextFromActions(actions) {

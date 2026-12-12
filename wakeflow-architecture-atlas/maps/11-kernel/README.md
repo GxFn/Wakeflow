@@ -9,11 +9,11 @@ audience: ["reader", "maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/application/command/publication-tool.ts", "src/capabilities/endpoint/service.ts", "src/entrypoints/wakeflow-public-mcp-tool.ts", "src/governance/demand/demand-append.ts", "src/kernel/command-shell.ts", "src/kernel/error.ts", "src/kernel/public-request.ts", "src/kernel/publication-transaction.ts", "src/kernel/redaction.ts", "src/kernel/workspace-operation-scope.ts"]
+sourcePaths: ["src/application/command/publication-tool.ts", "src/capabilities/demand/lifecycle.ts", "src/capabilities/demand/service.ts", "src/capabilities/endpoint/service.ts", "src/capabilities/evidence/service.ts", "src/entrypoints/wakeflow-public-mcp-tool.ts", "src/governance/demand/demand-append.ts", "src/kernel/command-shell.ts", "src/kernel/error.ts", "src/kernel/public-request.ts", "src/kernel/publication-transaction.ts", "src/kernel/redaction.ts", "src/kernel/workspace-operation-scope.ts"]
 schemaPaths: []
 testPaths: ["tests/kernel/command-shell.test.ts", "tests/kernel/publication-transaction.test.ts", "tests/kernel/workspace-operation-scope.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:4035099e636683359b5d71e00da0f1c4d8f6c63c37cbb4575485aaf56eff0e4d"
+sourceFingerprint: "sha256:758cfdfa8e5f2a38ec25040eae778916450007dc2bc03e3a17abacc5551149d0"
 ---
 
 # 同一条命令怎样避免误写或重复执行
@@ -28,6 +28,18 @@ sourceFingerprint: "sha256:4035099e636683359b5d71e00da0f1c4d8f6c63c37cbb4575485a
 | 应用一份计划 | `wakeflow_maintain_workspace` | 应用前复算并比较摘要。维护中断后按原操作号恢复 |
 | 追加一个决定 | 规划任务或接受实现 | 同键先比请求内容，重复的请求读回已提交事件 |
 | 操作一个端点 | `wakeflow_register_window_binding` | inspect 只读。换绑须核对旧绑定的身份和摘要 |
+
+## 同样写着 apply，计划不满足条件时会怎样
+
+| 传入的请求 | 执行分支 | 计划没有就绪时 |
+| --- | --- | --- |
+| `preview` | 计算计划并返回预览 | 返回状态与阻塞原因 |
+| 带摘要的 `apply` | 先判断计划是否就绪，再比较摘要 | 未就绪报 `plan-blocked`，就绪但摘要不同报 `plan-drift` |
+| 允许直接应用的命令省略摘要 | 现场计算，就绪时执行 | 返回预览形状和阻塞原因，未执行应用 |
+| 普通命令省略应用摘要 | 在发布模式准入时拒绝 | `plan-digest-required`，还没有进入计划回调 |
+| `recover` | 按合同指定的操作标识调用恢复 | 不重新计算一份新计划 |
+
+只在 `src/kernel/publication-transaction.ts#runPublicationTransaction` 的适用范围内比较。创建工作、完成工作和登记证据允许直接应用。传了摘要就要核对。不同路径的断言见 `tests/kernel/publication-transaction.test.ts#runPublicationTransaction`。入口组合的[快速需求](../10-end-to-end-business-flow/runtime-call-flow.md)另有自己的计划摘要。
 
 ## 以一条发布命令为例
 

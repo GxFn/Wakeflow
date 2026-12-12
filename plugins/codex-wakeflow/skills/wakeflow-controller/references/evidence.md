@@ -40,7 +40,8 @@ source.
 
 A commit record is not a pointer you vouch for. Wakeflow reads the commit in
 the configured repository, read-only, and stores what it saw: tree, parents,
-changed paths, and the digest and size of the patch. A commit the repository
+changed paths, and the digest and size of the patch. When Git cannot
+answer, the record holds the reference alone. A commit the repository
 does not hold blocks the preview as `commit-unknown`; an object that is not a
 commit, as `commit-not-a-commit`.
 
@@ -62,8 +63,9 @@ the change is still yours to do, in the repository, at that commit.
 Before the preview, put the file where it stays: your own check outputs and
 probes go under the Test surface at `controller-checks/<demandId>/`, one file
 per check, saved as they were printed (a `diff` record is for material git
-does not hold; a committed change is its commit record). A record cites that
-path, so a file moved later is a file Wakeflow can no longer re-read.
+does not hold; a committed change is its commit record). The record copies the
+file at apply and is re-read from that copy; keep the source in place until
+then, and where you can find it again.
 
 1. Record with one `apply` call and no `planDigest`: Wakeflow derives the
    plan and records it, or reports that this exact content is already
@@ -79,8 +81,9 @@ path, so a file moved later is a file Wakeflow can no longer re-read.
    `retryable: true` means another window's record is still running - wait and
    call again, do not recover it.
 
-Because identity derives from content, recording the same content twice is not
-a duplicate: the second call reports it as already recorded and returns the
+Because identity derives from the source and its content, recording the same
+source unchanged twice is not a duplicate: the second call reports it
+as already recorded and returns the
 same record. Re-recording is therefore a safe thing to do when you are unsure,
 and a cheap way to confirm a file has not changed since you looked.
 

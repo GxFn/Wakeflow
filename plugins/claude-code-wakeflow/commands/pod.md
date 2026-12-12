@@ -12,7 +12,7 @@ updated since this session read them (`wakeflow_status` shows a
 `runtime.artifactVersion` new to this session): your copy predates the update.
 
 First tool call: `wakeflow_pod` in preview, for the create or close intent the
-user asked for. Preview writes nothing; show the user the plan before applying
+user asked for. Preview changes no workspace state; show the user the plan before applying
 it with exactly what preview returned.
 
 On create: one config transaction registers the pod's window set and one
@@ -27,8 +27,8 @@ preview's `advisories` list the repositories this applies to - read them to
 the user before applying, because that repository's own tests may not run
 in the pod.
 
-On close: the pod's Demand must already be archived and the user must have
-merged or abandoned its branch. Record the branch dispositions truthfully -
+On close: no Demand may be active on the pod, and the user must have merged
+or abandoned its branch. Record the branch dispositions truthfully -
 never record a branch as merged that you have not seen merged - then retire the
 windows, remove the checkouts, and remove the pod in that order. Closing leaves
 each repository's pod branch and its exclude line to the user; say what remains.

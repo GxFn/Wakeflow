@@ -36,15 +36,17 @@ Ask in plain words, one topic at a time, and say what each answer changes. The
 user decides; you do not pick silently.
 
 1. Program identity: a display name and one sentence of description. They
-   appear in every window title and prompt.
+   appear in the workspace's instruction block and in status; each window has
+   its own title.
 2. Repositories: the product repositories this workspace schedules, each as a
    path relative to the workspace root, beside it (`../Name`) or inside it
    (`Name`). Recommend `owner-managed`: Wakeflow then writes nothing into the
    repository. `managed-block` adds a Wakeflow block to the repository's
    `AGENTS.md` that every clone sees once committed; offer it only
    when the user asks for it.
-3. Surfaces: Design and Test are directories Wakeflow owns; inside the
-   workspace is the default and needs no reason.
+3. Surfaces: Design and Test are directories Wakeflow owns, inside the
+   workspace by default, which needs no reason; a directory the user already
+   keeps can be `external-owned`.
 4. Storage: the ledger root, inside the workspace (`ledger`) unless the user
    wants it beside the workspace.
 5. Presentation: the language of generated text, `en` or `zh-Hans`.
@@ -95,7 +97,8 @@ from that session.
 
 Explain while you wait, do not only report: a host prompt that asks the user
 to trust or allow something lists only what that root's own settings
-pre-approve - nothing, when Wakeflow wrote the root; a product window only
+pre-approve - at most Wakeflow's own tools and helper, when Wakeflow wrote
+the root; a product window only
 ever waits for a delivery; registration proves a window by the host's own
 record, which is why a window that started before the hooks existed is not
 registered but started again.
@@ -110,7 +113,8 @@ main flow from here: from now on the Controller window is the Controller.
 
 ## What each window is for (said once, on the card)
 
-- Controller: the only window that moves workspace state. The user gives
+- Controller: coordinates the work - claims packages, delivers, reviews
+  results and completes Demands. The user gives
   instructions here and asks what is next.
 - Design: the user and the agent write one requirement package at a time;
   publishing puts it on the board for the Controller to claim.
@@ -126,4 +130,5 @@ From the second session on the Controller reads `SKILL.md` and `wakeflow_status`
 and acts on the step `status` names. An idle workspace names
 `requirement-authoring` with the user as owner: point them to the Design
 window in one sentence. An outdated server or stale windows name the update
-steps. Everything else is a Demand frontier. This file is not read again.
+steps. Everything else is a step `status` names with its owner and tool - a
+package to claim, a window, a pod or a Demand. This file is not read again.

@@ -75,8 +75,8 @@ checkout you work in, so that before and after differ by your change alone.
   "Decisions the Controller may take" says what to do then. Those decisions
   are the Controller's to apply: a situation they name is one you report and
   work past, not one you settle.
-- **After your last commit**, run the same commands the same way on a clean
-  tree.
+- **After your last commit** (last edit when the package leaves it
+  uncommitted), run the same commands the same way on the finished tree.
 - **Compare by name, never by count.** Equal counts can hide one check fixed
   and another broken. Sort the failing checks into newly failing (after, not
   before), fixed (before, not after) and still failing. A check that changes
@@ -94,8 +94,9 @@ compared | newly failing: <names, or none> | fixed: <names, or none> | still fai
 Always name the newly failing and the fixed checks in full. Still-failing
 checks are named one by one with their cause when making them pass is the
 task; when the task is something else and the list is long, counts per file
-with a cause per group are enough. Use repository-relative names: an absolute
-path refuses the whole import. The anchor that asks about the checks then
+with a cause per group are enough. Use repository-relative names: a path
+under this machine's home or the workspace refuses the whole import.
+The anchor that asks about the checks then
 carries the comparison in its `observed`, in a sentence or two with the
 numbers, and the pre-existing failures you left alone go into `risks`.
 
@@ -160,8 +161,8 @@ resolve to records that already exist for this Demand. So while you work:
 - Keep the actual output of the checks you ran, not your summary of it.
 - Note the exact command and the exact revision you ran it at.
 - Do not paste an absolute local path or a private handle into anything that
-  will end up in the report - the import scan refuses it and you will have to
-  rewrite the report.
+  will end up in the report: a home or workspace path refuses the import,
+  and nothing checks the rest for you.
 
 If a check you were expected to run could not run, that is a fact about the
 environment worth reporting precisely: what you tried, what it did instead.

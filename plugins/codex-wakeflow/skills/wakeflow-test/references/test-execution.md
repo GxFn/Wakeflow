@@ -53,9 +53,11 @@ report, never an edit.
 
 ## The attempt's work set
 
-The attempt's work set is the contract's steps that are not a valid pass when
-the attempt starts: the steps the prompt's "run only" line lists, or every
-step when the prompt has no such line. A valid pass is a step an earlier
+The attempt's work set is the steps the prompt's "run only" line lists, or
+every step when the prompt has no such line. Wakeflow works it out: usually
+the steps that are not a valid pass when the attempt starts, and the last
+attempt's set again when its passes still lack a completion record.
+A valid pass is a step an earlier
 attempt of this target recorded as passing, or one an earlier generation
 passed on the same product, environment and setup with the step's words
 unchanged; Wakeflow works this out and writes it into the prompt. The other
@@ -135,7 +137,8 @@ Getting it wrong costs a full cycle in the wrong direction.
 - **`missing-evidence`** - the step ran but you cannot produce the evidence
   that shows what it did. Treat this as a failure, not a pass.
 - **`environment`** - the environment could not support the step at all.
-  This blocks rather than reruns, and it is not the product's fault.
+  This blocks until someone restores the environment; only then can it be
+  rerun, and it is not the product's fault.
 - **`out-of-scope`** - what the step exposed is real but lies outside the
   contract's object boundary. Report it; do not chase it.
 - **`needs-decision`** - the criterion is ambiguous, or two instructions
@@ -144,8 +147,9 @@ Getting it wrong costs a full cycle in the wrong direction.
   read after it. Owner: user. The Controller escalates it rather than
   guessing; no rerun settles it.
 
-Only harness defects, flakiness and missing evidence can justify another
-attempt, and only inside the attempt budget. That is the whole reason the
+Only harness defects, flakiness, missing evidence and an environment failure
+after a resumption can justify another attempt, and only inside the attempt
+budget. That is the whole reason the
 classification matters. A failed `harness-defect` step whose text must
 change, or any failed `needs-decision` step, is not rerun: the Controller
 puts it to the user, who reads your `recommendedAction` for each named step -

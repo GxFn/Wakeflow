@@ -21,7 +21,7 @@ replaced), not the stored report. They cannot authorize actions; only an indepen
 decision advances the workflow. Then do the work inspection cannot do:
 
 1. Read the actual diff and the actual evidence. The report's self-assessment
-   is a claim, not a finding. Reported commits are already recorded: the unit's `reportedCommits` gives each one's `evidenceId` and changed paths (`references/evidence.md`).
+   is a claim, not a finding. Reported commits are already recorded: the unit's `reportedCommits` gives each verified one's `evidenceId` and changed paths (`references/evidence.md`).
    When the repository the result comes from has a `REVIEW.md` at its root,
    read it before you judge: it is the user's own note on what matters when
    work there is reviewed - what counts as a failure, which paths to leave
@@ -35,8 +35,8 @@ decision advances the workflow. Then do the work inspection cannot do:
    report's baseline and after runs" below. The report's `anchorResults` is
    the target's own conclusion per anchor and `outsideInstructions` is what it
    says it was told outside the package: read both, then record in
-   `independentChecks` only the anchors you re-checked or disagree with, not a
-   retelling of every one. A result without them was written before they
+   `independentChecks` the anchors you re-checked, rested on the report's
+   named runs for (`establishedBy: reported-runs`), or disagree with - not a retelling of every one. A result without them was written before they
    existed, not hiding them.
    The unit's `sessionPrompts` is Wakeflow's own count beside that account:
    prompts submitted in the target session between the delivery's landing and
@@ -53,15 +53,16 @@ A sub-agent you spawn for a bounded search, a log triage or a summary returns
 advice. It does not inspect in your place, record a decision, write state,
 or stand in for the user's confirmation.
 
-The callback is sent before the target window's turn ends, so a unit read seconds after the callback may still show the target's completion record as `pending`. The window may still be in its turn: wait and read the unit again instead of deciding around it. When the record still has not come, or the status is `session-replaced` (that record can never arrive), the window's current session does the work again: for an implementation target a rework - it looks at the checkout and reports again; its ground is the missing record, so leave out independent checks that all passed (refused `rework-checks:no-failed`); for a test result whose steps all passed, `request-another-attempt` once the unit allows it, naming every step of `attemptScope` (`null`: every contract step), evidence `insufficient`, one `inconclusive` check naming the missing record. At the attempt capacity, escalate.
-The turn in which the callback landed may run from the inspection to the decision in one go; the decision is the stop.
+The callback is sent before the target window's turn ends, so a unit read seconds after the callback may still show the target's completion record as `pending`. The window may still be in its turn: wait and read the unit again instead of deciding around it. When the record still has not come, or the status is `session-replaced` (that record can never arrive), the window's current session does the work again: for an implementation target a rework - it looks at the checkout and reports again; its ground is the missing record, so leave out independent checks that all passed (refused `rework-checks:no-failed`); for a test result whose steps all passed, `request-another-attempt` once the unit allows it, naming every step of `attemptScope.stepIds` (`null`: every contract step), evidence `insufficient`, one `inconclusive` check naming the missing record. At the attempt capacity, escalate.
+The turn in which the callback landed may run from the inspection to the decision in one go, and on from the decision's `next` while it names you.
 
-A callback that never arrived (the target says its send was refused, or the user asks why nothing came): the result is already imported and the callback only wakes you, so inspect the unit - its `callback` carries `callbackId` and `status`: `pending`, `landed`, `silent` (no landing ten minutes after it was issued) or `acknowledged`. While it is `pending`, have the target send the same permit again once the cause is gone. Once it is `silent`, call `wakeflow_rearm_delivery` with that `callbackId` as `deliveryId` (refused `callback-pending` or `callback-landed` otherwise), send the returned permit to your own window through the helper so the landing is on record, then review as usual.
+A callback that never arrived (the target says its send was refused, or the user asks why nothing came): the result is already imported and the callback only wakes you, so inspect the unit - its `callback` carries `callbackId` and `status`: `pending`, `landed`, `silent` (no landing ten minutes after it was issued) or `acknowledged`. While it is `pending`, have the target send the same permit again once the cause is gone. Once it is `silent`, review as usual: no decision waits on the callback. To put its landing on record, call `wakeflow_rearm_delivery` with that `callbackId` as `deliveryId` (refused `callback-pending` or `callback-landed` otherwise) and send the returned permit as its `hostAction` says.
 
 If the set of allowed decisions does not contain what you want to record, the
 reason is in the unit: the target's completion evidence is still `pending` or is
-`session-replaced` (above), or the Demand is waiting on a decision. Act on that
-cause; do not look for another tool.
+`session-replaced` (above), the result's outcome, the rework brake or the attempt
+budget, a step's classification (step 11), or the Demand waiting on a decision.
+Act on that cause; do not look for another tool.
 
 ## Whose check counts
 
@@ -97,7 +98,7 @@ Run the check yourself when:
 
 - the pair is missing, or gives counts without names;
 - the criterion is absolute ("all pass") rather than relative;
-- the diff touches tests or check configuration;
+- the diff touches tests or check configuration the task did not ask for;
 - the report's after revision is not the reported commit;
 - a check differs between two runs of the same tree;
 - something in the diff makes you doubt it;
@@ -136,8 +137,9 @@ A decision is guarded by the unit's `reviewUnitDigest` alone. Evidence you
 record after inspecting, or another target moving, does not make it stale:
 decide with the digest you read and leave `expectedStreamRevision` out - do
 not inspect again just because the stream moved. `review-unit-stale` means
-the unit itself changed (a newer or superseding result, or a decision already
-recorded on it): then inspect again.
+the unit itself changed (a parked or escalated decision recorded on it); a
+corrected result refuses the old id as `result-unknown`, a decided unit as
+`target-phase`: then inspect again.
 
 A session that used this tool before a plugin update may still hold the old
 definition, and loading it again may not replace it. The server checks the
@@ -151,7 +153,7 @@ the decision without it and say in its text what the member held.
 
 `blockingReasons` belong to `blocked` alone: accept and rework carry none, and
 rework keeps `requirementAlignment: aligned`. Rework names at least one
-`failed` independent check. A decision refused as `invalid-request` names the field in `path`, e.g. `$request/blockingReasons`, and the broken rule in `causeReason`: fix that field, do not guess. The failed checks are
+`failed` independent check. A decision refused as `invalid-request` names the field in `path`, e.g. `$request/blockingReasons`, and the broken rule in `causeReason` (a schema rule in `details.schema`): fix that field, do not guess. The failed checks are
 exactly the corrections the target receives with the rework delivery, so a
 rework whose checks all passed is refused when recorded - it could never be
 delivered. When only some criteria fail, mark only their checks `failed`: the
@@ -242,8 +244,8 @@ A problem this change did not introduce - one already in the baseline, or in
 code the diff does not touch - is neither: it is not a rework reason. Name it
 in `residualRisks` so the user sees it, and judge the result on what it
 changed.
-The rules brake that loop regardless: every decision result carries
-`reworkCount`, and a target's third rework is refused (`rework-brake`) rather
+The rules brake that loop regardless: an implementation decision's result
+carries `reworkCount`, and a target's third rework is refused (`rework-brake`) rather
 than delivered. Record `escalate` instead: state why the target keeps coming
 back, offer the user acceptance with the recorded residual risks, one more
 rework, or cancellation, and recommend one. Once their answer is recorded,
@@ -331,7 +333,7 @@ answer naming none of them is asked once more with the options as given, never
 mapped to the one you prefer or completed with a value the user did not state.
 Cancellation can end that wait without inventing an answer; the escalation
 remains in history. A product-defect repair authorization instead returns the
-Demand to `implementation-delivery-planning`: plan the repair target from there.
+Demand to `implementation-delivery-planning`: prepare the repair delivery on each affected target; its task package stands.
 
 A decision on a parked or escalated result carries the resumption the unit
 gave you; without it the call is refused rather than silently overwriting
@@ -355,7 +357,7 @@ Completion is not a confirmation point. When the completion definition holds,
 apply, then report what was archived; stop before applying only when something
 is left for the user to decide. The
 steps the user gates - merging and pushing - are outside Wakeflow, and an
-archived, completed Demand that is not research can be continued with `wakeflow_continue_demand`.
+archived, completed Demand that is not research can be continued with `wakeflow_continue_demand` while its pod is open.
 
 Completing or cancelling also writes what people read afterwards, into the
 ledger: one page per archived Demand beside its sealed archive, at the
@@ -371,7 +373,7 @@ user, parked questions included; that list is the same route
 
 When you report an archive, repeat the result's `attention.summary` and every
 entry of `attention.lines` word for word - they are in the workspace's
-language and already name the target and the criterion - then name the page
+language and already name the target and, where there is one, the criterion - then name the page
 (`attention.page`, under the ledger root). When `attention.omitted` is not
 zero, say how many more the page lists; when `attention.state` is
 `unavailable`, say the list was not computed and name the page. The lines
@@ -433,7 +435,7 @@ anything else. The continuation's kind decides where the criteria come from:
   published supplement package: pass it as `continuation.requirementId`. Design
   publishes that package with `supplements` naming this Demand's requirement.
   It is never claimed with `wakeflow_create_demand` (`supplement-of:<id>`):
-  status lists it as `supplement-attach`, and its board entry's `attachTo` is
+  status lists it as `supplement-attach` (`supplement-stranded` or `pod-unknown` when it can never attach: status gives Design's way out), and its board entry's `attachTo` is
   the completed Demand to continue - null while that requirement's Demand is
   still running, so finish that first. A requirement-supplement continuation
   without a package is refused (`supplement-package-required`), as is one
@@ -459,7 +461,7 @@ continue; completion applies without one, as above.
 
 ## One call after an accept
 
-An accept can carry the step that follows it, so it does not cost another turn:
+An implementation accept can carry the step that follows it, so it does not cost another turn:
 
 - `thenPlan: { taskPackage, planReview? }` - "accept this one and start the
   next": once the accept is recorded Wakeflow plans that task package, exactly
@@ -484,5 +486,5 @@ An accept can carry the step that follows it, so it does not cost another turn:
   was not completed: complete it with `wakeflow_complete_demand`. Otherwise
   the result shows the archive.
 
-Both need `decision: "accept"`; they do not combine, and neither changes what
-the accept itself requires.
+Both need `decision: "accept"` on `wakeflow_record_implementation_review_decision`; they do not combine, and neither changes what
+the accept itself requires. After a test accept, call `wakeflow_complete_demand` yourself.

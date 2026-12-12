@@ -33,9 +33,11 @@ file. Never hand-edit it or trust a remembered value; read it back through a too
   user at this first run - one per workspace); its exact shape, `hosts`
   included, is the tool's input schema in your tool list, so build the request
   from that schema and never from plugin files on disk or another workspace's
-  config. A refusal names the failing path and the rule in `details.schema`
-  (`required:storage`, `additional:foo`, `type:string`, `enum`): fix that field
-  and preview again. Default repositories to `owner-managed`; offer
+  config. A refusal names the failing path and rule - `details.schema` for
+  the request's shape (`required:storage`, `additional:foo`, `type:string`,
+  `enum`), `details.at` and `details.selection` when the selection does not
+  hold together (`reference`): fix that field and preview again.
+  Default repositories to `owner-managed`; offer
   `managed-block` only when the user wants Wakeflow's bounded block in the
   repository's instruction file, and tell them a committed block is seen by
   every clone. `filesystem-unsupported:<type>` / `ledger-filesystem-unsupported:<type>` means the workspace root or the ledger root is not on a local macOS volume (APFS or HFS+): locks and atomic publication are not safe there, so tell the user to choose a local path - never work around it. `fresh-legacy-residue-present` means the scan found 0.9.x
@@ -85,7 +87,7 @@ file. Never hand-edit it or trust a remembered value; read it back through a too
   private modes: when something under `.wakeflow-local` or `.wakeflow-active` has only drifted
   wider than 0700 / 0600 in a safe way (a `chmod -R go+rX`, a Finder `.DS_Store`), the preview's plan
   is a `WakeflowPrivateModeConvergencePlan` (counts and areas) and `next` names you as its owner: it only
-  restores permission bits, so apply it without asking, then preview again; the user confirms that next plan. The same holds for a reconcile whose plan only reinstalls Wakeflow's own published files or completes its private protocol directories (every step a `statusline-asset`, `tmux-asset`, `desktop-asset` or `core:local-protocol`, the plan after a plugin update) and for one whose plan has no step (it only rewrites Wakeflow's own status pages): `next.owner` is `controller`, apply it without asking and say afterwards what was reinstalled or refreshed. Any other step in the plan puts the apply back with the user.
+  restores permission bits, so apply it without asking, then preview again and follow that plan's `next.owner`. The same holds for a reconcile whose plan only reinstalls Wakeflow's own published files or completes its private protocol directories (every step a `statusline-asset`, `tmux-asset`, `desktop-asset` or `core:local-protocol`, the plan after a plugin update) and for one whose plan has no step (it only rewrites Wakeflow's own status pages): `next.owner` is `controller`, apply it without asking and say afterwards what was reinstalled or refreshed. Any other step in the plan puts the apply back with the user.
   A private node that is a symlink or special file, another user's, writable by
   group or others, short of owner bits or carrying setuid, setgid or sticky bits
   is reported as `private-mode-unsafe:<area>` and never touched, and the other
@@ -97,12 +99,15 @@ file. Never hand-edit it or trust a remembered value; read it back through a too
   the foreign file or the projection, fix the unsafe node. Reconcile then writes Wakeflow's.
   After any apply, the no-op one included, Wakeflow re-renders the pages
   people read: the board index and the ledger's `history.md` in the workspace
-  language, plus the page of every archived Demand that has none yet. So one
-  reconcile after an update or a language change brings them all up to date.
+  language, plus the page of every archived Demand that has none or an outdated
+  one, up to 512 per apply - so a reconcile after an update or a language
+  change brings them up to date, a very large ledger over several.
 - **detach-repository** `{repositoryId}` / **detach-workspace** - the exit
   path (ADR-0024). "Take repository X out of Wakeflow" or "stop using Wakeflow
   here" is this intent, never a hand deletion of Wakeflow's files; both run
-  the same preview, apply and recover transaction. A repository detach removes
+  the same preview, apply and recover transaction.
+  The last repository cannot be detached (`detach-repository-last`); stopping altogether is the workspace detach.
+  A repository detach removes
   Wakeflow's block from that repository's `CLAUDE.md` (only a block
   whose body is a render Wakeflow wrote), retires its window projections and
   publishes the config without it and its primary-pod window. A workspace
@@ -110,13 +115,14 @@ file. Never hand-edit it or trust a remembered value; read it back through a too
   and instruction-file blocks and, where the host has settings (Claude Code), Wakeflow's allow rules
   and its own `statusLine` entry at the program root and the managed surfaces
   (the user's own stay), then renames `wakeflow.config.json` to
-  `wakeflow.detached.json`. Both block while a worktree pod is open
-  (`detach-pod-open:<podId>`) or a Demand is active
-  (`detach-demand-active:<demandId>`): close or finish those first. A block
+  `wakeflow.detached.json`. A workspace detach blocks while any worktree
+  pod is open (`detach-pod-open:<podId>`) or any Demand is active
+  (`detach-demand-active:<demandId>`), a repository detach only for a pod
+  with a checkout of it or a Demand with a target in it: close or finish those first. A block
   whose body is unknown blocks as `detach-unknown-managed-body:<targetKey>`,
   an unreadable settings file as `detach-settings-unreadable:<root>`. Not
   touched, and listed in the result's `leftBehind`: `.wakeflow-active`,
-  `.wakeflow-local`, the ledger, the support surfaces, worktree checkouts,
+  `.wakeflow-local`, the ledger, the Wakeflow-managed support surfaces, worktree checkouts,
   branches and the plugin's hooks. Afterwards `wakeflow_status` reports
   `overall: detached` with no owner in `next`, `wakeflow_verify` does not
   fail, reconcile and reconfigure block as `workspace-detached`, and a fresh
@@ -137,7 +143,8 @@ Procedure, every time:
    Wakeflow launches. A window keeps the permission mode its session had when
    it is resumed, and when it is relaunched if that mode is tighter than the
    value, so a looser value reaches an open window only once the user changes
-   the mode there; a new window starts at the value. A window may still ask a
+   the mode there; a new window starts at the value (under desktop sessions
+   `auto` in place of `bypassPermissions`). A window may still ask a
    one-time question the first time, for example whether to allow reads
    outside its working directories: tell the user which window is asking and
    let them answer it there. When the user's account has no auto mode, set
@@ -145,8 +152,8 @@ Procedure, every time:
    on carry it, an open window keeps its tighter mode until it is changed
    there, and those windows then stop for permission prompts on commands,
    which the user answers the same way.
-2. Preview. It writes nothing and returns the plan, its blockers and the launch
-   intents the plan would produce.
+2. Preview. It writes nothing and returns the plan, its blockers and, for a
+   fresh initialize or a transport switch, the launch intents it would produce.
 3. Show the user the plan and every blocker. A blocker is a fact about their
    directory, so quote it rather than paraphrasing it away. On Claude Code,
    `settings-blocked:<root kind>:<root id>:<reason>` means that root's
@@ -202,7 +209,8 @@ Demand's root is in place, status names it as `demand-recovery` on that Demand
 after an outdated runtime artifact and after a pending maintenance), and a
 call on that Demand is refused `recovery-required` with `details.tool` and the
 id to pass (`details.operationId`; `details.demandId` for
-`wakeflow_record_evidence`). `pod-busy` carries only `details.demandId`: read
+`wakeflow_record_evidence`; none for `wakeflow_maintain_workspace`, which
+means preview and apply reconcile). `pod-busy` carries only `details.demandId`: read
 status with that id. An active Demand there simply occupies the pod;
 `demand-recovery` names its unfinished operation; when status does not know
 that Demand, a create was cut before its root was in place, a creation left

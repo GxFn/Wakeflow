@@ -6,8 +6,8 @@ that still makes sense months later.
 
 It is local and closed-world. Wakeflow holds state, evidence and history; your
 agent holds judgment and performs every effect on your machine. Wakeflow never
-opens a window, never sends a prompt, and never edits your product
-repositories.
+opens a window, never sends a prompt, and never edits your product code: in
+a product repository it writes only the instruction block you opt into.
 
 ## What you get
 
@@ -21,7 +21,8 @@ repositories.
   chosen on the first run.
 - **Four skills** - `wakeflow-controller`, `wakeflow-design`,
   `wakeflow-target`, `wakeflow-test`. Each window loads the one for its role.
-- **Pods** - a second complete window set working in its own worktree (on
+- **Pods** - each window set is a pod: the main one (`primary`) in your
+  checkouts, and any further one in its own worktree (on
   Claude Code in its own tmux session under the tmux transport, or as its own
   sidebar group of sessions under desktop sessions), for running two pieces of work at
   once without them colliding.
@@ -54,8 +55,9 @@ repositories.
    the Controller window, and the agent claims the package, plans the task,
    prepares the delivery and sends it to a product window.
 3. The product window does the work in its repository's checkout - on the
-   branch checked out there, or in a pod on the pod's `worktree-<name>`
-   branch - commits there when its task asks for commits, imports its report,
+   branch checked out there, or in a worktree pod on the pod's own branch
+   (`wakeflow-<pod>`; on Claude Code `worktree-wakeflow-<pod>`) -
+   commits there when its task asks for commits, imports its report,
    and wakes the Controller. Wakeflow never pushes or merges: those steps are
    yours.
 4. The Controller reads the result and the evidence, decides, and either sends
@@ -73,7 +75,7 @@ lists the Demands in progress and opens with what is waiting on you. Every
 finished Demand leaves one page beside its archive in the ledger - what was
 asked, what changed, what was verified, what remains - and `history.md` at the
 ledger root lists them all, newest first. These pages are generated from the
-records: an edit is overwritten, and the records stay the authority.
+records, which stay the authority: read them, do not edit them.
 
 ## Entry points
 
@@ -110,10 +112,11 @@ That block belongs to Wakeflow; everything outside it is yours. A product
 repository or an externally owned Design/Test surface gets the same kind of
 block in its own `CLAUDE.md` only when its config entry opts in with
 `instructionManagement: managed-block`; otherwise Wakeflow never writes there.
-While a pod is open, the Controller's host actions also touch each product
+While a worktree pod is open, the Controller's host actions also touch each product
 repository: a linked checkout for the pod (on Claude Code under the
 repository's `.claude/worktrees/`, with a matching line in `.git/info/exclude`)
-on the pod's `worktree-<name>` branch. Closing the pod removes the checkout;
+on the pod's own branch (`wakeflow-<pod>`; on Claude Code `worktree-wakeflow-<pod>`).
+Closing the pod removes the checkout;
 the branch and the exclude line stay until you delete them.
 
 ## Workspace baseline
@@ -205,10 +208,12 @@ Both hosts, and the usual reason something is silently missing:
   with, or as the runtime it supplies - the same assumption the tool server
   configuration makes.
 - When `wakeflow_verify` reports its `host-hook-channel` gate as `absent` or
-  `records-0`, check the actions above first. That gate is how Wakeflow knows
-  a window really received what was sent to it; without the observation
-  records, a delivery can look sent and produce no evidence, and Wakeflow will
-  correctly refuse to call it accepted.
+  `records-0`, check the actions above first. That gate is how Wakeflow
+  observes the windows; on Claude Code it is also how it knows a window really
+  received what was sent to it - without the observation records a delivery
+  can look sent and produce no evidence, and Wakeflow will correctly refuse to
+  call it accepted. On Codex a send that returned successfully is accepted on
+  its return.
 
 ## Updating
 
@@ -220,10 +225,11 @@ Claude Code replaces the installed copy only when the plugin's manifest version
 changed, and every Wakeflow release changes it. Running sessions keep the old hooks and
 MCP server until `/reload-plugins` or a new session, so the Controller's
 `wakeflow_status` then reports `runtime-artifact-outdated` for its own server and
-`windows-stale:<n>` for peer windows started under the previous artifact. Under the tmux
-transport the Controller first reconciles, which reinstalls the tmux helper this version ships, and
-then refreshes them itself through that helper (its skill section "After a
-plugin update"); under desktop sessions a session's process may keep the old Wakeflow
+`window-artifact-stale` for peer windows started under the previous artifact (verify counts
+them as `windows-stale:<n>`). Under the tmux transport the Controller restarts its own
+window in place first, then reconciles, which reinstalls the tmux helper this version ships,
+and refreshes the peers through that helper (its skill section "After a plugin update");
+under desktop sessions a session's process may keep the old Wakeflow
 server for hours - when the Controller says its own is still outdated, archive the
 Controller session, restore it and send it a message, which restarts its process on the
 current artifact - and the Controller then verifies and reconciles. Expect `wakeflow_verify` to pass
@@ -232,9 +238,9 @@ current artifact - and the Controller then verifies and reconciles. Expect `wake
 Within the supported workspace baseline an update needs no workspace migration;
 `wakeflow_status` after the update names what is left to do (an outdated server,
 stale windows, host assets that `reconcile` repairs). A workspace initialized by
-Wakeflow 0.9.x is different: this version refuses it
-(`fresh-legacy-residue-present`) and `wakeflow_status` lists the leftovers under
-`legacyResidue` - `<!-- wakeflow:scope:start -->` blocks in the instruction
+Wakeflow 0.9.x is different: this version refuses to initialize there
+(`fresh-legacy-residue-present`), and its preview names each kind it found as
+`fresh-legacy-residue-<kind>` - `<!-- wakeflow:scope:start -->` blocks in the instruction
 files, broad `Bash(node *)`, `Bash(tmux *)` or `Bash(git *)` rules and the `..`
 additional directory in Claude Code's `.claude/settings*.json`, the `workspace.config.json`,
 `.workspace-active` and `.wakeflow-publish` root markers, `.wakeflow-stage*`,
@@ -257,7 +263,8 @@ failure on purpose: "we could not check" is never reported as "it is fine".
 - It runs entirely on your machine: a tool server over stdio and the
   plugin's hooks, both started as `node` by your agent host. It makes no
   network call, sends no telemetry and needs no account. A local log of its
-  tool calls (one line per call: tool, operation, outcome, duration and Demand
+  tool calls (one line per call once the workspace has hook records: tool,
+  operation, outcome, duration and Demand
   id, never the request's text) is kept under `.wakeflow-local/` and never
   leaves the machine.
 - Inside the workspace it writes `wakeflow.config.json`, `.wakeflow-active/`,
@@ -296,12 +303,14 @@ admitted by exact body, so a hand edit is reported as drift instead.
   and Test surfaces, leaving your own rules and status line in place, and
   finally renames `wakeflow.config.json` to `wakeflow.detached.json`.
 
-Both refuse while a pod is open or a Demand is active; close the pod or finish
-the Demand first. A block whose body Wakeflow cannot prove it wrote, or a
+Stopping Wakeflow refuses while any worktree pod is open or a Demand is active; taking
+one repository out refuses only while a worktree pod holds its checkout or an active
+Demand has a target in it. Close the pod or finish the Demand first.
+A block whose body Wakeflow cannot prove it wrote, or a
 settings file it cannot read, is left alone and reported.
 
 Not touched, and listed in the result under `leftBehind`: `.wakeflow-active/`,
-`.wakeflow-local/`, the ledger, the Design and Test surface directories,
+`.wakeflow-local/`, the ledger, the managed Design and Test surface directories,
 worktree checkouts, branches, and the plugin's own hooks. They are yours to
 keep, archive or delete.
 
@@ -316,9 +325,11 @@ initialization instead needs that file and the listed leftovers removed first.
 
 - Accept work on your behalf. Acceptance is a decision your Controller agent
   records, in its own words, against evidence you can re-read.
-- Report a send as delivered without the observation record that proves it
-  landed.
-- Overwrite a projection file you edited by hand.
+- Report a send as delivered without evidence that it landed: the observation
+  record, or on Codex the host send's successful return.
+- Overwrite a file under `.wakeflow-active/` whose Wakeflow marker line you
+  removed: it is reported, not rewritten.
 - Change a published requirement record. Corrections are new packages.
-- Put a credential, a private handle or an absolute local path into a public
-  result.
+- Import a report that carries a credential or a path under your home,
+  workspace or ledger. Keeping session handles and other local paths out is
+  the product window's rule, not a check.

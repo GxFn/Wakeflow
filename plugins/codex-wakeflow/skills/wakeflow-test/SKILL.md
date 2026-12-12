@@ -13,8 +13,9 @@ happened.
 
 Read the target skill first. A test target is still a target: the same package
 contract, the same import, the same callback. This file adds only what is true
-of test work, and it overrides one target rule: you do record managed evidence
-- `test-output` for each step you ran, as described below.
+of test work, and it overrides two target rules: you do record managed evidence
+- `test-output` for each step you ran - and your report carries *steps* in
+place of `anchorResults`.
 
 ## Reading order
 
@@ -149,7 +150,9 @@ of test work, and it overrides one target rule: you do record managed evidence
 6. Send the returned wake-controller callback prompt to the Controller window
    by the one route the permit's host action gives - its transport field,
    never a guess from the prompt's wording:
-   send the permit's prompt into the target window's thread with your Codex thread tool, once, and keep exactly what that send call returned. When you record the outcome, pass that return value unchanged as `attempt.sendReturn`: Wakeflow stores only the sha256 of its canonical JSON as the attempt's evidence digest. This is your own report of the send, not host evidence; a `user-prompt-submit` hook record from the target thread, when one exists, outranks it. No other route counts as a send. Then end your turn.
+   send the permit's prompt into the target window's thread with your Codex thread tool, once, and keep exactly what that send call returned. When you record the outcome, pass that return value unchanged as `attempt.sendReturn`: Wakeflow stores only the sha256 of its canonical JSON as the attempt's evidence digest. This is your own report of the send, not host evidence; a `user-prompt-submit` hook record from the target thread, when one exists, outranks it. A callback has no outcome to record: once it is sent -
+   and, where the helper prints *landing*, once that has printed - you are done.
+   No other route counts as a send. Then end your turn.
 
 ## What you must return
 

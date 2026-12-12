@@ -82,7 +82,8 @@ settings rules maintenance writes are unchanged, and a product repository's `.cl
    title. A send to the wrong
    session cannot land: landing is the bound session's record. Pass the text
    exactly as the file holds it: Wakeflow wrote it when it issued the permit,
-   and the landing record's digest has to equal the permit's `promptDigest`.
+   and landing is matched on that `promptDigest` (on the permit id only
+   where the host altered the text).
    Never reconstruct the prompt from the conversation. Every backslash in
    the file is a literal character and must arrive as one.
 2. Keep what the tool returned and record it as
@@ -95,8 +96,9 @@ settings rules maintenance writes are unchanged, and a product repository's `.cl
    so record it as sent, run `landing` with `--wait-landing`, and never send
    it again for that; a return that says the message was not sent is
    `status: "failed-before-send"` with that return - record it so, then
-   re-arm with `wakeflow_rearm_delivery`. Your send return is your own report
-   (`host-send-return`), never host evidence.
+   re-arm with `wakeflow_rearm_delivery`. Your send return is your own report,
+   never host evidence: without a landing record the outcome stays
+   indeterminate (`agent-declaration`).
 3. Right after the send returns, before any other step, run `landing --window
    <windowId> --prompt-ref <the permit's promptRef>` - with
    `--wait-landing <seconds>` after a `queued` send - and then record the
@@ -186,15 +188,15 @@ of that is the user's to decide with you.
 
 ## The callback
 
-A product, Design or Test window returns its wake-controller callback by
+A product or Test window returns its wake-controller callback by
 sending the callback permit's prompt to the Controller's desktop session id
-with the `SendMessage` tool, once, and passes that tool's return unchanged as
-`attempt.sendReturn`. That id is the callback permit's
+with the `SendMessage` tool, once, and records no outcome for it: the
+Controller session's hook record decides landing. That id is the callback permit's
 `hostAction.desktopSessionId`, read from your current binding when the result
 is imported. The delivery prompt carries no desktop id - it is archived with
 the Demand - so your three paragraphs carry none either, and nobody derives
-one from a hook session id. The hook record still decides landing: a callback
-sent elsewhere never lands in the Controller session.
+one from a hook session id. A callback sent elsewhere never lands in the
+Controller session.
 
 A callback to a busy Controller is queued and opens a new turn when the
 current one ends; to an idle Controller it starts the turn at once. That is
@@ -233,7 +235,8 @@ callback's `user-prompt-submit` record in the Controller session.
   records, as `preClose` and `postClose`, the observation of that window
   taken before and after the archive: before, its live row; after, the row
   with `archived: true`, or no row when the session was deleted. A list not
-  taken for the window leaves the close at the manual host gate.
+  taken for the window proves the close only through the window's archived
+  row; without that row the close stays at the manual host gate.
   `closeResult.status` is `closed` when the archive tool reported success,
   `failed` when it refused, and `unknown` when you cannot tell.
 - **A cleared session** (`/clear` typed in it) keeps its desktop id while the
@@ -252,8 +255,9 @@ callback's `user-prompt-submit` record in the Controller session.
   working directory. It never starts with `--worktree`: the app would claim
   such a checkout as its own worktree, and archiving the session or
   `claude rm` would delete it.
-- The pod's sessions are titled with the pod-prefixed display names the
-  intents carry. Once a pod's windows are registered, file their sessions
+- The pod's sessions are titled without the pod prefix (`window.name` in the
+  launch result); the sidebar group carries the pod name.
+  Once a pod's windows are registered, file their sessions
   into one sidebar group with the desktop `create_group` and `move_sessions`
   tools: `<program>` for the primary pod, `<program> · <pod>` for a worktree
   pod (the program's display name and the pod name). A group is a projection

@@ -4,8 +4,8 @@ Wakeflow 把"我想做这个"变成一条可追溯的工作线：需求包、Dem
 结果、评审，以及几个月后仍然读得懂的归档。
 
 它完全在本地、封闭世界内运行。Wakeflow 持有状态、证据与历史；Agent 持有判断，
-并在你的机器上执行全部效果。Wakeflow 从不开窗口、不发送 prompt、也不改动你的
-产品仓库。
+并在你的机器上执行全部效果。Wakeflow 从不开窗口、不发送 prompt，也不改你的
+产品代码：在产品仓库里它只写你明确选择的指令托管块。
 
 ## 你会得到什么
 
@@ -17,7 +17,8 @@ Wakeflow 把"我想做这个"变成一条可追溯的工作线：需求包、Dem
   第一次使用时选定。
 - **四份技能** —— `wakeflow-controller`、`wakeflow-design`、`wakeflow-target`、
   `wakeflow-test`。每个窗口加载自己角色那一份。
-- **pod** —— 在自己的 worktree 里运行的第二套完整窗口集（Claude Code 上 tmux 传输时
+- **Pod** —— 每套窗口就是一个 pod：主套（`primary`）在你的检出里，其余各在自己的
+  worktree 中（Claude Code 上 tmux 传输时
   在自己的 tmux 会话里，桌面会话传输时是侧栏里自己的一组会话），用来并行推进两件事
   而互不干扰。
 
@@ -40,9 +41,9 @@ Wakeflow 把"我想做这个"变成一条可追溯的工作线：需求包、Dem
    包，并给你一页摘要。你确认后，需求包发布上板。
 2. Design 发布之后没有东西会唤醒 Controller：在 Controller 窗口说"继续"，它就
    认领需求包、规划任务、准备投递，并把它送进产品窗口。
-3. 产品窗口在它那个仓库的检出里执行任务——检出里当前的分支，或者 pod 的
-   `worktree-<name>` 分支——任务要求提交时就在那里提交，然后导入结果报告并唤醒
-   Controller。Wakeflow 从不推送也不合并：这两步是你的。
+3. 产品窗口在它那个仓库的检出里执行任务——检出里当前的分支，或者 worktree pod 自己的分支
+   （`wakeflow-<pod>`；Claude Code 上是 `worktree-wakeflow-<pod>`）——任务要求提交时就在那里
+   提交，然后导入结果报告并唤醒 Controller。Wakeflow 从不推送也不合并：这两步是你的。
 4. Controller 读结果与证据、作出判断，或者发回返工，或者继续往下走。
 5. 全部接受后，完成与归档在一个事务里一次做完。
 
@@ -52,7 +53,7 @@ Controller"下一步是什么"；空闲的工作区会回答：去 Design 窗口
 不问任何人也读得到状态。`.wakeflow-active/index.md` 列出进行中的 Demand，开头是
 正在等你的事项。每个做完的 Demand 在 ledger 里它的归档旁边留下一页——要求了什么、
 改了什么、验证了什么、还剩什么——ledger 根上的 `history.md` 把它们全部列出，新的
-在前。这些页面由记录生成：手改会被覆盖，权威仍是记录本身。
+在前。这些页面由记录生成，权威仍是记录本身：只读，不要手改。
 
 ## 入口
 
@@ -83,9 +84,10 @@ Wakeflow 会在工作区的 `CLAUDE.md` 里维护一个托管块。那个块归
 Wakeflow 所有，块以外的内容都是你的。产品仓库或外部拥有的 Design/Test 支撑面
 只有在配置里以 `instructionManagement: managed-block` 明确选择时，才会在它自己
 的 `CLAUDE.md` 里得到同样的托管块；否则 Wakeflow 绝不写入那里。
-pod 打开期间，Controller 的宿主动作还会碰每个产品仓库：为 pod 建一份关联检出
+worktree pod 打开期间，Controller 的宿主动作还会碰每个产品仓库：为 pod 建一份关联检出
 （Claude Code 上在仓库的 `.claude/worktrees/` 下，并在 `.git/info/exclude` 加一行），
-位于 pod 的 `worktree-<name>` 分支上。关闭 pod 会移除检出；分支与 exclude 行留着，直到你删除。
+位于 pod 自己的分支（`wakeflow-<pod>`；Claude Code 上是 `worktree-wakeflow-<pod>`）上。
+关闭 pod 会移除检出；分支与 exclude 行留着，直到你删除。
 
 ## 工作区基线
 
@@ -144,9 +146,9 @@ Test 窗口，等到有工作给它们时再接回来。
 - `node` 必须能被 Agent 宿主找到 —— 在它启动时所用的 `PATH` 上，或作为宿主
   自带的运行时 —— 这与工具服务配置的假设是同一条。
 - 当 `wakeflow_verify` 的 `host-hook-channel` 门报 `absent` 或 `records-0` 时，
-  第一排查项就是上面那些动作。这道门是 Wakeflow 判断"窗口确实收到了发给它的东
-  西"的依据；没有观察记录，投递看起来发出去了却拿不到证据，Wakeflow 会正确地拒
-  绝把它算作 accepted。
+  第一排查项就是上面那些动作。这道门是 Wakeflow 观察窗口的依据；在 Claude Code 上它也是判断
+  "窗口确实收到了发给它的东西"的依据——没有观察记录，投递看起来发出去了却拿不到证据，
+  Wakeflow 会正确地拒绝把它算作 accepted。Codex 上发送成功返回即算落地。
 
 ## 更新
 
@@ -156,16 +158,18 @@ Test 窗口，等到有工作给它们时再接回来。
 Claude Code 只在插件清单的版本号变化时替换已安装的副本，Wakeflow 每次发布都会改它。正在运行的
 会话在 `/reload-plugins` 或新会话之前仍用旧的 hook 与 MCP server，所以 Controller 的
 `wakeflow_status` 会对自己的 server 报 `runtime-artifact-outdated`、对在旧制品下启动的同伴窗口报
-`windows-stale:<n>`。tmux 传输下 Controller 按技能的 "After a plugin update" 一节先对账——重装这一版
-带的 tmux 助手——再用它自己刷新这些窗口；桌面会话传输下一个会话的进程可能几个小时都跑着旧的 Wakeflow 服务——Controller
+`window-artifact-stale`（verify 计作 `windows-stale:<n>`）。tmux 传输下 Controller 按技能的
+"After a plugin update" 一节先就地重启自己的窗口，再对账——重装这一版带的 tmux 助手——然后用它刷新这些窗口；
+桌面会话传输下一个会话的进程可能几个小时都跑着旧的 Wakeflow 服务——Controller
 说它自己的服务仍然过期时，把 Controller 会话归档、恢复，再给它发一条消息，它的进程就以当前制品重起——然后 Controller
 校验并对账。没有窗口再是 stale 之后，
 `wakeflow_verify` 的 `runtime-artifact` 门重新通过；`unverified` 不是失败。
 
 在受支持的工作区基线内，更新不需要迁移工作区；更新后的 `wakeflow_status` 会点名剩下要做的事
 （过期的 server、stale 的窗口、`reconcile` 可修复的宿主资产）。由 Wakeflow 0.9.x 初始化的工作区
-不同：这个版本会拒绝它（`fresh-legacy-residue-present`），`wakeflow_status` 在 `legacyResidue`
-里列出残留——指令文件里的 `<!-- wakeflow:scope:start -->` 块、Claude Code 的 `.claude/settings*.json` 里宽泛的
+不同：这个版本拒绝在那里初始化（`fresh-legacy-residue-present`），它的预览以
+`fresh-legacy-residue-<kind>` 逐种点名找到的残留——指令文件里的 `<!-- wakeflow:scope:start -->` 块、
+Claude Code 的 `.claude/settings*.json` 里宽泛的
 `Bash(node *)`、`Bash(tmux *)`、`Bash(git *)` 规则与 `..` 附加目录、`workspace.config.json`、
 `.workspace-active`、`.wakeflow-publish` 根标记、`.wakeflow-stage*`、`.wakeflow-maintenance-*`、
 `.wakeflow-create-stage-*` 目录，以及 `wakeflow-ledger` 目录。手工归档或删除后重新初始化；
@@ -181,7 +185,7 @@ scope 块；`wakeflow_status` 按仓库根列出它们，往那里开窗口之�
 ## 它会碰你机器上的什么
 
 - 完全在你的机器上运行：一个走 stdio 的工具服务与插件的 hook，都由 Agent 宿主以
-  `node` 启动。不联网、不发遥测、不需要账号。工具调用的本机日志（每次调用一行：工具、
+  `node` 启动。不联网、不发遥测、不需要账号。工具调用的本机日志（工作区有了 hook 记录之后每次调用一行：工具、
   操作、结局、耗时与 Demand id，没有请求的内容）记在 `.wakeflow-local/` 下，不离开这台机器。
 - 在工作区内写 `wakeflow.config.json`、`.wakeflow-active/`、`.wakeflow-local/`（运行时
   状态、hook 记录与它发布的宿主资产）、你选的账本目录、它管理的 Design 与 Test
@@ -209,11 +213,13 @@ scope 块；`wakeflow_status` 按仓库根列出它们，往那里开窗口之�
   删除 Wakeflow 自己的那条 `statusLine`（你自己的规则与状态栏保留），最后把
   `wakeflow.config.json` 改名为 `wakeflow.detached.json`。
 
-pod 打开或 Demand 活动时两者都拒绝：先关闭 pod 或完成 Demand。正文无法证明是 Wakeflow
+在这里停用 Wakeflow 时，任何 worktree pod 打开或 Demand 活动都会拒绝；分离单个仓库只在某个 worktree pod
+含它的检出、或活动 Demand 有目标在它里面时拒绝。先关闭 pod 或完成 Demand。
+正文无法证明是 Wakeflow
 写出的块、读不出的设置文件，只报告、不碰。
 
 不碰、并在结果的 `leftBehind` 里列出：`.wakeflow-active/`、`.wakeflow-local/`、账本、
-Design 与 Test 支撑面目录、worktree 检出、分支，以及插件自己的 hooks。它们归你保留、
+受管的 Design 与 Test 支撑面目录、worktree 检出、分支，以及插件自己的 hooks。它们归你保留、
 归档或删除。
 
 之后这个目录是一个已分离的工作区：问状态会回答 `detached` 且无事可做，严格校验不失败，
@@ -225,7 +231,7 @@ reconcile；要全新初始化，先把这个文件与列出的残留一并移�
 
 - 代你接受工作。接受是 Controller Agent 自己措辞记录的决定，且对着你能复读的证
   据作出。
-- 在没有落地观察记录的情况下，把一次发送报成已投递。
-- 覆盖你手写过的投影文件。
+- 在没有落地证据的情况下把一次发送报成已投递：证据是观察记录，Codex 上是宿主发送成功的返回。
+- 覆盖 `.wakeflow-active/` 下被你删掉 Wakeflow 标记行的文件：它只会被报告，不会被重写。
 - 修改已发布的需求记录。更正是新的需求包，不是编辑。
-- 把凭据、私有句柄或本机绝对路径放进公共结果。
+- 导入含凭据、或含你的 home、工作区、账本之下路径的报告。会话句柄与其他本机路径由产品窗口按规则不写，Wakeflow 不检查。

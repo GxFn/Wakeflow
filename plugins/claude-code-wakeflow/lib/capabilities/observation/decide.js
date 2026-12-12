@@ -73,7 +73,8 @@ function tableAction(reason, subject, extra = {}) {
  * 看板上 pending 的需求包，按看板自己的顺序（优先级，再发布时间；service 排好）一遍定下每个包的一步：普通的包在
  * 有 pod 能认领时去认领；supplement 包并入完成了它父需求的 Demand（subject 是这个包，要续接的 Demand 在看板视图
  * 同一条目的 `attachTo` 里），父需求还没有完成的 Demand 时等；父需求撤回了的归 Design（`supplement-stranded`），
- * 它从不被点名认领或并入。
+ * 它从不被点名认领或并入；要并入的 Demand 所在的 pod 已不在配置里的归使用者（`pod-unknown`：Design 撤回它、单独
+ * 发布）。两者互不遮盖：撤回了的父需求没有 `attachTo`，`pod-unknown` 只在有 `attachTo` 时判。
  */
 function pendingPackageActions(pendingPackages, claimablePodIds) {
     const claimable = (claimablePodIds?.length ?? 1) > 0;
@@ -83,6 +84,8 @@ function pendingPackageActions(pendingPackages, claimablePodIds) {
         if (entry.attachToDemandId === null)
             return [];
         if (entry.attachToDemandId !== undefined) {
+            if (entry.podUnknown === true)
+                return [tableAction("pod-unknown", entry.requirementId)];
             return [tableAction(SUPPLEMENT_ATTACH, entry.requirementId)];
         }
         return claimable ? [tableAction("requirement-claim", entry.requirementId)] : [];
@@ -103,7 +106,7 @@ const WINDOW_CONDITION_FRONTIERS = Object.freeze({
  * `window-launch` 或 `stale-window-relaunch`；先记下没发送的投递再重开的也是 `window-launch`（只在检出没了时有），
  * 点名记下投递结果的工具——认领放掉之前登记工具不收重开；换绑之后只差重新准备的也是 `window-launch`，点名准备投递
  * 的工具（那串步骤的最后一步，1.4.12 E3c，H40）；认下接替的会话是重新接上；回到原来的对话（带不带继续的那一句）
- * 不带工具；等这一轮、不用动与接着做（要投递事实，status 没有）没有路线——等这一轮没有哪个工具收。
+ * 不带工具；等这一轮、不用动与接着做（要在场观察，status 没有）没有路线——等这一轮没有哪个工具收。
  */
 function windowActionRoute(window) {
     const own = WINDOW_CONDITION_FRONTIERS[window.condition];
@@ -220,6 +223,17 @@ function podWindowRegistrationActions(unregisteredWindows) {
         .sort((left, right) => left.windowId.localeCompare(right.windowId))
         .map((window) => tableAction("pod-window-registration", window.windowId));
 }
+/** 创建或关闭到一半的 pod 的一步，按 podId，保留每个 pod 的登记或退役次序。 */
+function podLifecycleActions(steps) {
+    return [...steps]
+        .sort((left, right) => left.podId.localeCompare(right.podId))
+        .flatMap((step) => step.subjects.map((subject) => ({
+        owner: step.owner,
+        tool: step.tool,
+        reason: step.frontier,
+        subject,
+    })));
+}
 /**
  * 活动 Demand 前沿：认出的 Controller 自己 pod 的在前，再 primary 先、再按 demandId；正在恢复的 Demand 不在这里。
  */
@@ -256,15 +270,18 @@ function demandFrontierActions(demands, recovering, callerPodId) {
  * 过期与持有认领的不在场窗口、被清空、检出没了、换绑之后还没重新准备、换了对话；在投递之前，投递会落进一个证明不了
  * 落地或使用者的另一段对话的窗口；归使用者的那几条不挡 Controller 自己的事）> 维护（只在维护修得了时，L12 D1）> 被打断的 Demand 事务的恢复
  * （认出的 Controller 自己 pod 的先，再按 demandId）> 孤儿工作认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 >
- * 活动 Demand 前沿（认出的 Controller 自己 pod 的先，再 primary 先，再按 demandId）> 读不出的 Demand 与域 > 不在场
+ * 创建或关闭到一半的 pod 的一步（按 podId，L11 G1）> 活动 Demand 前沿（认出的 Controller 自己 pod 的先，再 primary 先，再按 demandId）> 读不出的 Demand 与域 > 不在场
  * 而不持有认领的窗口 > 待认领需求包（看板顺序）> 空闲时的起草 > 派生页面的提醒；去重，上限 64。除 Demand 前沿外，
  * 每一条的责任方与工具都取自 `next` 表（`tableAction`）。使用者在窗口里有意改的东西（模型、权限模式）不出动作：
  * status 只在窗口的 `session` 里如实报出它们（使用者 2026-12-01）。
  */
 export function deriveNextActions(input) {
     const actions = [];
+    // 制品读不出与过期同一个责任方：换代本进程的是宿主画像说的那一方（1.4.12 批 E3d，L02 G1）。
     if (input.artifactServerUnavailable) {
-        actions.push(tableAction("runtime-artifact-unavailable", null));
+        actions.push(tableAction("runtime-artifact-unavailable", null, {
+            owner: input.artifactServerRefreshOwner,
+        }));
     }
     if (input.artifactServerOutdated) {
         actions.push(tableAction("runtime-artifact-outdated", input.artifactServerSupersededBy, {
@@ -284,6 +301,7 @@ export function deriveNextActions(input) {
     const recovering = new Set(recoveries.map((recovery) => recovery.subject));
     actions.push(...orphanClaimActions(input.orphanClaimWindows ?? []));
     actions.push(...podWindowRegistrationActions(input.unregisteredWindows));
+    actions.push(...podLifecycleActions(input.podLifecycle ?? []));
     actions.push(...demandFrontierActions(input.demands, recovering, input.callerPodId));
     // 读不出的 Demand 与域不是"空闲"（1.4.12 批 E2a，L12 D2）：去 verify 看哪一处读不出。
     for (const demandId of [...(input.unavailableDemands ?? [])].sort()) {
@@ -337,8 +355,10 @@ export function capStatusList(entries, maximum) {
 /**
  * 认出的 Controller 的 `next`：动作里它自己 pod 的第一项。别的 pod 的 Demand 的事（前沿、决定、恢复，以及并入别的 pod
  * 已归档 Demand 的 supplement 包）照列而不作头；需求包的认领只在它的 pod 能认领时作头（`claimablePodIds` 有它，或
- * 名单读不出）；pod 不知道的事与其余动作（制品、维护、窗口路线、认领恢复、登记、读不出的、起草）对谁都可以作头。
- * 没有这样一项时是没有它的一步（`NO_NEXT`）。别的调用者取头项（`nextFromActions`）。
+ * 名单读不出）；创建或关闭到一半的 pod 的一步只作 primary pod 的 Controller 的头（1.4.12 批 E3d）；并入已不在配置里的
+ * pod 的 supplement 包（`pod-unknown`）、pod 不知道的事与
+ * 其余动作（制品、维护、窗口路线、认领恢复、活动 pod 的登记、读不出的、起草）对谁都可以作头。没有这样一项时是没有
+ * 它的一步（`NO_NEXT`）。别的调用者取头项（`nextFromActions`）。
  */
 export function callerNextFromActions(input, actions) {
     const callerPodId = input.callerPodId ?? null;
@@ -348,13 +368,19 @@ export function callerNextFromActions(input, actions) {
         ...[...input.demands, ...(input.recoveries ?? [])]
             .filter((entry) => !ownPod(callerPodId, entry.podId))
             .map((entry) => entry.demandId),
+        // 并入已不在配置里的 pod 的 supplement 包不属于任何活着的 pod：对谁都可以作头（1.4.12 批 E3d，L11 E1）。
         ...input.pendingPackages
-            .filter((entry) => !ownPod(callerPodId, entry.podId))
+            .filter((entry) => entry.podUnknown !== true && !ownPod(callerPodId, entry.podId))
             .map((entry) => entry.requirementId),
     ]);
     const claimable = input.claimablePodIds ?? null;
     const canClaim = claimable === null || claimable.includes(callerPodId);
+    const key = (action) => `${action.reason}|${action.subject}`;
+    const primaryOnly = new Set(callerPodId === input.primaryPodId
+        ? []
+        : podLifecycleActions(input.podLifecycle ?? []).map(key));
     return nextFromActions(actions.filter((action) => !(action.subject !== null && others.has(action.subject)) &&
+        !primaryOnly.has(key(action)) &&
         (action.reason !== "requirement-claim" || canClaim)));
 }
 /**
@@ -1030,7 +1056,7 @@ export function verifyNext(gates, artifactServerRefreshOwner, recoveries = [], l
         .filter((entry) => entry.name === "runtime-artifact" || entry.name === "artifact-older-than-stream")
         .flatMap((entry) => entry.code?.split(",") ?? []);
     if (artifactCodes.includes("manifest-unavailable")) {
-        return nextAt("runtime-artifact-unavailable", { blockers });
+        return nextAt("runtime-artifact-unavailable", { owner: artifactServerRefreshOwner, blockers });
     }
     const recovering = new Set(recoveries.map((recovery) => recovery.demandId));
     const launchable = new Set(launches);

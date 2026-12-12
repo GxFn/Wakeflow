@@ -16,14 +16,15 @@ import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { assertNoActiveDemand } from "../../governance/demand/publication/demand-active-guard.js";
 import { worktreeDisposalGuidance } from "../../governance/pod/worktree-disposal.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
+import { NO_NEXT } from "../../kernel/next-projection.js";
 import { listPodWorktreeReceiptsAnyHost, retirePodReceiptsAllHosts, retirePodWorktreeReceipt, observeWorktreeCheckout, } from "../../governance/pod/pod-worktree-receipts.js";
 import { resolveWakeflowHostViews, } from "../../workspace/host/wakeflow-host.js";
 import { readWakeflowWindowBindings } from "../../workspace/host/wakeflow-window-route.js";
 import { WakeflowWindowRuntimeProjectionError } from "../../workspace/window-runtime/wakeflow-window-runtime-projection-inspection.js";
 import { refreshWakeflowWindowRuntimeProjections, retireWakeflowWindowRuntimeProjections, } from "../../workspace/maintenance/wakeflow-window-runtime-projection-maintenance.js";
 import { WAKEFLOW_POD_PUBLIC_SCHEMA_VERSION } from "./contract.js";
-import { deriveCloseCompleteBlockers, deriveCloseRequestBlockers, deriveCreateBlockers, derivePodId, derivePodWindows, derivePodWorktrees, deriveRelativePathDependencyAdvisory, POD_NEXT_BLOCKERS_MAXIMUM, POD_PLAN_FRONTIER, podMutationNext, } from "./decide.js";
-import { derivePodState } from "../../governance/pod/pod-state.js";
+import { deriveCloseCompleteBlockers, deriveCloseRequestBlockers, deriveCreateBlockers, derivePodId, derivePodWindows, derivePodWorktrees, deriveRelativePathDependencyAdvisory, POD_PLAN_FRONTIER, } from "./decide.js";
+import { derivePodState, POD_NEXT_BLOCKERS_MAXIMUM, podNext, } from "../../governance/pod/pod-state.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 // ---- 上下文 ------------------------------------------------------------------------
 async function openContext(root, runtime, options) {
@@ -446,14 +447,7 @@ async function currentViews(context, podId) {
             pod: null,
             windows: Object.freeze([]),
             worktrees: Object.freeze([]),
-            next: podMutationNext({
-                state: null,
-                unboundWindowIds: [],
-                boundWindowIds: [],
-                missingReceiptRepositoryIds: [],
-                presentCheckoutRepositoryIds: [],
-                unknownCheckoutRepositoryIds: [],
-            }),
+            next: NO_NEXT,
         });
     }
     const facts = await loadPodFacts(fresh, pod);
@@ -481,19 +475,9 @@ async function currentViews(context, podId) {
         pod: { podId: pod.podId, name: pod.name, placement: pod.placement, state: facts.state },
         windows: Object.freeze(windows),
         worktrees: Object.freeze(worktrees),
-        next: podMutationNext({
-            state: facts.state,
-            unboundWindowIds: facts.windowIds.filter((id) => !facts.bindingIdByWindowId.has(id)),
+        next: podNext({
+            ...facts,
             boundWindowIds: facts.windowIds.filter((id) => facts.bindingIdByWindowId.has(id)),
-            missingReceiptRepositoryIds: pod.worktrees
-                .filter((worktree) => !facts.receipts.some((entry) => entry.receipt.repositoryId === worktree.repositoryId))
-                .map((worktree) => worktree.repositoryId),
-            presentCheckoutRepositoryIds: facts.receipts
-                .filter((entry) => entry.checkout === "present")
-                .map((entry) => entry.receipt.repositoryId),
-            unknownCheckoutRepositoryIds: facts.receipts
-                .filter((entry) => entry.checkout === "unknown")
-                .map((entry) => entry.receipt.repositoryId),
         }),
     });
 }

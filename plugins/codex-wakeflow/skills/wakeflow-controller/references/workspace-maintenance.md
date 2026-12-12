@@ -205,8 +205,10 @@ id to pass (`details.operationId`; `details.demandId` for
 `wakeflow_record_evidence`). `pod-busy` carries only `details.demandId`: read
 status with that id. An active Demand there simply occupies the pod;
 `demand-recovery` names its unfinished operation; when status does not know
-that Demand, a create was cut before its root was in place - finish it with
-`wakeflow_create_demand`, `mode: recover`, that id as `operationId`. Cancelling a
+that Demand, a create was cut before its root was in place, a creation left
+unfinished that status without a `demandId` lists as a `demand-recovery` -
+finish it with `wakeflow_create_demand`, `mode: recover`, that id as
+`operationId`. Cancelling a
 tool call stops work before its next commit point, and a disconnected or
 cancelled response does not prove that nothing was committed: inspect the stored
 outcome and reuse the original idempotency key for an append retry; never resend

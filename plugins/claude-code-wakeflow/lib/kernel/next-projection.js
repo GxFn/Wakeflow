@@ -135,6 +135,9 @@ export const NEXT_FRONTIER_TABLE = Object.freeze({
     "projection-page-unsafe": { owner: "user", tool: null },
     // 父需求撤回了的 supplement 包永远并不进去：由 Design 撤回它或改发给后继（看板条目的 `parentWithdrawal`）。
     "supplement-stranded": { owner: "user", tool: "wakeflow_publish_requirement" },
+    // supplement 包要并入的已归档 Demand 的 pod 已不在配置里（1.4.12 批 E3d，L11 E1）：续接以 `pod-unknown` 拒绝，
+    // 出路是 Design 撤回它、再单独发布，归使用者、不点名工具。
+    "pod-unknown": { owner: "user", tool: null },
 });
 function isWakeflowFrontier(kind) {
     return Object.hasOwn(NEXT_FRONTIER_TABLE, kind);

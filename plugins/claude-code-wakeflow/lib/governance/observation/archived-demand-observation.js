@@ -76,12 +76,13 @@ function countUnreadable(error) {
         throw error;
 }
 /**
- * 读候选里属于 `worktreePodIds` 的终态 Demand 的评审快照。没有 worktree pod 时什么都不读。
+ * 读候选里属于 `worktreePodIds` 的终态 Demand 的评审快照。没有候选时什么都不读；读哪些候选由调用方定（没有 worktree
+ * pod 时只交 pending 的 supplement 包要并入的那几个，1.4.12 批 E3d：它们只读清单，不读快照）。
  * 候选先按终态时间新到旧排序；清单至多读 `limits.manifests` 个，pod 过滤在快照上限之前，
  * 快照至多读 `limits.snapshots` 个（gate-log §13.130）。每个归档独立失败。
  */
 export async function observeArchivedDemands(ledgerRoot, candidates, worktreePodIds, signal, limits = DEFAULT_SCAN_LIMITS) {
-    if (worktreePodIds.size === 0)
+    if (candidates.length === 0)
         return NOTHING_TO_SCAN;
     const ordered = [...candidates].sort(newestFirst);
     const manifestScan = ordered.slice(0, limits.manifests);

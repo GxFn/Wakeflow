@@ -205,6 +205,9 @@ const DEMAND_DIRECTORY_NAME = /^demand_[0-9a-f-]+$/u;
  * 认领做完才退役）。没有标记的暂存根什么都没有记下，不占 pod。
  */
 async function pendingPublicationPodId(root, containerRef, name, signal) {
+    return (await pendingPublication(root, containerRef, name, signal))?.identity.podId ?? null;
+}
+async function pendingPublication(root, containerRef, name, signal) {
     const id = parseWakeflowDurableIdOfKind(name, "demand");
     const markerRef = parsePortableResourcePath(`${containerRef}/${id}/${DEMAND_PUBLICATION_MARKER_REF}`);
     const node = await publicationNodeOrNull(root, markerRef);
@@ -213,7 +216,24 @@ async function pendingPublicationPodId(root, containerRef, name, signal) {
     const stored = await readPublicationTransactionAt(root, markerRef, node, signal);
     if (stored.transaction.demandId !== id)
         fail("precondition-failed", "pod-publication-residue", "$pod");
-    return stored.transaction.identity.podId;
+    return stored.transaction;
+}
+/**
+ * 只有暂存根的创建（1.4.12 批 E3d，H45）：暂存目录里带标记、`current/` 里还没有根的每一个，按 demandId 排序。它占着
+ * 记下的 pod（与 `assertNoPendingPodMutation` 同一份标记），包在看板上仍是 pending，出口是 create 的 recover。只读。
+ */
+export async function listStagedDemandCreations(root, signal) {
+    const creations = [];
+    for (const entry of await pendingEntries(root, DEMAND_PUBLICATION_STAGES_ROOT_REF, signal)) {
+        if (!DEMAND_DIRECTORY_NAME.test(entry.name))
+            continue;
+        const pending = await pendingPublication(root, DEMAND_PUBLICATION_STAGES_ROOT_REF, entry.name, signal);
+        if (pending === null || (await resourceExists(root, demandFinalRootRef(pending.demandId))))
+            continue;
+        const { demandId, requirementId } = pending;
+        creations.push(Object.freeze({ demandId, podId: pending.identity.podId, requirementId }));
+    }
+    return creations.sort((left, right) => left.demandId.localeCompare(right.demandId));
 }
 /**
  * 崩溃释放进程锁不代表业务已结清：还没收尾的创建和生命周期日志继续保留 pod 占用。日志所属的 Demand 这里

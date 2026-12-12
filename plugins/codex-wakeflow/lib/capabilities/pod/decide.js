@@ -1,5 +1,4 @@
 import { deriveDurableId } from "../../kernel/ids.js";
-import { NO_NEXT, nextAt, } from "../../kernel/next-projection.js";
 /**
  * Wakeflow Capabilities / Pod：纯决定（ADR-0010 D1、D2、D6；gate-log §13.91 D1 到 D3、D6）。
  *
@@ -105,45 +104,6 @@ export const POD_PLAN_FRONTIER = Object.freeze({
     "close-request": "pod-close-apply",
     "close-complete": "pod-close-apply",
 });
-/** pod 结果 Schema 里 `next.blockers` 的上限。 */
-export const POD_NEXT_BLOCKERS_MAXIMUM = 32;
-/** 变更后的 next：创建后登记窗口，closing 先退役窗口再处置检出，都清了回到 close。 */
-export function podMutationNext(input) {
-    // "closed" 时 pod 仍在配置里，等待第二段 close apply；已移除的 pod 以 null 到达。
-    if (input.state === null || input.state === "ready")
-        return NO_NEXT;
-    if (input.state === "creating") {
-        return nextAt("pod-window-registration", {
-            blockers: [
-                ...input.unboundWindowIds.map((id) => `window-unbound:${id}`),
-                ...input.missingReceiptRepositoryIds.map((id) => `worktree-receipt-missing:${id}`),
-            ],
-            cap: POD_NEXT_BLOCKERS_MAXIMUM,
-        });
-    }
-    if (input.boundWindowIds.length > 0) {
-        return nextAt("pod-window-decommission", {
-            blockers: input.boundWindowIds.map((id) => `window-bound:${id}`),
-            cap: POD_NEXT_BLOCKERS_MAXIMUM,
-        });
-    }
-    if (input.presentCheckoutRepositoryIds.length > 0) {
-        return nextAt("pod-worktree-disposal", {
-            blockers: input.presentCheckoutRepositoryIds.map((id) => `worktree-present:${id}`),
-            cap: POD_NEXT_BLOCKERS_MAXIMUM,
-        });
-    }
-    const unknown = input.unknownCheckoutRepositoryIds ?? [];
-    if (unknown.length > 0) {
-        // 无法观察的检出（G7）：用户先让它可读（权限、挂载、TCC），Controller 才能继续关闭。
-        return nextAt("pod-worktree-disposal", {
-            owner: "user",
-            blockers: unknown.map((id) => `worktree-checkout-unknown:${id}`),
-            cap: POD_NEXT_BLOCKERS_MAXIMUM,
-        });
-    }
-    return nextAt("pod-close-apply");
-}
 // ---- 相对路径依赖的提醒（open-items D12） -------------------------------------------------
 const MANIFEST_DEPENDENCY_FIELDS = Object.freeze([
     "dependencies",

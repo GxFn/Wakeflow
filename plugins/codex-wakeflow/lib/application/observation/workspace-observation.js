@@ -17,7 +17,7 @@ import { HOST_HOOK_RECORDS_MAXIMUM, scanHostHookObservations, } from "../../kern
 import { summarizeIncidents } from "../../kernel/incident.js";
 import { hostHookObservationsRootRef, hostRuntimeRootRef, REQUIREMENT_BOARD_INDEX_REF, WAKEFLOW_ACTIVE_CURRENT_ROOT_REF, WORK_CLAIMS_ROOT_REF, } from "../../kernel/layout.js";
 import { listPodWorktreeReceiptsAnyHost, observeWorktreeCheckout, } from "../../governance/pod/pod-worktree-receipts.js";
-import { DEMAND_CANCELLED_REASON_PREFIX, listRequirementClaimStates, renderRequirementBoardIndex, } from "../../governance/ledger/requirement-board.js";
+import { DEMAND_CANCELLED_REASON_PREFIX, listRequirementClaimStates, renderRequirementBoardIndex, supplementAttachTarget, } from "../../governance/ledger/requirement-board.js";
 import { newestWakeflowArtifactVersion } from "../../kernel/wakeflow-artifact-identity.js";
 import { inspectWorkClaim, isReleasableOrphanWorkClaim, } from "../../governance/delivery/work-claims.js";
 import { scanWakeflowLegacyResidue, } from "../../workspace/wakeflow-legacy-residue-scan.js";
@@ -653,6 +653,20 @@ function terminalCandidateOf(state) {
     }
     return null;
 }
+/**
+ * 要读清单的候选：有 worktree pod 时全部（它们的归档进 `unmergedAccepted`）；没有时只读 pending 的 supplement 包要并入的
+ * 那几个（1.4.12 批 E3d，L11 E1：status 要知道它重开的 pod 还在不在配置里），一个 pod 的工作区照旧几乎什么都不读。
+ */
+function archivedCandidatesToRead(board, demands, worktreePodIds) {
+    const candidates = archivedDemandCandidates(board, demands);
+    if (worktreePodIds.size > 0)
+        return candidates;
+    const states = board.value?.states ?? [];
+    const targets = new Set(states
+        .filter((state) => state.status === "pending")
+        .map((state) => supplementAttachTarget(states, state)));
+    return candidates.filter((candidate) => targets.has(candidate.demandId));
+}
 function worktreePodIdsOf(snapshot) {
     return new Set(snapshot.model.pods.filter((pod) => pod.placement === "worktree").map((pod) => pod.podId));
 }
@@ -690,7 +704,7 @@ export async function observeWorkspace(root, snapshot, ledgerRoot, options) {
         ? await observeDomain("repositories", () => observeRepositories(snapshot, signal))
         : Object.freeze({ status: "unavailable", issue: "scope:projection", value: null });
     const archives = scope === "full"
-        ? await observeDomain("archives", () => observeArchivedDemands(ledgerRoot, archivedDemandCandidates(board, demands), worktreePodIdsOf(snapshot), signal))
+        ? await observeDomain("archives", () => observeArchivedDemands(ledgerRoot, archivedCandidatesToRead(board, demands, worktreePodIdsOf(snapshot)), worktreePodIdsOf(snapshot), signal))
         : Object.freeze({ status: "unavailable", issue: "scope:projection", value: null });
     const legacyResidue = scope === "full"
         ? await observeDomain("legacyResidue", () => observeLegacyResidue(root, snapshot))

@@ -118,6 +118,7 @@ docs/
 | [references/retirement-conditions.md](./references/retirement-conditions.md) | 退场条件：替今天的模型与宿主做的事（补丁类的机制）各自什么时候可以删、怎么查；另列不按补丁处理的三项与留给使用者裁决的传输去留 | active（1.4.8 起，登记 K25）；每个版本收尾时对照宿主的发布说明，结论记进 gate-log；表里的链接由交接检查核对 |
 | [references/evaluation-cases.md](./references/evaluation-cases.md) | 评测用例清单：现场一轮与真实 Demand 里真实出过的错，各带情形、做了什么、该怎样、当时的处理与记录在哪；以后改文字、工具或换模型时拿同一批重新打分 | active（2026-11-30 起，只做收集，七条）；评测的工具还没有做 |
 | [references/backbone-and-measurements.md](./references/backbone-and-measurements.md) | 骨架、重点功能与测量：一条 Demand 的九步与其余流程各是哪一段、通用能力、六项重点功能，以及按重点功能分组的测量清单（方法、状态、最近的值、算完的条件）、真实使用的观察记录、要建的测量工具 | active；每版收尾更新状态与值，每条真实 Demand 归档后加一行 |
+| [references/multi-model-collaboration.md](./references/multi-model-collaboration.md) | 多模型协作说明：主会话、Opus agent 与另一家的编码代理各做什么、怎样调用、各自要防什么，公开资料里的强弱项与本仓库自己的测量 | active；2026-12-11 建立，换模型或版本时照它的第 9 节重测 |
 | [references/local-data-map.md](./references/local-data-map.md) | 本地数据地图：八种核心数据与各自的写入口、读入口，第二圈与其余各类，各方通过哪条路径读，今天不成立的五处与改法，新增一种数据之前要答的五个问题 | active；数据种类变了就改，待办解决一条划掉一条 |
 | [archive/README.md](./archive/README.md) | 归档索引 | 16 份历史文档 |
 

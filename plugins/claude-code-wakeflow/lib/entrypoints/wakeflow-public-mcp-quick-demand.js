@@ -4,18 +4,18 @@ import { CREATE_DEMAND_TOOL } from "../capabilities/demand/tool.js";
 import { INSPECT_BOARD_TOOL, PUBLISH_REQUIREMENT_TOOL } from "../capabilities/requirement/tool.js";
 import { PLAN_TARGET_TASK_TOOL } from "../capabilities/tasking/tool.js";
 import { callerControllerPodId, failWakeflowConfigAuthority, readWakeflowConfigAuthoritySnapshot, WakeflowConfigAuthoritySnapshotError, } from "../configuration/wakeflow-config-authority-snapshot.js";
+import { parseWakeflowDurableIdOfKindOrNull } from "../contracts/identity/wakeflow-durable-id.js";
 import { computeCanonicalJsonSha256Digest } from "../foundation/crypto/canonical-json-sha256.js";
 import { computeSha256Digest } from "../foundation/crypto/sha256.js";
 import { RootedDirectory, RootedDirectoryError, } from "../foundation/filesystem/rooted-directory.js";
 import { signalOptions } from "../foundation/node/abort-signal.js";
 import { truncateToCodePoints } from "../foundation/text/bounded-text.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
-import { parseWakeflowDurableIdOfKindOrNull } from "../contracts/identity/wakeflow-durable-id.js";
-import { assertNoActiveDemand } from "../governance/demand/publication/demand-active-guard.js";
+import { assertNoActiveDemand, readDemandPodId, } from "../governance/demand/publication/demand-active-guard.js";
 import { readPodWorktreeReceipt } from "../governance/pod/pod-worktree-receipts.js";
 import { fail, failWithBlockers, toWakeflowError, WakeflowError } from "../kernel/error.js";
 import { isMarkdownFenceLine } from "../kernel/markdown-sections.js";
-import { nextAt } from "../kernel/next-projection.js";
+import { blockedNext, nextAt } from "../kernel/next-projection.js";
 import { parsePublicRequestJson } from "../kernel/public-request.js";
 import { QUICK_DEMAND_CONTRACT, } from "./wakeflow-public-mcp-quick-demand-contract.js";
 const CRITERION_MAXIMUM_CODE_POINTS = 500;
@@ -414,7 +414,9 @@ const CLAIM_STREAM_REVISION = 1;
 async function claimingDemandOf(root, requirementId, context) {
     try {
         const board = await INSPECT_BOARD_TOOL.run(context.host, { root, view: "package", requirementId }, context.execution);
-        return "package" in board ? (board.package.claim?.demandId ?? null) : null;
+        if (!("package" in board) || board.package.claim === null)
+            return null;
+        return { id: board.package.claim.demandId, status: board.package.status };
     }
     catch (error) {
         if (error instanceof WakeflowError && error.code === "not-found")
@@ -424,27 +426,36 @@ async function claimingDemandOf(root, requirementId, context) {
 }
 /**
  * 应用之前再核一次计划的 pod 是否空闲——预览之后可能有别的 Demand 被认领了。在发布之前核，免得留下一份
- * 没人认领的需求包。唯一的例外是重放：占着 pod 的就是认领了这份需求包的那个快速 Demand 自己。
+ * 没人认领的需求包。占着 pod 的 Demand 认领了这份包时放行，重放能否沿用它由认领这一步核对。
  */
 async function assertIdleOrOwn(request, plan, requirementId, context) {
     const busy = await idleBlockers(request.root, plan.podId, context);
     if (busy.length === 0)
         return;
     const own = requirementId === null ? null : await claimingDemandOf(request.root, requirementId, context);
-    if (own !== null && busy.includes(`pod-busy:${own}`))
+    if (own !== null && busy.includes(`pod-busy:${own.id}`))
         return;
     failWithBlockers(busy, "$request");
 }
-/**
- * 认领这一步。同一次确认重放时需求包已经被第一次认领走了：需求包的标识由内容与确认时间派生，
- * 认领它的只能是这同一个快速 Demand，所以沿用那个 Demand，不再认领一遍。
- */
+/** 发布之后别的 Controller 也能从看板认领这份包。重放只沿用能确认属于计划的 pod 的 Demand。 */
 async function claim(request, plan, requirementId, context, progress) {
     const existing = await claimingDemandOf(request.root, requirementId, context);
     if (existing !== null) {
-        progress.demandId = existing;
+        const directory = await openRoot(request.root);
+        try {
+            const podId = await readDemandPodId(directory, existing.id, context.execution.signal);
+            if (podId !== plan.podId) {
+                const blockers = [`package-claim:${existing.status}:${existing.id}:${podId ?? "unknown"}`];
+                progress.next = blockedNext(blockers);
+                failWithBlockers(blockers, "$board");
+            }
+        }
+        finally {
+            await directory.close();
+        }
+        progress.demandId = existing.id;
         progress.steps.push({ step: "claim", status: "current" });
-        return existing;
+        return existing.id;
     }
     const created = await CREATE_DEMAND_TOOL.run(context.host, {
         root: request.root,

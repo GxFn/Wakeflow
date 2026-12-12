@@ -1683,8 +1683,8 @@
     },
     {
       "path": "lib/entrypoints/wakeflow-public-mcp-quick-demand.js",
-      "bytes": 28367,
-      "sha256": "sha256:5d6918f40903da4a07deac8815029c2149ecfdd030a5bb3b9fcfa16ab846bc6e",
+      "bytes": 28889,
+      "sha256": "sha256:ce73b285534c492039d455df9dca46e65f156bad732732afeb8999a43142f6f6",
       "mode": "0644",
       "scope": "shared"
     },

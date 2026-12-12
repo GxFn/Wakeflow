@@ -29,5 +29,6 @@ the result comes back, review it as usual and accept with `thenComplete: true`
 so the Demand is archived in the same call.
 
 Report what was created and, at the end, the archived Demand's page. If a step
-stopped (`stoppedAt`), say which and continue with the ordinary tool for that
-step.
+stopped (`stoppedAt`), say which. If `next.blockers` names the Demand that
+claimed the package, report that Demand and its pod and stop. Otherwise
+continue with the ordinary tool for that step.

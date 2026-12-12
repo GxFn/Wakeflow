@@ -9,11 +9,11 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts", "src/governance/demand/event-sourcing/demand-event-stream-commit.ts", "src/governance/demand/event-sourcing/demand-file-event-store.ts"]
+sourcePaths: ["src/governance/demand/demand-append.ts", "src/governance/demand/demand-interruption.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts", "src/governance/demand/event-sourcing/demand-event-stream-commit.ts", "src/governance/demand/event-sourcing/demand-file-event-store.ts"]
 schemaPaths: ["src/contracts/schemas/governance/demand/demand-event-sourcing-snapshot.schema.json", "src/contracts/schemas/governance/demand/demand-event-stream-commit.schema.json"]
-testPaths: ["tests/governance/demand/demand-file-event-store.test.ts", "tests/governance/demand/event-sourcing/demand-event-sourcing-golden-replay.test.ts", "tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts"]
+testPaths: ["tests/governance/demand/demand-append.test.ts", "tests/governance/demand/demand-file-event-store.test.ts", "tests/governance/demand/demand-interruption.test.ts", "tests/governance/demand/event-sourcing/demand-event-sourcing-golden-replay.test.ts", "tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:f10e309ac9b47a72a3728ed0ac208217057cad046362c9134aad6fed477c75d1"
+sourceFingerprint: "sha256:177d1d94e24ed17b74abdb298819f40f41244f55394d533ace53ec00fec86384"
 ---
 
 # 从可用快照恢复聚合
@@ -58,5 +58,11 @@ snapshotStatus 可为 used、missing 或 invalid。索引辅助定位，提交�
 
 - `src/contracts/schemas/governance/demand/demand-event-sourcing-snapshot.schema.json`
 - `src/contracts/schemas/governance/demand/demand-event-stream-commit.schema.json`
+
+## 多种残留同时出现
+
+`src/governance/demand/demand-interruption.ts#inspectDemandRecoveryRoute` 先查创建标记，再查打不开的根下是否有追加候选，然后查证据事务文件。三种都没有时才按生命周期日志、活动根、临时树、归档和认领判断收尾路径。测试 `tests/governance/demand/demand-interruption.test.ts#inspectDemandRecoveryRoute` 分别构造同时残留、空候选目录和终态事件已提交的情况。
+
+追加过程中决定或提交失败时，`src/governance/demand/demand-append.ts#appendDemandCommand` 逆序释放已登记的临时持有，保留原始失败。另一个调用以同键同请求先提交时按赢家重放，不走失败补偿。见 `tests/governance/demand/demand-append.test.ts#appendDemandCommand`。
 
 [图谱目录](../README.md) · [本专题](./README.md) · [追加路径的直接依赖](./file-dependencies.md) · [幂等查找先于新命令决策](./runtime-call-flow.md)

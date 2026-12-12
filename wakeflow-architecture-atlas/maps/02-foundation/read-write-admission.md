@@ -56,4 +56,6 @@ flowchart TB
 
 - `src/contracts/schemas/foundation/portable-resource-path.schema.json`
 
+锁的打开标志由 `src/foundation/node/advisory-lock-flags.ts#advisoryLockFlagsOrNull` 提供，在 macOS 上分别用 O_SHLOCK 与 O_EXLOCK。其他平台没有对应取值，锁原语报告 unsupported。
+
 [图谱目录](../README.md) · [本专题](./README.md) · [准入与发布的直接依赖](./file-dependencies.md) · [一次原子文件写入](./runtime-call-flow.md)

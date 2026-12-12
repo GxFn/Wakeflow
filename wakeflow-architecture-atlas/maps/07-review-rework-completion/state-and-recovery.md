@@ -9,11 +9,11 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/demand/archive.ts", "src/capabilities/demand/lifecycle-journal.ts", "src/capabilities/demand/lifecycle.ts"]
-schemaPaths: ["src/contracts/schemas/governance/lifecycle/demand-lifecycle-journal.schema.json", "src/contracts/schemas/governance/archive/demand-archive-manifest.schema.json", "src/contracts/schemas/governance/demand/demand-continued-event-data-v1.schema.json"]
-testPaths: ["tests/capabilities/demand/closing-after-continuation.test.ts", "tests/capabilities/demand/lifecycle-journal-replay.test.ts"]
+sourcePaths: ["src/capabilities/demand/archive.ts", "src/capabilities/demand/lifecycle-journal.ts", "src/capabilities/demand/lifecycle.ts", "src/capabilities/result-review/decide.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts", "src/governance/demand/model/demand-aggregate-state-delivery.ts", "src/governance/demand/model/demand-aggregate-state-result.ts", "src/governance/demand/model/demand-aggregate-state-review.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-demand-continuation-request.schema.json", "src/contracts/schemas/governance/archive/demand-archive-manifest.schema.json", "src/contracts/schemas/governance/demand/decision-recorded-event-data-v1.schema.json", "src/contracts/schemas/governance/demand/demand-aggregate-state.schema.json", "src/contracts/schemas/governance/demand/demand-continued-event-data-v1.schema.json", "src/contracts/schemas/governance/lifecycle/demand-lifecycle-journal.schema.json", "src/contracts/schemas/governance/review/controller-implementation-review-decision.schema.json"]
+testPaths: ["tests/capabilities/demand/closing-after-continuation.test.ts", "tests/capabilities/demand/lifecycle-journal-replay.test.ts", "tests/capabilities/result-review/rework-brake.test.ts", "tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts", "tests/governance/demand/demand-aggregate-state.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:33d70f9b1cfce06064dc663d7d9de346104c91b4196705acfc9c5432e172c0ba"
+sourceFingerprint: "sha256:3cc4994674c09dfa49d013f6ddc5d4f1efa39fd097e108bf8d610fd3e9cffe4e"
 ---
 
 # 完成、取消和续接的持久边界
@@ -66,10 +66,65 @@ flowchart TB
 
 续接既有归档和回答待决问题走不同分支。再次关闭时仅计上次收尾后新增的答复，见 `tests/capabilities/demand/closing-after-continuation.test.ts#answer`。
 
+## 一次实现评审可以留下哪些持久状态
+
+初次决定对准同一份报告。搁置与升级可以恢复评审，返工会产生新的投递。
+
+```mermaid
+flowchart TB
+  accTitle: 一次实现评审可以留下哪些持久状态
+  accDescr: 初次决定对准同一份报告。
+    RA["已回报"]
+    RB["搁置"]
+    RC["升级"]
+    RD["接受"]
+    RE["返工"]
+    RF["再投递"]
+  RA -->|"E-0751-01 记搁置"| RB
+  RA -->|"E-0751-02 记升级"| RC
+  RA -->|"E-0751-03 记接受"| RD
+  RA -->|"E-0751-04 记返工"| RE
+  RB -->|"E-0751-05 条件解除"| RD
+  RC -->|"E-0751-06 回答后恢复"| RD
+  RE -->|"E-0751-07 重新准备"| RF
+```
+
+### 本图术语说明
+
+恢复分支各画一次接受示例。重审引用前一决定和当前结果，不能把旧的评审单元摘要用于新报告。
+
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| RA | `src/governance/demand/model/demand-aggregate-state-result.ts#recordTargetResultInDemandAggregateState` | 已回报 | result-reported 对应当前结果 |
+| RB | `src/governance/demand/model/demand-aggregate-state-review.ts#decideTargetResultReviewInDemandAggregateState` | 搁置 | review-blocked 等条件解除 |
+| RC | `src/governance/demand/model/demand-aggregate-state-review.ts#decideTargetResultReviewInDemandAggregateState` | 升级 | escalated 等决定 |
+| RD | `src/governance/demand/model/demand-aggregate-state-review.ts#decideTargetResultReviewInDemandAggregateState` | 接受 | accepted 记录本目标的决定 |
+| RE | `src/governance/demand/model/demand-aggregate-state-review.ts#decideTargetResultReviewInDemandAggregateState` | 返工 | rework-requested 累加返工计数 |
+| RF | `src/governance/demand/model/demand-aggregate-state-delivery.ts#prepareDeliveryInDemandAggregateState` | 再投递 | delivery-prepared 带返工依据 |
+
+### 逐边证据
+
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0751-01` | RA → RB | 记搁置 | blocked 可以记录待回答问题 | 间接覆盖：`tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts#decideFixtureImplementation`，检查搁置、回答、接受、返工和升级后的新评审单元 |
+| `E-0751-02` | RA → RC | 记升级 | 同批追加升级事实，等待用户回答 | 间接覆盖：`tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts#decideFixtureImplementation`，检查搁置、回答、接受、返工和升级后的新评审单元 |
+| `E-0751-03` | RA → RD | 记接受 | 先检查报告身份、完成与独立依据 | 间接覆盖：`tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts#decideFixtureImplementation`，检查搁置、回答、接受、返工和升级后的新评审单元 |
+| `E-0751-04` | RA → RE | 记返工 | 到达次数守卫时被拒 | 间接覆盖：`tests/capabilities/result-review/rework-brake.test.ts#decideFixtureImplementation`，验证第三次返工停止与回答后带恢复依据接受 |
+| `E-0751-05` | RB → RD | 条件解除 | 示例为带 condition-cleared 的接受，等待用户时还要回应原问题 | 间接覆盖：`tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts#decideFixtureImplementation`，检查搁置、回答、接受、返工和升级后的新评审单元 |
+| `E-0751-06` | RC → RD | 回答后恢复 | 以 decision-recorded 为恢复依据再决定 | 间接覆盖：`tests/capabilities/result-review/rework-brake.test.ts#decideFixtureImplementation`，验证第三次返工停止与回答后带恢复依据接受 |
+| `E-0751-07` | RE → RF | 重新准备 | 用当前返工决定约束纠正内容 | `tests/governance/demand/demand-aggregate-state.test.ts#prepareDeliveryInDemandAggregateState`，比较无返工依据和有返工依据的准备 |
+
 ## 合同定位
 
-- `src/contracts/schemas/governance/lifecycle/demand-lifecycle-journal.schema.json`
 - `src/contracts/schemas/governance/archive/demand-archive-manifest.schema.json`
+- `src/contracts/schemas/governance/demand/decision-recorded-event-data-v1.schema.json`
+- `src/contracts/schemas/governance/demand/demand-aggregate-state.schema.json`
 - `src/contracts/schemas/governance/demand/demand-continued-event-data-v1.schema.json`
+- `src/contracts/schemas/governance/lifecycle/demand-lifecycle-journal.schema.json`
+- `src/contracts/schemas/governance/review/controller-implementation-review-decision.schema.json`
+
+## 同一工具下的两类续接
+
+`wakeflow_continue_demand` 的 continue 取完成归档，谱系有 optimization、requirement-supplement 与 verified-bug。补充需求还绑定等候并入的包。record-decision 面向等待中的升级，回答写进当前事件流。前者走 `src/capabilities/demand/lifecycle.ts#applyContinueLocked`，后者走 `src/capabilities/demand/lifecycle.ts#applyDecision`。recover 的 operationId 按 Demand 标识解析。请求合同为 `src/contracts/schemas/entrypoints/wakeflow-demand-continuation-request.schema.json`。
 
 [图谱目录](../README.md) · [本专题](./README.md) · [报告与收尾分别依赖什么](./file-dependencies.md) · [从报告构造控制窗口回调](./runtime-call-flow.md)

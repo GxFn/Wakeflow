@@ -9,11 +9,11 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/result-review/decide.ts", "src/governance/result/test-step-view.ts"]
-schemaPaths: ["src/contracts/schemas/governance/review/controller-test-review-decision.schema.json", "src/contracts/schemas/governance/testing/test-execution-attempt.schema.json"]
-testPaths: ["tests/capabilities/result-review/completion-redo.test.ts", "tests/capabilities/result-review/test-review-rerun-scope.test.ts", "tests/capabilities/result-review/test-step-states-stop.test.ts"]
+sourcePaths: ["assets/agent-text/skills/wakeflow-test/SKILL.md", "src/capabilities/result-review/decide.ts", "src/governance/result/test-step-view.ts", "src/governance/result/test-target-result-report.ts"]
+schemaPaths: ["src/contracts/schemas/governance/result/test-target-result-report-v2.schema.json", "src/contracts/schemas/governance/review/controller-test-review-decision.schema.json", "src/contracts/schemas/governance/testing/test-execution-attempt.schema.json"]
+testPaths: ["tests/capabilities/result-review/completion-redo.test.ts", "tests/capabilities/result-review/test-review-rerun-scope.test.ts", "tests/capabilities/result-review/test-step-states-stop.test.ts", "tests/governance/result/test-target-result-report.test.ts"]
 refreshTriggers: ["src/contracts/vocabulary/test-step-vocabulary.ts"]
-sourceFingerprint: "sha256:f73ad20ca974ef375cceeef609ac7ea464bc12cc7fd6398077870480cb4f5959"
+sourceFingerprint: "sha256:8edb4f434408d9d3356b1fe84ec456dac10f6a62184b3623e23e119311e1b0d2"
 ---
 
 # 测试决定如何使用全合同结论
@@ -60,5 +60,11 @@ harness-defect、flaky、missing-evidence 允许进入重跑检查。连续同�
 
 - `src/contracts/schemas/governance/review/controller-test-review-decision.schema.json`
 - `src/contracts/schemas/governance/testing/test-execution-attempt.schema.json`
+
+## 停止执行与准入报告
+
+Test 技能的 Stop conditions 要求连续两步因相同分类和同一障碍未通过时停止，产品缺陷不计入。通过或原因变化会重新计数，停止后仍要交代工作集中的每一步。这个判断由执行者根据现场事实作出。
+
+记录合同另由 `src/governance/result/test-target-result-report.ts#createTestTargetResultReport` 处理。它从逐步记录派生整体判定，拒绝重复步骤和悬空证据。blocked 可以是部分结果，completed 还需覆盖工作集。见 `tests/governance/result/test-target-result-report.test.ts#createTestTargetResultReport`。
 
 [图谱目录](../README.md) · [本专题](./README.md) · [工作集的三个读者](./file-dependencies.md)

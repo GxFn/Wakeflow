@@ -9,11 +9,11 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/requirement/service.ts", "src/governance/ledger/requirement-board.ts"]
-schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-requirement-publication-request.schema.json", "src/contracts/schemas/governance/ledger/requirement-record.schema.json", "src/contracts/schemas/governance/board/requirement-claim-state.schema.json"]
-testPaths: ["tests/capabilities/requirement/service.test.ts"]
+sourcePaths: ["src/capabilities/demand/lifecycle.ts", "src/capabilities/requirement/service.ts", "src/governance/ledger/requirement-board.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-requirement-publication-request.schema.json", "src/contracts/schemas/governance/board/requirement-claim-state.schema.json", "src/contracts/schemas/governance/ledger/requirement-record.schema.json"]
+testPaths: ["tests/capabilities/demand/service.test.ts", "tests/capabilities/requirement/service.test.ts", "tests/governance/ledger/requirement-board.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:2d546f0447b132e61a8fe1b15c4621800b8aa17f212fdd52e3d350483cedb2ef"
+sourceFingerprint: "sha256:f00a87fe6172d51c2026c6f827b4c0e237a08d5f83f5277920d89ca65a7d97bf"
 ---
 
 # 账本内容和认领状态分别由谁写
@@ -70,10 +70,56 @@ activate 使 parked 回到 pending，withdraw 校验当前摘要和状态。认�
 
 补充包的并入对象由 `src/governance/ledger/requirement-board.ts#supplementAttachTarget` 读取父包归档指向的 Demand。父包尚未归档时没有可接续对象，撤回后新补充发布在预览阶段被挡住。已有落地记录的重放可返回 current。
 
+## 同一包的认领状态如何变化
+
+认领每次推进修订并引用上一状态摘要，归档后只允许原 Demand 再认领。
+
+```mermaid
+flowchart TB
+  accTitle: 同一包的认领状态如何变化
+  accDescr: 认领每次推进修订并引用上一状态摘要，归档后只允许原 Demand 再认领。
+    BA["已搁置"]
+    BB["待认领"]
+    BC["已认领"]
+    BD["已归档"]
+    BE["已撤回"]
+  BA -->|"E-1351-01 激活"| BB
+  BB -->|"E-1351-02 认领"| BC
+  BC -->|"E-1351-03 完成"| BD
+  BD -->|"E-1351-04 续接"| BC
+  BA -->|"E-1351-05 撤回"| BE
+  BB -->|"E-1351-06 撤回"| BE
+  BC -->|"E-1351-07 取消"| BE
+```
+
+### 本图术语说明
+
+这是看板修订的状态转换。不可变需求记录保持发布时的内容，状态文件由调用者用比较并交换提交。
+
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| BA | `src/governance/ledger/requirement-board.ts#activateRequirementClaim` | 已搁置 | parked 保留触发条件 |
+| BB | `src/governance/ledger/requirement-board.ts#createRequirementClaimState` | 待认领 | pending 没有当前认领 |
+| BC | `src/governance/ledger/requirement-board.ts#claimRequirementPackage` | 已认领 | claimed 绑定 Demand |
+| BD | `src/governance/ledger/requirement-board.ts#archiveRequirementClaim` | 已归档 | archived 保存归档引用 |
+| BE | `src/governance/ledger/requirement-board.ts#withdrawRequirementClaim` | 已撤回 | withdrawn 留下原因和时间 |
+
+### 逐边证据
+
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-1351-01` | BA → BB | 激活 | 触发条件清空 | `tests/governance/ledger/requirement-board.test.ts#activateRequirementClaim`，仅搁置包能激活 |
+| `E-1351-02` | BB → BC | 认领 | 新状态包含 Demand 与认领时刻 | `tests/governance/ledger/requirement-board.test.ts#claimRequirementPackage`，比对前驱摘要和重复认领拒绝 |
+| `E-1351-03` | BC → BD | 完成 | 写入 archive | `tests/governance/ledger/requirement-board.test.ts#archiveRequirementClaim`，归档引用沿用认领对象 |
+| `E-1351-04` | BD → BC | 续接 | reclaimRequirementPackage 比对归档中的原 Demand | 间接覆盖：`tests/capabilities/demand/service.test.ts#readRequirementClaimState`，经完成、续接与取消观察认领对象 |
+| `E-1351-05` | BA → BE | 撤回 | 同时清空搁置条件 | `tests/governance/ledger/requirement-board.test.ts#withdrawRequirementClaim`，验证撤回清除搁置事实 |
+| `E-1351-06` | BB → BE | 撤回 | 取代时旧包转为撤回 | 间接覆盖：`tests/capabilities/requirement/service.test.ts#PUBLISH_REQUIREMENT_TOOL`，验证取代、撤回与摘要漂移 |
+| `E-1351-07` | BC → BE | 取消 | 由 Demand 取消路径处理 | 间接覆盖：`tests/capabilities/demand/service.test.ts#readRequirementClaimState`，经完成、续接与取消观察认领对象 |
+
 ## 合同定位
 
 - `src/contracts/schemas/entrypoints/wakeflow-requirement-publication-request.schema.json`
-- `src/contracts/schemas/governance/ledger/requirement-record.schema.json`
 - `src/contracts/schemas/governance/board/requirement-claim-state.schema.json`
+- `src/contracts/schemas/governance/ledger/requirement-record.schema.json`
 
 [图谱目录](../README.md) · [需求切片到记录发布器](./file-dependencies.md) · [新记录怎样进入账本](./runtime-call-flow.md) · [确认页何时可以展示正文](./privacy-preview.md) · [事件与权威](../04-governance-event-sourcing/README.md) · [任务规划](../05-tasking-slice/README.md) · [业务接力](../10-end-to-end-business-flow/README.md) · [内核与命令](../11-kernel/README.md)

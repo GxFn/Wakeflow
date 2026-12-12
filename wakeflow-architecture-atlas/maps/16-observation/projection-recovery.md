@@ -11,9 +11,9 @@ generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/application/command/tool-definition.ts", "src/application/observation/active-projection-facts.ts", "src/application/observation/active-projection-refresh.ts", "src/application/observation/workspace-observation.ts", "src/workspace/active-projection/active-projection.ts"]
 schemaPaths: []
-testPaths: ["tests/application/observation/active-projection-facts.test.ts", "tests/workspace/active-projection/active-projection.test.ts"]
+testPaths: ["tests/application/observation/active-projection-facts.test.ts", "tests/entrypoints/wakeflow-public-mcp-usage-neutrality.test.ts", "tests/workspace/active-projection/active-projection.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:f5ecf6825281e91d0a682121c8b7b409b1b4576801e3b3a56f63f7237726ebeb"
+sourceFingerprint: "sha256:f2c1c717b2986a84f94fcf4ff35b33c04175e9cac08aad3532f90cc9afb34395"
 ---
 
 # 状态读取与变更后刷新
@@ -56,6 +56,8 @@ flowchart TB
 | `E-1604-03` | B → L | 回调取事实 | 锁内打开工作区权威再运行 renderRound | `tests/workspace/active-projection/active-projection.test.ts#publishActiveProjection`，比较手写目标、重复发布和未看全时不退休 |
 | `E-1604-04` | L → O | 重读 | 只读投影需要的域，输出页面和在场证明 | 间接覆盖：`tests/application/observation/active-projection-facts.test.ts#refreshActiveProjection`，验证投影锁争用时不写 |
 
-刷新包装忽略已分类且非 unexpected 的 Wakeflow 错误。意外异常继续抛出。手写页在核验时单独标识，不能从未覆盖手写页推断缺页都已修复。
+刷新包装忽略已分类且非 unexpected 的 Wakeflow 错误。意外异常继续抛出。active-projection 对手写页单独报告 handwritten，其他不安全目标会导致失败。
+
+公共调用仍会触发协议入口的本机用量记录。用量文件不参与工作区核验结论，见 `tests/entrypoints/wakeflow-public-mcp-usage-neutrality.test.ts#gates`。
 
 [图谱目录](../README.md) · [本专题](./README.md) · [读工具与共享观察的导入](./file-dependencies.md) · [核验汇总的分母](./runtime-call-flow.md)

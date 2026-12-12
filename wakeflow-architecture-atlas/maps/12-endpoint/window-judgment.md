@@ -10,7 +10,7 @@ documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/application/observation/cleared-session-link.ts", "src/application/observation/window-delivery-facts.ts", "src/application/observation/window-facts.ts", "src/application/observation/window-judgment.ts", "src/capabilities/endpoint/projection.ts", "src/capabilities/endpoint/service.ts"]
-schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-window-host-binding-registration-request.schema.json", "src/contracts/schemas/workspace/window-host-binding.schema.json", "src/contracts/schemas/entrypoints/wakeflow-window-host-binding-registration-result.schema.json"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-window-host-binding-registration-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-window-host-binding-registration-result.schema.json", "src/contracts/schemas/workspace/window-host-binding.schema.json"]
 testPaths: ["tests/application/observation/window-judgment.test.ts", "tests/capabilities/endpoint/checkout-missing-desktop.test.ts", "tests/capabilities/endpoint/nudge-limit.test.ts", "tests/capabilities/endpoint/projection.test.ts"]
 refreshTriggers: ["src/hosts/claude-code/assets/shared/cleared-session.mjs"]
 sourceFingerprint: "sha256:bdcfebdf86eba1d472d7e0fd1302d8c8c7840de80b41399124e5be206b52ca4c"
@@ -59,7 +59,7 @@ flowchart TB
 | 9 | 有声明、在场空闲、会话相容、已落地未导入、没有额外提示且静默至少十分钟，才有继续动作。已催三次则请用户处理。 |
 | 10–11 | 正在等用户时点明原因。普通状态下，早一代仍有投递且无声明时给 prepare-delivery，否则无动作。 |
 
-`tests/capabilities/endpoint/checkout-missing-desktop.test.ts` 比较桌面缺检出时未持有、持有未落地及已落地三种操作顺序。
+`tests/capabilities/endpoint/checkout-missing-desktop.test.ts#WINDOW_BINDING_TOOL` 比较桌面缺检出时未持有、持有未落地及已落地三种操作顺序。
 
 ## 合同定位
 

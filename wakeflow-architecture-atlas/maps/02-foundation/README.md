@@ -11,9 +11,9 @@ generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/foundation/filesystem/kernel-file-lock.ts", "src/foundation/filesystem/rooted-read-write-scope.ts", "src/kernel/workspace-operation-scope.ts"]
 schemaPaths: ["src/contracts/schemas/foundation/portable-resource-path.schema.json"]
-testPaths: ["tests/foundation/filesystem/rooted-read-write-scope.test.ts"]
+testPaths: ["tests/foundation/filesystem/rooted-read-write-scope.test.ts", "tests/kernel/workspace-operation-scope.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:b16975331df0898e8e32d1a6f3581691325f6e39598f4ef95a5346d4dfda71c6"
+sourceFingerprint: "sha256:5748b56ffc1342bfc5ce92db587c1caca1b13c740ae0b1ab1bb67c3e5e2315a1"
 ---
 
 # 根内资源如何进入操作范围
@@ -54,7 +54,7 @@ flowchart TB
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-0201-01` | W → S | 交给范围 | 未借用上层作用域时传入路径与准入前检查 | 未覆盖：范围夹具从底层开始，工作区调用见第十一组 |
+| `E-0201-01` | W → S | 交给范围 | 未借用上层作用域时传入路径与准入前检查 | `tests/kernel/workspace-operation-scope.test.ts#withWorkspaceOperationScope`，观察维护占位、范围超时与嵌套限制 |
 | `E-0201-02` | S → A | 先门后范围 | 两次传入同一单调截止时刻 | `tests/foundation/filesystem/rooted-read-write-scope.test.ts#withRootedReadWriteScope`，验证共享并存、写者挡住新读者、超时及准入异常 |
 | `E-0201-03` | A → L | 取得租约 | 剩余时间取整到毫秒，期限届满报 timeout | 间接覆盖：`tests/foundation/filesystem/rooted-read-write-scope.test.ts#withRootedReadWriteScope`，验证共享并存、写者挡住新读者、超时及准入异常 |
 

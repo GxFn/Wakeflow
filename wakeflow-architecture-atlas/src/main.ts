@@ -276,18 +276,18 @@ function renderHome(): void {
       <p class="eyebrow">本地可重建阅读层</p>
       <h1>Wakeflow 架构与代码图谱</h1>
       <p class="home-lead">从总体架构下钻到文件、符号、状态与证据。Markdown和Mermaid是唯一文档正典；本页面只负责导航、缩放与阅读。</p>
-      <div class="home-notice" role="note">核验基线 ${documentById.get("02-file-review-index")?.frontmatter.baselineCommit?.slice(0, 8) ?? "未记录"}，包含已审阅的未提交工作树。源码审阅、测试运行、图形渲染与真实宿主会话分别记录；页面标签不代表需求已验收或版本已发布。</div>
+      <div class="home-notice" role="note">核验基线 ${documentById.get("02-file-review-index")?.frontmatter.baselineCommit?.slice(0, 8) ?? "未记录"}。源码审阅、测试运行、图形渲染与真实宿主会话分别记录；页面标签不代表需求已验收或版本已发布。</div>
     </section>
     <section class="home-grid" aria-label="流程图入口">
       ${homeCard("业务主线", "从需求包到归档、继续与 Pod 关闭。", "10-end-to-end-business-flow/README")}
-      ${homeCard("总体架构", "六层职责、十个切片与只读观察边界。", "01-overall-architecture/README")}
-      ${homeCard("逐文件审阅", "每个手写文件的职责、分支、效果、摘要与证据记录。", "02-file-review-index")}
-      ${homeCard("修复与限制", "可复现的分支问题、实际限制与验证程度。", "10-end-to-end-business-flow/review-evidence")}
-      ${homeCard("公共 MCP 调用", "登记表、固定宿主装配与真实能力执行器。", "01-overall-architecture/runtime-call-flow")}
+      ${homeCard("总体架构", "九层依赖、十个能力切片与宿主边界。", "01-overall-architecture/README")}
+      ${homeCard("逐文件索引", "文件库存、直接导入和专题证据入口。", "02-file-review-index")}
+      ${homeCard("场景证据", "场景驱动、合成观察与未运行的验证。", "10-end-to-end-business-flow/review-evidence")}
+      ${homeCard("公共 MCP 调用", "目录、角色门与公共调用回调。", "01-overall-architecture/runtime-call-flow")}
       ${homeCard("核验快照", "代码、场景、图谱和未运行验证各有范围。", currentReviewSnapshot ? `${currentReviewSnapshot}/validation-provenance` : "01-overall-architecture/review-evidence")}
       ${homeCard("维护验证", "输入指纹、受管进程、原生测试事件与回执结算。", "17-artifacts-and-contracts/maintainer-verification")}
       ${homeCard("实验与原生辅助", "合成资源清理、单次尝试与导入观察的证据边界。", "17-artifacts-and-contracts/lab-and-live-tools")}
-      ${homeCard("CI与模型证据", "有界命令序列、受限报告及下载后的字节核验。", "17-artifacts-and-contracts/ci-and-model-evidence")}
+      ${homeCard("CI与模型证据", "模型测试参数、报告导出与字节核验。", "17-artifacts-and-contracts/ci-and-model-evidence")}
       ${homeCard("需求包与看板", "确认摘要、不可变记录、认领状态与恢复。", "13-requirement/README")}
       ${homeCard("配置与工作区", "Config、资源矩阵与维护事务。", "03-configuration-workspace/README")}
       ${homeCard("执行端点", "宿主观察、绑定代际和 worktree 回执。", "12-endpoint/README")}
@@ -297,10 +297,10 @@ function renderHome(): void {
       ${homeCard("测试合同", "逐步记录、失败分类和基线对比。", "08-real-environment-testing/README")}
       ${homeCard("受管证据", "文件、观察、链接、提交和不可变发布。", "14-evidence/README")}
       ${homeCard("Pod 执行环境", "完整窗口组、worktree 准入和两段关闭。", "15-pod/README")}
-      ${homeCard("只读观察与核验", "一次观察派生总体状态、核验门与活动投影。", "16-observation/README")}
+      ${homeCard("只读观察与核验", "状态、核验和投影刷新各自的读取边界。", "16-observation/README")}
       ${homeCard("宿主接缝", "MCP、hook、Codex线程与Claude会话的真实边界。", "09-public-mcp-host-seams/README")}
       ${homeCard("合同与制品", "Schema、编译闭包、双宿主制品及分层验证。", "17-artifacts-and-contracts/README")}
-      ${homeCard("应用内核", "调用形状、工作声明、观察和共享边界。", "11-kernel/README")}
+      ${homeCard("应用内核", "调用形状、操作范围、观察与错误边界。", "11-kernel/README")}
       ${homeCard("事件流", "提交批、快照加尾部和首次发布。", "04-governance-event-sourcing/README")}
       ${homeCard("基础原语", "根约束、稳定读取、原子写入和恢复。", "02-foundation/README")}
       ${homeCard("文件依赖", "完整路径区分同名文件；导入不等于运行调用。", "01-overall-architecture/file-dependencies")}

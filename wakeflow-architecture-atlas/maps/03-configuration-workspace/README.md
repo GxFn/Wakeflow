@@ -9,11 +9,11 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/workspace/maintain-workspace.ts", "src/workspace/maintenance/wakeflow-maintenance-execution-intent-store.ts", "src/workspace/maintenance/wakeflow-maintenance-execution-preview.ts", "src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts"]
-schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-maintenance-public-request.schema.json", "src/contracts/schemas/workspace/maintenance-execution-intent.schema.json", "src/contracts/schemas/configuration/wakeflow-config.schema.json"]
-testPaths: ["tests/capabilities/workspace/maintain-workspace-preview-exits.test.ts", "tests/capabilities/workspace/maintain-workspace-transport-switch.test.ts", "tests/capabilities/workspace/maintenance-crash-recovery.load.test.ts", "tests/workspace/maintenance/wakeflow-maintenance-execution-transaction.test.ts"]
+sourcePaths: ["src/capabilities/workspace/maintain-workspace.ts", "src/configuration/wakeflow-config-authority-retirement.ts", "src/workspace/maintenance/wakeflow-maintenance-execution-intent-store.ts", "src/workspace/maintenance/wakeflow-maintenance-execution-preview.ts", "src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts", "src/workspace/maintenance/wakeflow-maintenance-gate-residue.ts", "src/workspace/maintenance/wakeflow-static-materialization-step-executor.ts"]
+schemaPaths: ["src/contracts/schemas/configuration/wakeflow-config.schema.json", "src/contracts/schemas/entrypoints/wakeflow-maintenance-public-request.schema.json", "src/contracts/schemas/workspace/maintenance-execution-intent.schema.json"]
+testPaths: ["tests/capabilities/workspace/detach-repository.test.ts", "tests/capabilities/workspace/detach-workspace.test.ts", "tests/capabilities/workspace/maintain-workspace-preview-exits.test.ts", "tests/capabilities/workspace/maintain-workspace-transport-switch.test.ts", "tests/capabilities/workspace/maintain-workspace.test.ts", "tests/capabilities/workspace/maintenance-crash-recovery.load.test.ts", "tests/workspace/maintenance/wakeflow-maintenance-execution-transaction.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:fac0da31ca026d70d7e505988146a46bbf7c3984c4e4fa33e61158fe1bfe8bf0"
+sourceFingerprint: "sha256:8653216ec05fde8dc5728ac95cc2e0b479c9b2305e48779cdbc701fc063538ca"
 ---
 
 # 工作区维护从哪里恢复
@@ -77,5 +77,15 @@ reconcile 依次尝试维护门残留、Demand 运行恢复、生命周期日志
 - `src/contracts/schemas/entrypoints/wakeflow-maintenance-public-request.schema.json`
 - `src/contracts/schemas/workspace/maintenance-execution-intent.schema.json`
 - `src/contracts/schemas/configuration/wakeflow-config.schema.json`
+
+## 恢复和退出的分界
+
+| 入口 | 读取什么 | 完成后的可见结果 | 断言 |
+| --- | --- | --- | --- |
+| 首次初始化的 recover | 原操作号的执行意图 | 带回原计划的启动意图和开窗下一步。未改变传输且原本没有启动意图的重配置不会补造启动项 | `tests/capabilities/workspace/maintain-workspace.test.ts#MAINTAIN_WORKSPACE_TOOL` |
+| detach-repository | 目标仓库、受管块、占用与绑定 | 移除受管块、窗口投影和登记，配置移除该仓库。未知正文或仍有占用会阻塞 | `tests/capabilities/workspace/detach-repository.test.ts#MAINTAIN_WORKSPACE_TOOL` |
+| detach-workspace | 所有受管位置与配置来源 | 将配置原样改名，列出保留内容。后续 status 可从退役配置读取 detached | `tests/capabilities/workspace/detach-workspace.test.ts#MAINTAIN_WORKSPACE_TOOL` |
+
+共享步骤由 `src/workspace/maintenance/wakeflow-static-materialization-step-executor.ts#executeWakeflowStaticMaterializationStep` 分派。宿主贡献另由当前维护能力执行。
 
 [图谱目录](../README.md) · [共享维护交易的依赖](./file-dependencies.md) · [应用中断后的第一步](./runtime-call-flow.md) · [配置替换的比较基线](./operation-scope-and-config-baseline.md) · [基础原语](../02-foundation/README.md) · [执行端点](../12-endpoint/README.md) · [Pod 隔离](../15-pod/README.md)

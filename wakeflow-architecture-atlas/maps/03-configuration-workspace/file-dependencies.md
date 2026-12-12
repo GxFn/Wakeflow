@@ -10,19 +10,19 @@ documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/capabilities/workspace/maintain-workspace.ts", "src/configuration/wakeflow-config-authority-replacement.ts", "src/workspace/maintenance/wakeflow-maintenance-execution-intent-store.ts", "src/workspace/maintenance/wakeflow-maintenance-execution-preview.ts", "src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts", "src/workspace/maintenance/wakeflow-static-materialization-step-executor.ts"]
-schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-maintenance-public-request.schema.json", "src/contracts/schemas/workspace/maintenance-execution-intent.schema.json", "src/contracts/schemas/configuration/wakeflow-config.schema.json"]
+schemaPaths: ["src/contracts/schemas/configuration/wakeflow-config.schema.json", "src/contracts/schemas/entrypoints/wakeflow-maintenance-public-request.schema.json", "src/contracts/schemas/workspace/maintenance-execution-intent.schema.json"]
 testPaths: ["tests/capabilities/workspace/maintain-workspace-preview-exits.test.ts", "tests/capabilities/workspace/maintenance-crash-recovery.load.test.ts", "tests/configuration/wakeflow-config-authority-replacement.test.ts", "tests/workspace/maintenance/wakeflow-maintenance-execution-transaction.test.ts"]
 refreshTriggers: []
 sourceFingerprint: "sha256:72c61e6bf74c52939807aad358d5d541beb2b2de41c666fe9dbabd32f331b652"
 ---
 
-# 共享维护交易的依赖
+# 共享维护事务的依赖
 
 工作区能力依赖事务，事务经共享步骤执行器抵达配置写入者。
 
 ```mermaid
 flowchart TB
-  accTitle: 共享维护交易的依赖
+  accTitle: 共享维护事务的依赖
   accDescr: 工作区能力依赖事务，事务经共享步骤执行器抵达配置写入者。
   subgraph G0["共享源码"]
     A["[源码] A 维护入口 · maintain-workspace.ts"]

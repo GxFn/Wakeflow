@@ -64,6 +64,6 @@ flowchart TB
 | `E-1711-05` | BC → BB | 选择用量 | 给出工作区时读可归属该 Demand 的调用 | `tests/tooling/metrics/usage-metrics.test.ts#readUsageFiles`，读取两个宿主、多个版本及坏行 |
 | `E-1711-06` | BC → BD | 比较 | 逐归档重放，标明实际显示的前沿与重放的差异 | `tests/tooling/metrics/archive-metrics.test.ts#replayDemand`，测试上次显示的下一步与重放前沿不一致 |
 
-1.4.12 目录包括 tmux、走查、桌面三轮。`tests/tooling/live/round-definitions.test.ts` 检查每行的分类、槽位和唯一性。用量读取还用于 `tooling/metrics/usage-metrics.ts#measureUsage`。度量仅在有合格调用行时把下一步归为已展示，其他情形用重放值。
+1.4.12 目录包括 tmux、走查、桌面三轮。`tests/tooling/live/round-definitions.test.ts#LIVE_ROUNDS` 检查每行的分类、槽位和唯一性。用量读取还用于 `tooling/metrics/usage-metrics.ts#measureUsage`。度量仅在有合格调用行时把下一步归为已展示，其他情形用重放值。
 
 [图谱目录](../README.md) · [本专题](./README.md) · [构建、检查和安装预检的直接导入](./file-dependencies.md) · [怎样判断制品与源码重建一致](./runtime-call-flow.md)

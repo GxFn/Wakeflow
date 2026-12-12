@@ -11,9 +11,9 @@ generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/application/command/tool-definition.ts", "src/application/observation/active-projection-facts.ts", "src/application/observation/workspace-observation.ts", "src/capabilities/observation/decide.ts", "src/capabilities/observation/service.ts", "src/capabilities/observation/tool.ts"]
 schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-status-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-verify-result.schema.json"]
-testPaths: ["tests/capabilities/observation/decide-caller-pod.test.ts", "tests/capabilities/observation/decide.test.ts", "tests/capabilities/observation/service.test.ts", "tests/capabilities/observation/status-supplement-pod-unknown.test.ts"]
+testPaths: ["tests/capabilities/observation/decide-caller-pod.test.ts", "tests/capabilities/observation/decide.test.ts", "tests/capabilities/observation/detached.test.ts", "tests/capabilities/observation/service.test.ts", "tests/capabilities/observation/status-supplement-pod-unknown.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:d520c67d126fb70d641b839f98c81f443406db0171453cf6b7397cf5090c369c"
+sourceFingerprint: "sha256:3f8f35328e70b7896e6115c98d07ec872b1f9bb9e9095c660779b653c8ffd056"
 ---
 
 # 状态和核验各读一次工作区
@@ -63,14 +63,14 @@ next 是针对当前请求的下一步，nextActions 是动作列表。指定 De
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-1601-01` | A → O | 打开 | 以 full 范围观察，配置缺席时允许从退役配置进入 | 间接覆盖：`tests/capabilities/observation/service.test.ts#STATUS_TOOL`，经状态工具验证域不可用、摘要档和归档回读 |
+| `E-1601-01` | A → O | 打开 | 以 full 范围观察，可从退役配置进入，另见 `tests/capabilities/observation/detached.test.ts#STATUS_TOOL` | 间接覆盖：`tests/capabilities/observation/service.test.ts#STATUS_TOOL`，经状态工具验证域不可用、摘要档和归档回读 |
 | `E-1601-02` | A → P | 另查目标 | 使用相同 observation，随后单独读取维护协议 | 间接覆盖：`tests/capabilities/observation/service.test.ts#STATUS_TOOL`，经状态工具验证域不可用、摘要档和归档回读 |
 | `E-1601-03` | O → S | 组装 | 读规格交入上下文，空列表须结合 domains 解释 | 间接覆盖：`tests/capabilities/observation/service.test.ts#STATUS_TOOL`，经状态工具验证域不可用、摘要档和归档回读 |
 | `E-1601-04` | O → V | 组装 | 核验另复查配置、布局、每个活动根和维护日志 | 间接覆盖：`tests/capabilities/observation/service.test.ts#VERIFY_TOOL`，通过核验检查 hook 损坏、需求门和 unavailable |
 | `E-1601-05` | S → N | 排序 | Controller 的 Pod 参与排序，保留其他 Pod 的动作 | `tests/capabilities/observation/decide-caller-pod.test.ts#deriveNextActions`，比较识别和未识别控制者的动作与首项 |
 | `E-1601-06` | V → G | 生成 | 正常配置走工作区门，已退役时只给终态门 | `tests/capabilities/observation/decide.test.ts#deriveWorkspaceGates`，对照十六门名称、排序和故障分类 |
 
-调用者是可识别的 Controller 时，其他 Pod 的业务前沿可在列表中，但通常不取作自己的下一步。全局动作仍可居首。补充包指向已关闭的 Pod 时给用户 pod-unknown，见 `tests/capabilities/observation/status-supplement-pod-unknown.test.ts`。
+调用者是可识别的 Controller 时，其他 Pod 的业务前沿可在列表中，但不取作自己的下一步。全局动作仍可居首。补充包指向已关闭的 Pod 时给用户 pod-unknown，见 `tests/capabilities/observation/status-supplement-pod-unknown.test.ts#status`。
 
 ## 合同定位
 

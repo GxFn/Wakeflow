@@ -10,10 +10,10 @@ documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/capabilities/endpoint/decide.ts", "src/capabilities/endpoint/service.ts", "src/governance/pod/pod-worktree-receipts.ts", "src/hosts/claude-code/claude-code-host.ts", "src/hosts/codex/codex-host.ts"]
-schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-window-host-binding-registration-request.schema.json", "src/contracts/schemas/workspace/window-host-binding.schema.json", "src/contracts/schemas/entrypoints/wakeflow-window-host-binding-registration-result.schema.json"]
-testPaths: ["tests/capabilities/endpoint/service.test.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-window-host-binding-registration-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-window-host-binding-registration-result.schema.json", "src/contracts/schemas/workspace/window-host-binding.schema.json"]
+testPaths: ["tests/capabilities/endpoint/inspect-observation.test.ts", "tests/capabilities/endpoint/service.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:6c9603c26d15f30d8700d40e26f0541b4437f1135641043a644b9bb95f8205f7"
+sourceFingerprint: "sha256:ca9552d40d46ef967a880345d49e38ac4eda467ce95b87ce1da5722963093e41"
 ---
 
 # 会话开始与检出准入分两步
@@ -59,5 +59,7 @@ Codex 只以程序根匹配会话开始，工作树执行根由观察给出。Cl
 - `src/contracts/schemas/entrypoints/wakeflow-window-host-binding-registration-request.schema.json`
 - `src/contracts/schemas/workspace/window-host-binding.schema.json`
 - `src/contracts/schemas/entrypoints/wakeflow-window-host-binding-registration-result.schema.json`
+
+桌面 inspect 在定位器存在且端口能取会话标识时，`src/capabilities/endpoint/service.ts#locatorSummary` 返回 locator.sessionId 供应用查找。原始绑定句柄和窗格坐标留在私有存储。见 `tests/capabilities/endpoint/inspect-observation.test.ts#WINDOW_BINDING_TOOL`。
 
 [图谱目录](../README.md) · [本专题](./README.md) · [绑定写者与窗口判断的导入](./file-dependencies.md) · [为什么锁外读到空闲仍会被拒](./runtime-call-flow.md)

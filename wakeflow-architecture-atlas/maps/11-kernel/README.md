@@ -61,7 +61,7 @@ planDigest 锁定预览内容。recover 只传规格指定的操作标识。声�
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
 | `E-1101-01` | A → P | 绑定 | 将规格与合同交给公共发布事务 | `tests/kernel/publication-transaction.test.ts#runPublicationTransaction`，验证摘要漂移、恢复不规划与直接应用受阻返回预览 |
-| `E-1101-02` | P → K | 进入 | preview 使用 read，变更沿用交易规定的范围 | `tests/kernel/publication-transaction.test.ts#runPublicationTransaction`，验证摘要漂移、恢复不规划与直接应用受阻返回预览 |
+| `E-1101-02` | P → K | 进入 | preview 使用 read，变更沿用事务规定的范围 | `tests/kernel/publication-transaction.test.ts#runPublicationTransaction`，验证摘要漂移、恢复不规划与直接应用受阻返回预览 |
 | `E-1101-03` | K → Q | 解析 | 先读被动 JSON 和字节上限，再交合同解析 | `tests/kernel/command-shell.test.ts#runCommandShell`，核对解析、写前守卫、结果私有值及关闭顺序 |
 | `E-1101-04` | K → U | 进入范围 | 共享或独占经工作区准入，read 和 maintenance 直接执行上下文 | `tests/kernel/workspace-operation-scope.test.ts#withWorkspaceOperationScope`，核对嵌套、维护占位和超时分类 |
 | `E-1101-05` | K → D | 限制结果 | 上下文中补入私有值，检查返回 JSON 和结果大小 | `tests/kernel/command-shell.test.ts#runCommandShell`，核对解析、写前守卫、结果私有值及关闭顺序 |

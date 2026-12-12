@@ -10,7 +10,7 @@ documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/capabilities/evidence/service.ts", "src/capabilities/result-review/service.ts", "src/governance/evidence-publication/managed-evidence-capture-planning-service.ts", "src/governance/evidence-publication/managed-evidence-publication-application-service.ts", "src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts", "src/governance/evidence/managed-evidence-record-reader.ts"]
-schemaPaths: ["src/contracts/schemas/governance/evidence/managed-evidence-manifest.schema.json", "src/contracts/schemas/governance/evidence/managed-evidence-publication-transaction.schema.json", "src/contracts/schemas/governance/demand/managed-evidence-recorded-event-data-v1.schema.json"]
+schemaPaths: ["src/contracts/schemas/governance/demand/managed-evidence-recorded-event-data-v1.schema.json", "src/contracts/schemas/governance/evidence/managed-evidence-manifest.schema.json", "src/contracts/schemas/governance/evidence/managed-evidence-publication-transaction.schema.json"]
 testPaths: ["tests/capabilities/evidence/service.test.ts", "tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts"]
 refreshTriggers: []
 sourceFingerprint: "sha256:587bed106782db5fb216a5f16b8918164d54e783d650f909106c5f6899ed22f5"
@@ -61,7 +61,7 @@ flowchart TB
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
 | `E-1401-01` | A → B | 生成计划 | 工具将选择与 Demand 标识交给捕获服务 | 间接覆盖：`tests/capabilities/evidence/service.test.ts#RECORD_EVIDENCE_TOOL`，公共入口比较同内容重放、摘要变化与可引用的成员对 |
-| `E-1401-02` | B → F | 重算 | 应用重跑计划，同内容已记返回 already-recorded | 间接覆盖：`tests/capabilities/evidence/service.test.ts#RECORD_EVIDENCE_TOOL`，公共入口比较同内容重放、摘要变化与可引用的成员对 |
+| `E-1401-02` | B → F | 重算 | 应用重新推导计划，同内容已记返回 already-recorded | 间接覆盖：`tests/capabilities/evidence/service.test.ts#RECORD_EVIDENCE_TOOL`，公共入口比较同内容重放、摘要变化与可引用的成员对 |
 | `E-1401-03` | F → G | 执行 | 新记录进入发布应用服务 | 间接覆盖：`tests/capabilities/evidence/service.test.ts#RECORD_EVIDENCE_TOOL`，公共入口比较同内容重放、摘要变化与可引用的成员对 |
 | `E-1401-04` | G → I | 追加 | 日志与完整暂存先于证据事件 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较事件前完整暂存、事件后源改变和过期清退 |
 | `E-1401-05` | G → J | 完成 | 事件后才发布最终记录、删日志并回读 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较事件前完整暂存、事件后源改变和过期清退 |

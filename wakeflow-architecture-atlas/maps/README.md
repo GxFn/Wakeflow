@@ -1,72 +1,42 @@
-# Wakeflow 当前架构与代码图谱
+# Wakeflow 图谱入口
 
-**2026-10-04 当前工作树，基线04769897加维护工具修改，版本1.1.0-rc.5。** 20个公共工具、10个能力切片；当前407个手写文件，5个本轮工具语义复核、402个按同字节原记录继承；95 Schema、95 generated、314 tests另记范围，见[逐文件索引](./02-file-review-index.md)。本轮82份文档、112张Mermaid图、17个专题。
+插件 **1.4.12** · 基线 `095d1466` · 2026-12-12。17 个专题，90 份 Markdown，94 张图。图谱以仓库中的生产代码、Schema 与测试为准。图中描述的是可复核的代码路径，测试列说明断言，根测试本轮未运行。
 
-本轮增加只读故障包页及2张图，补充明确源采集、私有封存和封闭分享投影。本机Codex main/worktree原生业务与资源回收已完成，宿主自动关联、回调hook、列表回读、Windows和远端CI仍有未验证范围；来源和执行结论见[当前验证记录](../plans/review-2026-10-04-diagnostic-bundles/validation-provenance.md)。历史rc.5运行时修复、rc.3及Oct2审阅保留原记录，不将其测试结果重命名为本轮新执行。
+先读[跨角色接力](10-end-to-end-business-flow/README.md)看一项工作怎样推进。查具体调用用[公共工具与成对合同](01-overall-architecture/review-evidence.md)。查代码从[逐文件索引](02-file-review-index.md)进入。
 
-## 按问题选择入口
+## 按问题查找
 
-| 想回答的问题 | 入口 |
-| --- | --- |
-| 系统如何分层，谁拥有事实 | [01 总体架构](./01-overall-architecture/README.md) |
-| 路径、稳定读取、原子写和恢复分别保证什么 | [02 Foundation](./02-foundation/README.md) |
-| 初始化、重配置、对账和中断恢复如何运行 | [03 配置与工作区](./03-configuration-workspace/README.md) |
-| Demand事件如何提交、重放、验证和恢复 | [04 事件与权威](./04-governance-event-sourcing/README.md) |
-| 需求锚点、谱系、测试合同如何进入任务包 | [05 任务规划](./05-tasking-slice/README.md) |
-| 发送许可、落地证据、不确定结局如何区分 | [06 投递](./06-implementation-delivery-review/README.md) |
-| 接受、返工、升级、完成和取消如何分支 | [07 评审与生命周期](./07-review-rework-completion/README.md) |
-| 逐步测试、重跑、产品缺陷授权如何衔接 | [08 真实环境测试合同](./08-real-environment-testing/README.md) |
-| MCP、hook、Codex线程与Claude会话怎样接上 | [09 公共入口与宿主](./09-public-mcp-host-seams/README.md) |
-| 用户和四类窗口怎样把需求推进到归档 | [10 跨角色业务接力](./10-end-to-end-business-flow/README.md) |
-| 通用命令、声明、看板、hook与投影如何复用 | [11 Kernel](./11-kernel/README.md) |
-| 逻辑窗口、私有句柄与实际检出怎样绑定 | [12 Endpoint](./12-endpoint/README.md) |
-| 确认摘要、不可变需求包与认领板怎样分责 | [13 Requirement](./13-requirement/README.md) |
-| 证据怎样捕获、提交、读取与证明完整 | [14 Evidence](./14-evidence/README.md) |
-| Pod隔离、占用、worktree回执和关闭如何协调 | [15 Pod](./15-pod/README.md) |
-| status/verify、不可用域和活动投影怎样解释 | [16 Observation](./16-observation/README.md) |
-| Schema、编译闭包、制品、smoke与发布怎样区分 | [17 合同与制品工具链](./17-artifacts-and-contracts/README.md) |
+| 专题 | 要回答的问题 | 页数 | 图数 |
+| --- | --- | ---: | ---: |
+| [01 九层与组合根](01-overall-architecture/README.md) | 十个顶层目录为什么是九层，入口怎样登记工具 | 4 | 5 |
+| [02 基础原语](02-foundation/README.md) | 工作区读写怎样排队，原子写和目录发布怎样恢复 | 6 | 7 |
+| [03 配置与工作区](03-configuration-workspace/README.md) | 配置、受管正文与维护意图如何共同约束重试 | 4 | 4 |
+| [04 事件与权威](04-governance-event-sourcing/README.md) | 首次发布、命令追加、快照、事件升级各有什么依据 | 4 | 5 |
+| [05 任务规划](05-tasking-slice/README.md) | 任务怎样引用需求，依赖顺序和未锚条目怎样进入路线 | 4 | 4 |
+| [06 投递与落地](06-implementation-delivery-review/README.md) | 谁给发送许可，如何证明落地，什么时候可以换代 | 4 | 5 |
+| [07 评审与生命周期](07-review-rework-completion/README.md) | 结果、回调、完成观察、控制者判断与归档怎样衔接 | 5 | 6 |
+| [08 测试合同](08-real-environment-testing/README.md) | 哪些通过可以沿用，失败、漏报和缺少完成记录怎样再跑 | 4 | 5 |
+| [09 公共入口与宿主](09-public-mcp-host-seams/README.md) | 两个宿主怎样接入，谁执行每条路线的动作 | 6 | 6 |
+| [10 业务接力](10-end-to-end-business-flow/README.md) | 各角色如何交接，复合调用中断时保留哪几步 | 6 | 6 |
+| [11 内核与命令](11-kernel/README.md) | 命令怎样准入，私有值、错误原因和观察记录如何处理 | 6 | 6 |
+| [12 执行端点](12-endpoint/README.md) | 工作目录与绑定如何复核，什么时候恢复、换绑或请用户处理 | 5 | 5 |
+| [13 需求与看板](13-requirement/README.md) | 确认页展示什么，谁可以认领、撤回或接续补充包 | 4 | 5 |
+| [14 受管证据](14-evidence/README.md) | 文件和引用如何封存，记录缺失时怎样恢复 | 4 | 4 |
+| [15 Pod 隔离](15-pod/README.md) | 谁占用检出，关闭中的 Pod 如何结清 | 3 | 3 |
+| [16 观察与投影](16-observation/README.md) | 状态怎么选下一步，核验与刷新怎样分责 | 5 | 5 |
+| [17 合同、制品与维护](17-artifacts-and-contracts/README.md) | 合同和制品如何产生，验证、实验、现场和度量分别说明什么 | 12 | 12 |
 
-## 维护工具与历史下钻
+专题之外另有本页、标准、逐图台账和逐文件索引四页，标准含一张方法图。
 
-| 需要厘清的边界 | 当前实现入口 |
-| --- | --- |
-| 哪些字节经过哪些门，缺证据为何不能绿色 | [维护验证回执](./17-artifacts-and-contracts/maintainer-verification.md) |
-| 实验清理、新建尝试与原生证据如何分责 | [lab/live工具边界](./17-artifacts-and-contracts/lab-and-live-tools.md) |
-| 新环境业务、合成宿主和worktree清理如何闭合 | [固定业务实验](./17-artifacts-and-contracts/lab-business-scenarios.md) |
-| 模型如何重放，CI摘要能证明什么 | [CI与模型证据](./17-artifacts-and-contracts/ci-and-model-evidence.md) |
-| 正常 reader 退出为何需要重观测，latch 失败如何结算许可 | [竞争与失败结算](./02-foundation/admission-races-and-recovery.md) |
-| 回调如何引用不可信字段，发送、落地、完成与评审怎样分开 | [回调数据与评审边界](./07-review-rework-completion/callback-trust-and-review.md) |
-| 控制字符、凭证、路径与 UUID 如何分类 | [文本隐私边界](./11-kernel/privacy-boundary.md) |
-| 诊断上限为何不能决定有隐私的摘要是否可披露 | [需求预览与独立披露判定](./13-requirement/privacy-preview.md) |
-| opaque 内容、人工确认、源重读和 payload 字节如何分责 | [证据隐私与来源一致性](./14-evidence/privacy-and-source-consistency.md) |
+## 跨专题阅读
 
-相关基础链：[读写准入](./02-foundation/read-write-admission.md) · [维护与配置](./03-configuration-workspace/operation-scope-and-config-baseline.md) · [项目聊天与执行根](./09-public-mcp-host-seams/project-chats-and-execution-roots.md) · [工作区作用域](./11-kernel/workspace-operation-scope.md) · [运行证据主体](./16-observation/runtime-evidence.md)。
+- **任务停在计划阶段**　[验收缺口与依赖](05-tasking-slice/planning-frontier.md) → [测试工作集](08-real-environment-testing/step-working-set.md) → [下一步和核验](16-observation/README.md)。
+- **发出消息后没有结果**　[落地判据](06-implementation-delivery-review/runtime-call-flow.md) → [窗口判断](12-endpoint/window-judgment.md) → [传输动作](09-public-mcp-host-seams/window-transports.md) → [完成与回调](07-review-rework-completion/callback-trust-and-review.md)。
+- **提交后中断**　[发布阶段](04-governance-event-sourcing/README.md) → [快照和提交候选](04-governance-event-sourcing/state-and-recovery.md) → [证据日志](14-evidence/runtime-call-flow.md) → [终态日志](07-review-rework-completion/state-and-recovery.md)。
+- **追溯验证结果**　[本地验证](17-artifacts-and-contracts/maintainer-verification.md) → [现场判定和度量](17-artifacts-and-contracts/rounds-and-metrics.md) → [分享的诊断摘要](17-artifacts-and-contracts/diagnostic-bundles.md)。
 
-## 三条阅读路线
+## 证据边界
 
-- **理解产品**：总体架构 → 跨角色接力 → 需求/任务/投递/评审。
-- **排查运行问题**：对应模块的runtime-call-flow → state/recovery下钻 → 图边证据 → 真实代码和测试。
-- **维护源码**：逐文件索引 → 静态import精选 → 调用与状态图 → 来源摘要 → 本轮验证记录。
+文件图只表示相对模块的静态引用。调用图标明直接调用或经由哪一个回调。状态图只表达守卫允许的转换。工作声明、许可、宿主观察、结果报告与 Controller 决定各有生产者。运行记录和页面只能证明其自身展示的观察。FigJam 仍为旧快照。
 
-## 证据与状态含义
-
-| 标记或证据 | 能证明 | 不能证明 |
-| --- | --- | --- |
-| 工作树快照 | 图以带摘要的当前未提交字节核验 | 已提交、已发布或某Demand已接受 |
-| 静态导入 | 源文件确实直接引用另一模块，含仅类型引用 | 运行时一定调用、调用顺序或副作用 |
-| 调用/状态图 | 真实调用点、守卫、提交和恢复分支 | 每个环境的实际执行结果 |
-| tests/path#symbol | 该测试真实使用这个符号；具体断言在证据列说明 | 所有分支都已覆盖 |
-| 测试/渲染回执 | 指定运行及输入范围的观察结果 | 未来来源变化仍然有效 |
-| FigJam、SVG、截图 | 便于浏览和讨论的派生图 | 源码、图谱或运行状态权威 |
-
-发现来源摘要变化时，先读实际差异并修订结论，不能仅刷新指纹。旧L1/L2/L3阶段描述保留在历史plans中，不再作为当前实现能力判断。
-
-[逐图台账](./01-diagram-review-ledger.md) · [逐文件索引](./02-file-review-index.md) · [绘图标准](./00-agentic-diagram-standard.md) · [全部静态import数据](../plans/review-2026-10-04-diagnostic-bundles/import-graph.json)。
-
-[本轮验证来源](../plans/review-2026-10-04-diagnostic-bundles/validation-provenance.md) · [当前覆盖](../plans/review-2026-10-04-diagnostic-bundles/review-coverage.json) · [历史运行时修复验证](../plans/review-2026-10-03-rc4/validation-provenance.md)。
-
-FigJam的17视图仍为上一轮派生快照，尚未同步新增维护工具图；[旧派生清单](../plans/review-2026-10-03-rc4/figjam-derivation.json)与截图范围保持原样。全部当前本地图以[浏览器渲染回执](../plans/evidence/current-mermaid-render.json)匹配的源摘要为准。
-
-本轮维护入口：[测试捕获与回执](./17-artifacts-and-contracts/test-capture-and-receipts.md)；16项聚焦、22项历史材料隔离重放、2 worker完整门1314项及双宿主smoke通过；首轮4 worker失败/中断保留。图谱110张图及独立检查通过。
-
-本轮重点：[只读故障包与独立分享](./17-artifacts-and-contracts/diagnostic-bundles.md)。记录了宿主错配与权限夹具假设的修正，以及成功摘要缺少调用证据的一致性反例。
+[绘图标准](00-agentic-diagram-standard.md) · [逐图台账](01-diagram-review-ledger.md) · [逐页依据](../plans/review-2026-12-12-1.4.12/validation-provenance.md) · [审阅计划](../plans/review-2026-12-12-1.4.12/plan.md) · [进度](../plans/review-2026-12-12-1.4.12/ledger.md) · [回执](../plans/evidence/current-mermaid-render.json)

@@ -25,8 +25,8 @@ flowchart TB
   accTitle: 九层中的公共工具入口
   accDescr: 两个组合根固定本宿主并携带对端数据，服务从同一个目录选择可见工具。
   subgraph G0["① 入口"]
-    C["Claude"]
-    D["Codex"]
+    C["Claude 入口"]
+    D["Codex 入口"]
   end
   subgraph G1["② 处理"]
     M["服务工厂"]
@@ -49,8 +49,8 @@ MCP 是宿主调用工具的协议。组合根选实现，目录收集值。这�
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| C | `src/entrypoints/claude-code-wakeflow-mcp.ts#createClaudeCodeWakeflowMcpServer` | Claude | 入口 本宿主运行时与对端数据装配成服务 |
-| D | `src/entrypoints/codex-wakeflow-mcp.ts#createCodexWakeflowMcpServer` | Codex | 入口 固定本宿主，复用同一服务工厂 |
+| C | `src/entrypoints/claude-code-wakeflow-mcp.ts#createClaudeCodeWakeflowMcpServer` | Claude 入口 | 本宿主运行时与对端数据装配成服务 |
+| D | `src/entrypoints/codex-wakeflow-mcp.ts#createCodexWakeflowMcpServer` | Codex 入口 | 固定本宿主，复用同一服务工厂 |
 | M | `src/entrypoints/wakeflow-public-mcp-server.ts#createWakeflowMcpServer` | 服务工厂 | 按角色给登记器传可见清单和调用守卫 |
 | L | `src/entrypoints/wakeflow-public-mcp-catalog.ts#WAKEFLOW_PUBLIC_TOOLS` | 工具目录 | 将具名工具按登记顺序冻结为数组 |
 | P | `src/capabilities/tasking/tool.ts#PLAN_TARGET_TASK_TOOL` | 规划工具 | 合同与规格共同生成一次追加入口 |
@@ -61,7 +61,7 @@ MCP 是宿主调用工具的协议。组合根选实现，目录收集值。这�
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
 | `E-0101-01` | C → M | 构造 | 传入 Claude Code 运行时，包含工作区可选的两种传输 | `tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#createClaudeCodeWakeflowMcpServer`，对比两个组合根列出的工具 |
-| `E-0101-02` | D → M | 构造 | Codex 运行时携带 Claude 的数据画像 | `tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#createCodexWakeflowMcpServer`，比对 Codex 目录 |
+| `E-0101-02` | D → M | 构造 | Codex 运行时携带 Claude Code 的数据画像 | `tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#createCodexWakeflowMcpServer`，比对 Codex 目录 |
 | `E-0101-03` | M → L | 取缺省目录 | tools 缺省值为冻结数组，映射的键受 WakeflowToolName 限定 | `tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#WAKEFLOW_PUBLIC_TOOLS`，检查唯一名称、成对 Schema 与目录顺序 |
 | `E-0101-04` | L → P | 登记 | 名称 wakeflow_plan_target_task 指向规划切片的工具值 | `tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#WAKEFLOW_PUBLIC_TOOLS`，检查唯一名称、成对 Schema 与目录顺序 |
 | `E-0101-05` | M → B | 安装 | 将目录、宿主运行时、角色清单与调用授权一起交给登记器 | `tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts#registerWakeflowPublicMcpCatalog`，捕获登记回调并核对同名替身收到的运行时、信号与写者戳 |
@@ -89,4 +89,4 @@ MCP 是宿主调用工具的协议。组合根选实现，目录收集值。这�
 - `src/contracts/schemas/entrypoints/wakeflow-target-task-planning-request.schema.json`
 - `src/contracts/schemas/entrypoints/wakeflow-target-task-planning-result.schema.json`
 
-[图谱目录](../README.md) · [从组合根到追加外壳的导入](./file-dependencies.md) · [目录注册与调用回调](./runtime-call-flow.md) · [证据怎样限定结论](./review-evidence.md) · [任务规划](../05-tasking-slice/README.md) · [公共入口与宿主](../09-public-mcp-host-seams/README.md) · [业务接力](../10-end-to-end-business-flow/README.md) · [内核与命令](../11-kernel/README.md)
+[图谱目录](../README.md) · [从组合根到追加外壳的导入](./file-dependencies.md) · [目录注册与调用回调](./runtime-call-flow.md) · [公共工具的合同与证据](./review-evidence.md) · [任务规划](../05-tasking-slice/README.md) · [公共入口与宿主](../09-public-mcp-host-seams/README.md) · [业务接力](../10-end-to-end-business-flow/README.md) · [内核与命令](../11-kernel/README.md)

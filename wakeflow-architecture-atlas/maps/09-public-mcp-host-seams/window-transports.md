@@ -18,12 +18,12 @@ sourceFingerprint: "sha256:5f154a29a23d25af5066564af9da2cf77a246d99e16d91f6acf81
 
 # 窗格与桌面怎样执行继续动作
 
-Claude 的两条路线都用 session-hook 证明落地，继续动作的执行者不同。
+Claude Code 的两条路线都用 session-hook 证明落地，继续动作的执行者不同。
 
 ```mermaid
 flowchart TB
   accTitle: 窗格与桌面怎样执行继续动作
-  accDescr: Claude 的两条路线都用 session-hook 证明落地，继续动作的执行者不同。
+  accDescr: Claude Code 的两条路线都用 session-hook 证明落地，继续动作的执行者不同。
     C["Claude宿主"]
     T["窗格端口"]
     E["桌面端口"]

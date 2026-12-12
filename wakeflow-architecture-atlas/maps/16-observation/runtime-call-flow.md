@@ -11,9 +11,9 @@ generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/capabilities/observation/decide.ts", "src/capabilities/observation/service.ts", "src/governance/demand/demand-verify-gates.ts"]
 schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-verify-result.schema.json"]
-testPaths: ["tests/capabilities/observation/decide.test.ts", "tests/capabilities/observation/service.test.ts"]
+testPaths: ["tests/capabilities/observation/decide.test.ts", "tests/capabilities/observation/detached.test.ts", "tests/capabilities/observation/service.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:2499510a4f07dc0d49d1147e39cd637fc61ee574aa8f42906418a5a0052c2632"
+sourceFingerprint: "sha256:6f9ddee91b09c3838565afb7cf5469739ff6dd83822db8bd7e2813ab119d1cf8"
 ---
 
 # 核验汇总的分母
@@ -68,5 +68,7 @@ flowchart TB
 ## 合同定位
 
 - `src/contracts/schemas/entrypoints/wakeflow-verify-result.schema.json`
+
+退役工作区只保留 config-authority，下一步无负责人。见 `tests/capabilities/observation/detached.test.ts#VERIFY_TOOL`。
 
 [图谱目录](../README.md) · [本专题](./README.md) · [读工具与共享观察的导入](./file-dependencies.md)

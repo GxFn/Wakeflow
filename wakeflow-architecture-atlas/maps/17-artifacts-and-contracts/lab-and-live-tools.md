@@ -58,7 +58,7 @@ lab 的宿主为合成夹具。live receipt 私有保存请求和返回，导入
 | `E-1708-01` | AE → AF | 提供清单 | 新实验成功后冻结资源，处置以预览摘要和当前清单复核 | `tests/tooling/lab/lab.test.ts#disposeLab`，检查清理范围及冻结清单 |
 | `E-1708-02` | AO → AP | 分配尝试 | 重读计划与当前工作区，已绑定或重复尝试时不再分配 | `tests/tooling/live/live.test.ts#recordLiveAttempt`，检查重复尝试和重新规划 |
 | `E-1708-03` | AO → AQ | 对照计划 | 导入观察按计划与已登记尝试核对，来源仍未验证 | `tests/tooling/live/live.test.ts#verifyLiveEvidence`，检查错配身份与导入自述的边界 |
-| `E-1708-04` | AR → AS | 导入字节 | 请求与完整返回分别读取，每份上限四兆字节 | `tests/tooling/live/receipt.test.ts#captureHostReceipt`，对比原始返回和解析后重新序列化的两种摘要 |
+| `E-1708-04` | AR → AS | 导入字节 | 请求与完整返回分别读取，每份上限4 MiB | `tests/tooling/live/receipt.test.ts#captureHostReceipt`，对比原始返回和解析后重新序列化的两种摘要 |
 
 原文件摘要覆盖精确字节，结果 JSON 摘要覆盖解析后按原键序再次序列化的完整返回。两者都随记录保存。记录 I/O 由 `tooling/verification/record-io.ts#writeExclusive` 只建不改。
 

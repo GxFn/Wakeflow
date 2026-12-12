@@ -9,11 +9,11 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/entrypoints/wakeflow-public-mcp-tool.ts", "src/kernel/command-shell.ts", "src/kernel/error.ts"]
+sourcePaths: ["src/entrypoints/wakeflow-public-mcp-tool.ts", "src/kernel/command-shell.ts", "src/kernel/error.ts", "src/kernel/incident.ts"]
 schemaPaths: []
 testPaths: ["tests/kernel/command-shell.test.ts", "tests/kernel/error.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:95169b27197365393baf47325bd35b704cabb4bd73d79acf74c132331886ec48"
+sourceFingerprint: "sha256:78120c8701bd72871b647e065a232fb7460432c543c38b796b72ca1ccc197714"
 ---
 
 # 异常怎样变成可返回的字段
@@ -52,6 +52,6 @@ code 是错误类别，reason 是本出口的固定原因。下层原因可单�
 | `E-1103-02` | E → T | 供调用端投影 | 公共适配器取错误对象的 toPublicDetails，不直接复制消息 | `tests/kernel/error.test.ts#toWakeflowError`，验证陌生异常消息不进入公共答复 |
 | `E-1103-03` | T → R | 提取 | 从原因链选出 causeCode 和 causeReason | 间接覆盖：`tests/kernel/error.test.ts#failIo`，通过 I/O 拒绝检查 causeReason 与可重试的读取变化 |
 
-入口对意外失败另记事故。记录过程与返回的拒绝分开，用量记录也不承载异常原文。
+入口对 unexpected 和 io-failure 另记事故。记录过程与返回的拒绝分开，用量记录也不承载异常原文。
 
 [图谱目录](../README.md) · [本专题](./README.md) · [外壳与作用域导入](./file-dependencies.md)

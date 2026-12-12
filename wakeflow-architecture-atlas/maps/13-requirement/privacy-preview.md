@@ -10,10 +10,10 @@ documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/capabilities/requirement/decide.ts", "src/capabilities/requirement/service.ts", "src/kernel/publication-transaction.ts"]
-schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-requirement-publication-request.schema.json", "src/contracts/schemas/governance/ledger/requirement-record.schema.json", "src/contracts/schemas/governance/board/requirement-claim-state.schema.json"]
-testPaths: ["tests/capabilities/requirement/decide.test.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-requirement-publication-request.schema.json", "src/contracts/schemas/governance/board/requirement-claim-state.schema.json", "src/contracts/schemas/governance/ledger/requirement-record.schema.json"]
+testPaths: ["tests/capabilities/requirement/decide.test.ts", "tests/capabilities/requirement/service.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:61114c563869dbc7e76bb939e16cf5df113364f8039742bf6bad527d0e42cd8e"
+sourceFingerprint: "sha256:959c960321c5f3296d7a1ad5a65354910bb1b7fe58e2618b671bbf443c1f6edc"
 ---
 
 # 确认页何时可以展示正文
@@ -63,5 +63,7 @@ flowchart TB
 - `src/contracts/schemas/entrypoints/wakeflow-requirement-publication-request.schema.json`
 - `src/contracts/schemas/governance/ledger/requirement-record.schema.json`
 - `src/contracts/schemas/governance/board/requirement-claim-state.schema.json`
+
+隐私阻塞独立于截断的断言在 `tests/capabilities/requirement/service.test.ts#PUBLISH_REQUIREMENT_TOOL`。对正文或头部里的命中，预览均隐藏整份摘要。默认与假设、可由控制者直接决定的事项是可选章节，分别编号 da-N 和 cd-N。
 
 [图谱目录](../README.md) · [本专题](./README.md) · [需求切片到记录发布器](./file-dependencies.md) · [新记录怎样进入账本](./runtime-call-flow.md)

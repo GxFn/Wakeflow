@@ -10,10 +10,10 @@ documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/capabilities/demand/service.ts", "src/governance/demand/publication/demand-active-guard.ts", "src/governance/demand/publication/demand-event-sourcing-publication-package.ts", "src/governance/demand/publication/demand-event-sourcing-publication-service.ts", "src/governance/demand/publication/demand-event-sourcing-publication-stage.ts"]
-schemaPaths: ["src/contracts/schemas/governance/demand/demand-event-sourcing-publication-transaction.schema.json", "src/contracts/schemas/governance/demand/demand-identity.schema.json", "src/contracts/schemas/governance/demand/demand-authority.schema.json", "src/contracts/schemas/governance/board/requirement-claim-state.schema.json"]
-testPaths: ["tests/governance/demand/demand-event-sourcing-publication-service.test.ts"]
+schemaPaths: ["src/contracts/schemas/governance/board/requirement-claim-state.schema.json", "src/contracts/schemas/governance/demand/demand-authority.schema.json", "src/contracts/schemas/governance/demand/demand-event-sourcing-publication-transaction.schema.json", "src/contracts/schemas/governance/demand/demand-identity.schema.json"]
+testPaths: ["tests/capabilities/demand/creation-stage-residue.test.ts", "tests/capabilities/requirement/service.test.ts", "tests/governance/demand/demand-event-sourcing-publication-service.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:8cd11346df894723499a8ccf2f33ae3da036ff3570fee3b02771e06c299abc0b"
+sourceFingerprint: "sha256:6692f6bb4a62d2efdd200cedd1b023ff1837890b9877d5bbe313bc21f90d0ce8"
 ---
 
 # 首次发布以认领与根读回闭合
@@ -60,7 +60,7 @@ flowchart TB
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-0401-01` | A → P | 请求发布 | 能力层持锁入口把预览构造的精确输入传给发布服务 | 未覆盖：该组发布测试直接从发布服务进入 |
+| `E-0401-01` | A → P | 请求发布 | 能力层持锁入口把预览构造的精确输入传给发布服务 | 间接覆盖：`tests/capabilities/demand/creation-stage-residue.test.ts#CREATE_DEMAND_TOOL`，重发同一创建请求对照暂存和根移动后的恢复 |
 | `E-0401-02` | P → B | 启动 | 发布锁内先查已完成结果，再核对未完成事务 | `tests/governance/demand/demand-event-sourcing-publication-service.test.ts#publishDemandFromPackage`，从发布 API 核对前驱、同请求续建与 Pod 冲突 |
 | `E-0401-03` | B → S | 移动 | 最终根缺席时补齐暂存树并发布，已存在时结算同一根 | 间接覆盖：`tests/governance/demand/demand-event-sourcing-publication-service.test.ts#recoverDemandPublication`，在只有标记或认领中断时恢复 |
 | `E-0401-04` | B → C | 认领 | 核对标记与原计划后用预期认领状态提交 | 间接覆盖：`tests/governance/demand/demand-event-sourcing-publication-service.test.ts#publishDemandFromPackage`，从发布 API 核对前驱、同请求续建与 Pod 冲突 |
@@ -72,5 +72,7 @@ flowchart TB
 - `src/contracts/schemas/governance/demand/demand-identity.schema.json`
 - `src/contracts/schemas/governance/demand/demand-authority.schema.json`
 - `src/contracts/schemas/governance/board/requirement-claim-state.schema.json`
+
+创建恢复还要比较原包是否仍为摘要相同的 pending，或是否已经由本 Demand 认领。两者都不满足时，`src/capabilities/demand/service.ts#abandonUnclaimableCreation` 清理暂存、退休残留根，返回 creation-abandoned。见 `tests/capabilities/requirement/service.test.ts#CREATE_DEMAND_TOOL` 对认领前撤回的断言。
 
 [图谱目录](../README.md) · [追加路径的直接依赖](./file-dependencies.md) · [幂等查找先于新命令决策](./runtime-call-flow.md) · [从可用快照恢复聚合](./state-and-recovery.md) · [任务规划](../05-tasking-slice/README.md) · [评审与生命周期](../07-review-rework-completion/README.md) · [需求与看板](../13-requirement/README.md) · [受管证据](../14-evidence/README.md)

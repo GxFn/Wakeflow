@@ -6,6 +6,8 @@ import {parse as parseYaml} from "yaml";
 import type {DependencyExplorerHandle} from "./dependency-explorer";
 import "./styles.css";
 import {presentComparisons} from "./reading-examples";
+import {caseRoute, linkModuleCodes, mountCaseView, relationCard, relationsFor} from "./evidence-view";
+import "./exploration.css";
 import {icon, layerIllustration, topicIcons, type IconName} from "./atlas-visuals";
 import {directoryTopics, topicSections, rankedMatches, bookmarkIds, guideSteps, containsEdge, readingFrame, readingCases, type ReadingCase} from "./reader-state";
 import {statusLabel, statusClass, fileNodePaths, reviewPresentation, GROUP_LABELS, type TruthKind} from "./document-state";
@@ -106,6 +108,7 @@ const documents = Object.entries(rawModules)
 const documentById = new Map(documents.map((document) => [document.id, document]));
 
 let currentDocument: FlowDocument | null = null;
+let selectModule: ((path: string) => void) | undefined;
 const maps = documents.filter(item => !item.id.startsWith("plans/"));
 const cases = maps.flatMap(item => readingCases(item.id, item.body));
 const favorites = bookmarkIds(storageRead("flow-atlas-stars"),documentById);
@@ -177,6 +180,16 @@ function documentRoute(id: string): string {
 }
 
 function renderNavigation(): void {
+  const journeys = document.createElement("a");
+  journeys.className = "case-entry";
+  journeys.href = "#/doc/README?anchor=跨专题阅读";
+  journeys.innerHTML = icon("route",16) + "业务旅程";
+  navigation.append(journeys);
+  const scenarios = document.createElement("a");
+  scenarios.className = "case-entry";
+  scenarios.href = "#/cases";
+  scenarios.innerHTML = icon("branch",16) + "情境对照<small>" + cases.length + "</small>";
+  navigation.append(scenarios);
   const groups = new Map<string, FlowDocument[]>();
   for (const item of documents) {
     const group = groups.get(item.group) ?? [];
@@ -211,8 +224,10 @@ function renderNavigation(): void {
 
 function setActiveNavigation(id: string | null): void {
   document.body.classList.toggle("home", id === null);
+  const route = id === "README" && decodeRoutePart(location.hash).endsWith("?anchor=跨专题阅读")
+    ? location.hash : id ? documentRoute(id) : location.hash.startsWith("#/cases") ? "#/cases" : "#/home";
   for (const anchor of document.querySelectorAll<HTMLAnchorElement>(".primary-nav a")) {
-    if (anchor.hash === (id ? documentRoute(id) : "#/home")) anchor.setAttribute("aria-current", "page");
+    if (decodeRoutePart(anchor.hash) === decodeRoutePart(route)) anchor.setAttribute("aria-current", "page");
     else anchor.removeAttribute("aria-current");
   }
   docBar.hidden = id === null;
@@ -320,7 +335,7 @@ function setTheme(theme: "light" | "dark", rerender = true): void {
       wrapPadding: 12,
     },
   });
-  if (rerender && currentDocument) void renderDocument(currentDocument);
+  if (rerender && currentDocument) void renderRoute(true);
 }
 
 function readingPath(activeId?: string): HTMLElement {
@@ -348,7 +363,7 @@ function readingPath(activeId?: string): HTMLElement {
   return nav;
 }
 
-function renderHome(): void {
+function renderHome(scenarios = false): void {
   renderGeneration += 1;
   destroyDiagramViews();
   currentDocument = null;
@@ -358,6 +373,17 @@ function renderHome(): void {
   closeContext();
   metadataPanel.replaceChildren();
   tableOfContents.replaceChildren();
+  if (scenarios) {
+    document.title = "情境对照 · Wakeflow";
+    mountCaseView(article,{
+      items:cases, selected:location.hash,
+      resolve:(id,path) => documentById.get(resolveDocumentLink(id,path) ?? ""),
+      search:() => openFinder("cases"), copy:copyCurrentLink,
+    });
+    mainContent.focus({preventScroll:true});
+    window.scrollTo({top:0,behavior:"instant"});
+    return;
+  }
   const reference = documentById.get("02-file-review-index")?.frontmatter;
   const version = documentById.get("README")?.body.match(/插件\s+\*\*([\d.a-z-]+)\*\*/iu)?.[1];
   const blocks = maps.reduce((total,item) => total + (item.body.match(/^```mermaid\s*$/gmu)?.length ?? 0), 0);
@@ -377,7 +403,7 @@ function renderHome(): void {
         <div class="hero-links">
           <a class="action-primary" href="#/doc/00-project-overview">开始阅读 ${icon("arrow",17)}</a>
           <a class="action-secondary" href="#/doc/01-overall-architecture/README">${icon("layers",17)} 九层架构</a>
-          <button id="case-open" type="button" aria-haspopup="dialog">${icon("branch",16)} 情境对照</button>
+          <a id="case-open" href="#/cases">${icon("branch",16)} 情境对照</a>
         </div>
       </div>
       <div class="hero-art">${layerIllustration(documentRoute("02-file-review-index"))}</div>
@@ -400,7 +426,6 @@ function renderHome(): void {
       <a href="#/doc/01-diagram-review-ledger">逐图台账</a>
       <a id="review-link">${icon("git",16)}<span></span></a>
     </footer>`;
-  requiredElement("case-open").onclick = () => openFinder("cases");
   requiredElement("project-intro").textContent = directory.match(/^> (.+)$/mu)?.[1] ?? "";
   article.querySelector(".hero")!.after(readingPath());
   const reviewLink = requiredElement<HTMLAnchorElement>("review-link");
@@ -452,6 +477,13 @@ function renderHome(): void {
   window.scrollTo({top:0, behavior:"instant"});
 }
 
+async function copyCurrentLink() {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    notifyReader("已复制本地链接");
+  } catch { notifyReader("复制失败，请从地址栏复制"); }
+}
+
 function renderDocBar(item: FlowDocument): void {
   const group = topics.find(t => t.id === item.group + "/README");
   const saved = favorites.has(item.id);
@@ -483,12 +515,7 @@ function renderDocBar(item: FlowDocument): void {
   };
   const copy = requiredElement<HTMLButtonElement>("copy-link");
   buttonGlyph(copy,"link","复制页面链接");
-  copy.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(location.href);
-      notifyReader("已复制本地链接");
-    } catch { notifyReader("复制失败，请从地址栏复制"); }
-  };
+  copy.onclick = copyCurrentLink;
   const focus = requiredElement<HTMLButtonElement>("focus-mode");
   buttonGlyph(focus, "panel", focused ? "展开侧栏" : "专注阅读");
   focus.onclick = () => {
@@ -588,9 +615,19 @@ async function renderDocument(item: FlowDocument): Promise<void> {
   prepareTables();
   foldEvidence();
   assignHeadingIds();
+  if (item.id === "README") {
+    const routes = article.querySelector("#跨专题阅读 + ul");
+    routes?.classList.add("journey-grid");
+    for (const item of routes?.querySelectorAll("li") ?? []) {
+      for (const child of [...item.childNodes]) if (child.nodeType === Node.TEXT_NODE) child.remove();
+    }
+  }
   renderMetadata(item);
   renderTableOfContents();
   rewriteArticleLinks(item);
+  if (item.frontmatter.truthKind === "current-code" && !item.id.startsWith("plans/")) {
+    for (const table of article.querySelectorAll(".node-table,.edge-table,.file-table")) linkModuleCodes(table);
+  }
   presentComparisons(article,item.id);
   bindArticleLinks();
   await renderMermaidDiagrams(generation);
@@ -748,6 +785,14 @@ async function renderMermaidDiagrams(generation: number): Promise<void> {
         const handle = await mountDependencyExplorer(host, {
           source,
           filePaths: fileNodePaths(currentDocument?.body ?? ""),
+          relations: relationsFor(currentDocument),
+          selectRelation: token => {
+            if (token) rememberRelation(token,true);
+            else if (location.hash.includes("?anchor=graph-E-") && currentDocument) {
+              const key = location.hash.split("?anchor=graph-")[1];
+              if (figureRows(host).has(key)) history.replaceState(history.state,"",documentRoute(currentDocument.id));
+            }
+          },
           theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
           onLocateEvidence: (token) => {
             const row = figureRows(host).get(token);
@@ -763,7 +808,7 @@ async function renderMermaidDiagrams(generation: number): Promise<void> {
         for (const [key,row] of figureRows(host)) {
           if (handle.hasElement(key)) addRowLink(row,key,() => {
             handle.reveal(key);
-            host.scrollIntoView({block:"center",behavior:scrollBehavior()});
+            host.querySelector(".dependency-workspace")?.scrollIntoView({block:"center",behavior:scrollBehavior()});
           });
         }
         continue;
@@ -799,6 +844,7 @@ async function renderMermaidDiagrams(generation: number): Promise<void> {
 }
 
 function destroyDiagramViews(): void {
+  selectModule = undefined;
   for (const explorer of activeDependencyExplorers) explorer.destroy();
   activeDependencyExplorers.clear();
   for (const shell of activeDiagramShells) shell.destroy();
@@ -1162,7 +1208,10 @@ function addRowLink(row: HTMLTableRowElement, key: string, reveal: () => void): 
   button.title = "回到图中";
   button.setAttribute("aria-label","在图中查看 " + key);
   button.textContent = key;
-  button.onclick = reveal;
+  button.onclick = () => {
+    rememberRelation(key,true);
+    reveal();
+  };
   row.cells[0].replaceChildren(button);
 }
 
@@ -1195,6 +1244,7 @@ function addRelationView(shell: DiagramShell, rows: Map<string, HTMLTableRowElem
       button.append(note);
     }
     button.title = "查看本条关系的源码证据";
+    button.dataset.relation = id;
     button.addEventListener("click", () => showRow(row), {signal});
     li.append(button);
     list.append(li);
@@ -1218,12 +1268,16 @@ function addRelationView(shell: DiagramShell, rows: Map<string, HTMLTableRowElem
     list.hidden = !compact;
     viewport.hidden = compact;
     shell.controls.hidden = compact;
-    if (compact) reset();
+    if (compact && !root.classList.contains("compact-reading")) reset();
   };
   toggle.addEventListener("click", () => {
     preference = !root.classList.contains("compact");
     update();
-    if (!preference) shell.fit("read");
+    if (!preference) {
+      shell.fit("read");
+      const current = list.querySelector<HTMLButtonElement>("[aria-current=true]");
+      if (current?.dataset.relation) rows.get(current.dataset.relation)?.querySelector("button")?.click();
+    }
   }, {signal});
   const resize = new ResizeObserver(update);
   resize.observe(root);
@@ -1284,10 +1338,15 @@ function bindDiagramSelection(shell: DiagramShell): void {
     }
     selected = undefined;
     index = -1;
-    root.classList.remove("stepping");
-    for (const node of canvas.querySelectorAll(".step-party")) node.classList.remove("step-party");
+    root.classList.remove("stepping","tracing","compact-reading");
+    root.querySelector(".figure-relations [aria-current]")?.removeAttribute("aria-current");
+    for (const node of canvas.querySelectorAll(".step-party,.active-wire")) node.classList.remove("step-party","active-wire");
   };
   const reset = () => {
+    if (selected?.dataset.evidenceToken && currentDocument &&
+        location.hash.endsWith("?anchor=graph-" + selected.dataset.evidenceToken)) {
+      history.replaceState(history.state,"",documentRoute(currentDocument.id));
+    }
     clearSelection();
     detail.hidden = true;
   };
@@ -1304,11 +1363,18 @@ function bindDiagramSelection(shell: DiagramShell): void {
     element.setAttribute("aria-label", message ? `关系 ${text} ${message}` : `节点 ${text}`);
     element.setAttribute("aria-pressed","false");
     const messageIndex = sequence && message ? messages.length : -1;
+    const lineId = element.querySelector("[data-id]")?.getAttribute("data-id");
+    const wire = lineId && message
+      ? [...canvas.querySelectorAll<SVGElement>("path[id]")].find(path => path.id.endsWith("-" + lineId))
+      : null;
     const activate = (fromTable = false) => {
-      if (fromTable && root.classList.contains("compact")) {
+      const compactItem = message && root.classList.contains("compact")
+        ? root.querySelector<HTMLButtonElement>(`[data-relation="${message}"]`) : null;
+      if (fromTable && !compactItem && root.classList.contains("compact")) {
         root.querySelector<HTMLButtonElement>(".view-alternative")?.click();
       }
       clearSelection();
+      if (message && row) rememberRelation(message,true);
       selected = element;
       selected.classList.add("selected");
       selected.setAttribute("aria-pressed","true");
@@ -1316,6 +1382,19 @@ function bindDiagramSelection(shell: DiagramShell): void {
       const heading = detail.querySelector("strong")!;
       heading.textContent = message ? `${message} · ${text}` : text;
       detail.querySelector("span")!.textContent = row?.cells[message ? 3 : 1]?.textContent ?? "";
+      if (message && row && !sequence) {
+        const ends = row.cells[1].textContent.trim().split(" → ");
+        const labels = ends.map(id => evidenceRows.get(id)?.cells[2]?.textContent ?? id);
+        heading.textContent = labels.join(" → ") + " · " + text;
+        if (wire) {
+          root.classList.add("tracing");
+          wire.classList.add("active-wire");
+          for (const node of canvas.querySelectorAll("g.node")) {
+            const id = node.id.match(/(?:flowchart|state)-([A-Za-z0-9_]+)-/u)?.[1];
+            if (id && ends.includes(id)) node.classList.add("step-party");
+          }
+        }
+      }
       index = messageIndex;
       steps.hidden = index < 0;
       if (index >= 0 && row) {
@@ -1333,6 +1412,13 @@ function bindDiagramSelection(shell: DiagramShell): void {
       jump.hidden = !row;
       jump.textContent = message ? "定位证据 ↓" : "定位源码 ↓";
       jump.onclick = () => { if (row) showRow(row); };
+      if (compactItem) {
+        root.classList.add("compact-reading");
+        compactItem.setAttribute("aria-current","true");
+        compactItem.scrollIntoView({block:"center",behavior:scrollBehavior()});
+        if (fromTable) compactItem.focus({preventScroll:true});
+        return;
+      }
       if (index >= 0) {
         const bounds = element.getBoundingClientRect();
         const view = canvas.parentElement!.getBoundingClientRect();
@@ -1348,13 +1434,19 @@ function bindDiagramSelection(shell: DiagramShell): void {
           }
         }
       } else if (fromTable) {
-        shell.focusElement(element);
-        root.scrollIntoView({block:"center",behavior:scrollBehavior()});
+        const box = element.getBoundingClientRect();
+        const view = canvas.parentElement!.getBoundingClientRect();
+        if (box.left < view.left || box.right > view.right || box.top < view.top || box.bottom > view.bottom) {
+          shell.focusElement(element);
+        }
+        const canShowFullFigure = root.offsetHeight < innerHeight - 100;
+        (canShowFullFigure ? root : element).scrollIntoView({block:"center",behavior:scrollBehavior()});
       }
     };
     if (messageIndex >= 0) messages.push(activate);
     if (row) addRowLink(row,key,() => activate(true));
     element.addEventListener("click", () => activate(), {signal});
+    wire?.addEventListener("click", event => {event.stopPropagation(); activate();}, {signal});
     // Mermaid emits the line just after its message label. Both select the same evidence.
     const line = element.nextElementSibling;
     if (sequence && message && line?.matches(".messageLine0,.messageLine1")) {
@@ -1385,21 +1477,61 @@ function scrollBehavior(): ScrollBehavior {
   return matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
 }
 
+function rememberRelation(key: string, graph: boolean): void {
+  if (currentDocument && /^E-[A-Z0-9]+-\d{2}$/u.test(key)) {
+    history.replaceState(history.state,"",documentRoute(currentDocument.id) + "?anchor=" + (graph ? "graph-" : "") + key);
+  }
+}
+
 function showRow(row: HTMLElement): void {
   if (document.fullscreenElement) {
     void document.exitFullscreen().then(() => showRow(row));
     return;
   }
   showContainingSection(row);
+  const key = row.querySelector<HTMLButtonElement>(".row-ref")?.textContent;
+  const section = row.closest("details.sources");
+  const edge = key && section && currentDocument && relationsFor(currentDocument).get(key);
+  if (edge && currentDocument) {
+    rememberRelation(edge.id,false);
+    const card = relationCard(edge,currentDocument.id);
+    section.querySelector(".relation-card")?.remove();
+    section.querySelector("summary")!.after(card);
+    card.querySelector<HTMLAnchorElement>(".to-row")!.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      history.replaceState(history.state,"",card.querySelector<HTMLAnchorElement>(".to-row")!.hash);
+      highlightRow(row);
+    };
+    card.querySelector<HTMLAnchorElement>(".to-graph")!.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      row.querySelector<HTMLButtonElement>(".row-ref")!.click();
+    };
+    card.focus({preventScroll:true});
+    card.scrollIntoView({behavior:scrollBehavior(),block:"center"});
+    return;
+  }
+  highlightRow(row);
+}
+
+function highlightRow(row: HTMLElement): void {
   row.scrollIntoView({behavior:scrollBehavior(),block:"center"});
   row.classList.add("evidence-highlight");
   window.setTimeout(() => row.classList.remove("evidence-highlight"),2400);
 }
 
-function locateEvidence(token: string): void {
+function locateEvidence(token: string, view: "graph" | "row" | "card" = "card"): void {
   for (const row of article.querySelectorAll<HTMLTableRowElement>("tbody tr")) {
     if (row.cells[0]?.textContent?.trim() === token) {
-      showRow(row);
+      const button = row.querySelector<HTMLButtonElement>(".row-ref");
+      if (!button && !row.closest(".edge-table") && currentDocument?.frontmatter.diagramId) continue;
+      if (view === "graph" && button) button.click();
+      else if (view === "row") {
+        showContainingSection(row);
+        button?.focus({preventScroll:true});
+        highlightRow(row);
+      } else showRow(row);
       return;
     }
   }
@@ -1447,7 +1579,8 @@ function renderSearch(): void {
     const link = document.createElement("a");
     const edge = query.match(/^E-[A-Z0-9]+-\d{2}$/iu)?.[0].toUpperCase();
     const anchor = "anchor" in item ? item.anchor : edge && containsEdge(item.body,edge) ? edge : "";
-    link.href = documentRoute(item.id) + (anchor ? "?anchor=" + encodeURIComponent(anchor) : "");
+    link.href = "anchor" in item ? caseRoute(item) :
+      documentRoute(item.id) + (anchor ? "?anchor=" + encodeURIComponent(anchor) : "");
     link.setAttribute("role","option");
     link.id = "found-" + index;
     link.innerHTML = icon(byCase ? "branch" : favorites.has(item.id) ? "bookmark" : "page",17) + "<div><strong></strong><small></small></div>" + icon("arrow",16);
@@ -1455,7 +1588,7 @@ function renderSearch(): void {
     link.querySelector("small")!.textContent = "context" in item ? item.context : item.relativePath;
     link.onclick = () => {
       finder.close();
-      if (location.hash === link.hash && anchor) revealAnchor(anchor);
+      if (location.hash === link.hash && anchor && !byCase) revealAnchor(anchor);
     };
     link.onpointermove = () => {if (activeResult !== index) chooseResult(index,false);};
     searchResults.append(link);
@@ -1488,13 +1621,13 @@ function decodeRoutePart(value: string): string {
   try { return decodeURIComponent(value); } catch { return value; }
 }
 
-async function renderRoute(): Promise<void> {
+async function renderRoute(force = false): Promise<void> {
   closeMobileSidebar();
   closeContext();
   const route = location.hash || "#/home";
   const prefix = "#/doc/";
   if (!route.startsWith(prefix)) {
-    renderHome();
+    renderHome(route.startsWith("#/cases"));
     return;
   }
   const [pathPart, anchorPart] = route.slice(prefix.length).split("?anchor=", 2);
@@ -1508,13 +1641,29 @@ async function renderRoute(): Promise<void> {
     article.innerHTML = '<h1>未找到文档</h1><p><a href="#/home">返回图谱首页</a></p>';
     return;
   }
-  await renderDocument(item);
-  if (currentDocument === item && anchorPart) revealAnchor(decodeRoutePart(anchorPart));
+  if (force || currentDocument !== item || !anchorPart || article.dataset.ready !== id || id === "README") {
+    delete article.dataset.ready;
+    await renderDocument(item);
+    if (currentDocument !== item || route !== location.hash) return;
+    if (id === "02-file-review-index") {
+      const {mountModuleBrowser} = await import("./module-browser");
+      if (currentDocument !== item || route !== location.hash) return;
+      selectModule = mountModuleBrowser(article,maps);
+    }
+    article.dataset.ready = id;
+  }
+  if (anchorPart) revealAnchor(decodeRoutePart(anchorPart));
 }
 
 function revealAnchor(target: string): void {
-  if (/^E-[A-Z0-9]+-\d{2}$/u.test(target)) {
-    locateEvidence(target);
+  if (target.startsWith("file:") && selectModule) {
+    selectModule(target.slice(5));
+    return;
+  }
+  const reference = target.match(/^(?:(graph|row)-)?(E-[A-Z0-9]+-\d{2})$/u);
+  if (reference) {
+    const [,view,key] = reference;
+    locateEvidence(key,view === "graph" || view === "row" ? view : "card");
     return;
   }
   const section = document.getElementById(target);

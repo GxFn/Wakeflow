@@ -29,7 +29,7 @@ sourceFingerprint: "sha256:241d0904f4e66ae43b9d2cf17448340b28045d999b59eca40202b
 | 看不到规划工具 | 服务按产品角色收窄了目录。产品窗口只能看到导入结果和查状态两个工具。 | **看入口层和合同层。** 服务按角色表筛选可见项。一次具体调用还要单独检查权限。 | [启动与调用授权](../09-public-mcp-host-seams/runtime-call-flow.md) · [注册位置](runtime-call-flow.md#E-0103-01) |
 | 请求少了字段 | 调用 `wakeflow_plan_target_task`，没有提供必填的 `taskPackage`。 | **看请求合同。** 第 2 层的 Schema 定义必填项，第 8 层的规划工具绑定这份合同。此时还没有可供核对的任务包。 | [规划请求和结果](review-evidence.md) · [工具如何登记](README.md#E-0101-04) |
 | 要求编号不存在 | 任务包结构齐全，但 Alpha 的验收锚点写成了 `ac-9`，这份需求中只有 `ac-1` 和 `ac-2`。 | **看能力层的任务规划。** 服务按记录摘要查找需求，逐项核对章节和条目。在追加规划事件之前就会报 `anchor-item-unknown`。 | [怎样构造实现任务](../05-tasking-slice/runtime-call-flow.md#E-0503-01) · [回查原始条目](../00-core-objects.md#E-OBJ-04) |
-| 继续工作方式不同 | Claude Code 对同一个“继续”动作，在桌面和 tmux 中给出不同的步骤。 | **看工作区的端口和宿主实现。** tmux 给出助手步骤。桌面先让助手检查并生成文本，再由宿主工具发送。两条路线共用业务规则。 | [对比两种传输](../09-public-mcp-host-seams/window-transports.md) |
+| 继续工作方式不同 | Claude Code 对同一个“继续”动作，在桌面和 tmux 中给出不同的步骤。 | **看工作区的端口和宿主实现。** tmux 给出助手步骤。桌面先让助手检查并生成文本，再由宿主工具发送。两条路线共用业务规则。 | [tmux 助手](../09-public-mcp-host-seams/window-transports.md#E-0906-03) · [桌面发送](../09-public-mcp-host-seams/window-transports.md#E-0906-04) |
 
 ## 先用三个问题理解九层
 

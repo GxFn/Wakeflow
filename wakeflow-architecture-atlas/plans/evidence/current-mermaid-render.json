@@ -1,10 +1,10 @@
 {
   "renderer": "mermaid",
   "rendererVersion": "11.17.2",
-  "verifiedAt": "2026-12-12T13:43:31.654Z",
+  "verifiedAt": "2026-12-12T16:47:00.915Z",
   "ok": true,
-  "diagrams": 104,
-  "rendered": 104,
+  "diagrams": 106,
+  "rendered": 106,
   "results": [
     {
       "file": "maps/00-agentic-diagram-standard.md",
@@ -585,6 +585,22 @@
     {
       "file": "maps/06-implementation-delivery-review/state-and-recovery.md",
       "diagram": 2,
+      "title": "原信封的换代请求停在哪里",
+      "sourceDigest": "sha256:b803139fb7d04355db20a652ecb7b889b9a47dc2427eab1c4f02b292510076ac",
+      "status": "pass",
+      "width": 493,
+      "height": 327,
+      "visibleTextNodes": 9,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 477,
+        "height": 311
+      }
+    },
+    {
+      "file": "maps/06-implementation-delivery-review/state-and-recovery.md",
+      "diagram": 3,
       "title": "实现目标的投递阶段",
       "sourceDigest": "sha256:522dbd74b81456198c9cb9045569db7b08f7e2a3e3461c715241e2e9769dadca",
       "status": "pass",
@@ -756,6 +772,22 @@
         "y": 8,
         "width": 307,
         "height": 311
+      }
+    },
+    {
+      "file": "maps/08-real-environment-testing/runtime-call-flow.md",
+      "diagram": 2,
+      "title": "全部步骤通过后，完成记录与剩余次数如何影响选项",
+      "sourceDigest": "sha256:1cdb836f7f2811134ebb65599e69d3b4edaf2fbe513ce7455b0e3962a09760b4",
+      "status": "pass",
+      "width": 700,
+      "height": 344,
+      "visibleTextNodes": 12,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 684,
+        "height": 328
       }
     },
     {

@@ -1,10 +1,10 @@
 # 逐图核验台账
 
-2026-12-12 · 源码 `095d1466`。104 张图中，4 张为时序图，4 张为状态图，其余 96 张包括 18 张文件依赖图、77 张流程与关系图和 1 张方法示例。文件图精选 92 条直接引用。42 条只导入值，47 条兼有值与类型，3 条只导入类型。
+2026-12-12 · 源码 `095d1466`。106 张图中，4 张为时序图，4 张为状态图，其余 98 张包括 18 张文件依赖图、79 张流程与关系图和 1 张方法示例。文件图精选 92 条直接引用。42 条只导入值，47 条兼有值与类型，3 条只导入类型。
 
 图名打开原页。图号按同页次序计，证据区间按编号排序。输入完整编号可以定位相邻证据表。尺寸是 Mermaid 在验证页中生成的 SVG 宽和高，阅读器对文件依赖另作交互布局。
 
-[技术问题入口](README.md#沿技术细节查证) · [文件索引](02-file-review-index.md) · [文档与提交](../plans/review-2026-12-12-depth/ledger.md) · [渲染回执](../plans/evidence/current-mermaid-render.json)
+[技术问题入口](README.md#沿技术细节查证) · [文件索引](02-file-review-index.md) · [本轮复核](../plans/review-2026-12-12-paths/ledger.md) · [逐页来源](../plans/review-2026-12-12-depth/ledger.md) · [渲染回执](../plans/evidence/current-mermaid-render.json)
 
 | 组 | 图名与所在页 | 图号 | 类型 | 证据编号 | 渲染 | 尺寸 |
 | --- | --- | ---: | --- | --- | --- | ---: |
@@ -43,7 +43,8 @@
 | 06 | [第一次记发送尝试，会得到哪种结局](06-implementation-delivery-review/runtime-call-flow.md) | 1 | 关系 | `E-LAND-01` 至 `E-LAND-06` | 通过 | 663 × 475 |
 | 06 | [谁证明消息已经落地](06-implementation-delivery-review/runtime-call-flow.md) | 2 | 关系 | `E-0603-01` 至 `E-0603-05` | 通过 | 323 × 589 |
 | 06 | [发送前拒绝后的两条路径](06-implementation-delivery-review/state-and-recovery.md) | 1 | 关系 | `E-0604-01` 至 `E-0604-04` | 通过 | 665 × 196 |
-| 06 | [实现目标的投递阶段](06-implementation-delivery-review/state-and-recovery.md) | 2 | 状态 | `E-0651-01` 至 `E-0651-08` | 通过 | 555 × 372 |
+| 06 | [原信封的换代请求停在哪里](06-implementation-delivery-review/state-and-recovery.md#原信封的换代请求停在哪里) | 2 | 关系 | `E-REARM-01` 至 `E-REARM-04` | 通过 | 493 × 327 |
+| 06 | [实现目标的投递阶段](06-implementation-delivery-review/state-and-recovery.md#实现目标的投递阶段) | 3 | 状态 | `E-0651-01` 至 `E-0651-08` | 通过 | 555 × 372 |
 | 07 | [窗口说做完了，谁来决定接受](07-review-rework-completion/README.md) | 1 | 关系 | `E-0701-01` 至 `E-0701-06` | 通过 | 671 × 578 |
 | 07 | [工作会话和控制会话证明不同事实](07-review-rework-completion/callback-trust-and-review.md) | 1 | 关系 | `E-0704-01` 至 `E-0704-03` | 通过 | 357 × 327 |
 | 07 | [选择可以证明工作完成的会话](07-review-rework-completion/callback-trust-and-review.md) | 2 | 关系 | `E-0754-01` 至 `E-0754-08` | 通过 | 811 × 493 |
@@ -54,6 +55,7 @@
 | 08 | [一次尝试怎样确定工作集](08-real-environment-testing/README.md) | 1 | 关系 | `E-0801-01` 至 `E-0801-07` | 通过 | 528 × 638 |
 | 08 | [工作集的三个读者](08-real-environment-testing/file-dependencies.md) | 1 | 文件依赖 | `E-0802-01` 至 `E-0802-04` | 通过 | 830 × 542 |
 | 08 | [测试决定如何使用全合同结论](08-real-environment-testing/runtime-call-flow.md) | 1 | 关系 | `E-0803-01` 至 `E-0803-03` | 通过 | 323 × 327 |
+| 08 | [全部步骤通过后，完成记录与剩余次数如何影响选项](08-real-environment-testing/runtime-call-flow.md#全部步骤有效通过后还能选哪些决定) | 2 | 关系 | `E-REDO-01` 至 `E-REDO-06` | 通过 | 700 × 344 |
 | 08 | [有效通过、失败和未决的来源](08-real-environment-testing/step-working-set.md) | 1 | 关系 | `E-0804-01` 至 `E-0804-03` | 通过 | 304 × 327 |
 | 08 | [缺陷升级怎样生成后继复测](08-real-environment-testing/step-working-set.md) | 2 | 关系 | `E-0851-01` 至 `E-0851-06` | 通过 | 495 × 458 |
 | 09 | [同一项任务通过哪三条路线送达](09-public-mcp-host-seams/README.md) | 1 | 关系 | `E-0901-01` 至 `E-0901-06` | 通过 | 554 × 769 |

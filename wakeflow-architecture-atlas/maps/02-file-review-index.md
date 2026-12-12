@@ -9,7 +9,7 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-reviewSnapshot: "plans/review-2026-12-12-depth"
+reviewSnapshot: "plans/review-2026-12-12-paths"
 sourcePaths: ["src/**/*.mjs", "src/**/*.ts", "tooling/**/*.cjs", "tooling/**/*.mjs", "tooling/**/*.ts"]
 schemaPaths: ["src/contracts/schemas/**/*.json"]
 testPaths: ["tests/**/*"]
@@ -25,6 +25,7 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 
 ## 如何查
 
+- 网页中输入 `withRootedReadWriteScope` 或 `E-0202-01`，选择 `rooted-read-write-scope.ts`。上游列出引用它的模块，下游列出它引用的模块。选择文件可继续走一层，浏览器后退回到上一层。符号和编号来自图中标注，范围小于静态邻接表。
 - 从具体符号回查用页面的节点编号和边编号。文件名相同的服务按完整目录区分。
 - 「入 / 出」分别为本目录 SWC 索引中直接引用此文件的模块数、该文件直接引用的模块数。657 个 TS 文件共 4,945 条不同的内部边，含类型引用和再导出。MJS、CJS、外部包、动态加载与测试引用不计在此图中。
 - JSON 库存有 1,480 个文件。源码 679 份含 100 份 Schema、103 份生成模块与 5 份编译配置。工具 108 份另含 7 份非 TS/MJS/CJS 输入。测试 693 份含 547 份 `.test.ts`、75 份其他 TS 和 71 份其他材料。清单给出完整摘要，每页指纹另按文件名、内容及触发路径计算。

@@ -1,5 +1,6 @@
 import {caseAnchor, comparisonColumns} from "./reader-state";
 import {icon} from "./atlas-visuals";
+import {caseRoute} from "./evidence-view";
 
 // A comparison is an ordinary Markdown table outside the reader. Use the
 // already sanitized cells and their resolved links for both presentations.
@@ -38,6 +39,11 @@ export function presentComparisons(article: HTMLElement, page: string): void {
         label.textContent = titles[i+1];
         field.replaceChildren(label, ...[...source.childNodes].map(n => n.cloneNode(true)));
       });
+      const compare = document.createElement("a");
+      compare.href = caseRoute({id:page,anchor:caseAnchor(group,rows[index].cells[0].textContent)});
+      compare.textContent = "对照图中依据 ↗";
+      compare.className = "compare-link";
+      fields[2].append(compare);
     };
     // Replace this history entry, so switching scenarios does not fill the
     // Back stack and returning from evidence restores the exact comparison.

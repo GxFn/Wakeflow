@@ -2,7 +2,7 @@
 
 > Wakeflow 协调多个智能体窗口。跟着一条需求，看看谁来执行、谁能验收、记录留在哪里。
 
-插件 **1.4.12** · 基线 `095d1466` · 2026-12-12。17 个专题，93 份 Markdown，104 张图。
+插件 **1.4.12** · 基线 `095d1466` · 2026-12-12。17 个专题，93 份 Markdown，106 张图。
 
 ## 第一次读 Wakeflow
 
@@ -19,11 +19,14 @@
 | --- | --- |
 | [两处都写着 accepted](00-core-objects.md#两次-accepted-分别接受了什么) | 送达、报告、实现和测试各自证明了什么 |
 | [发送成功却没有送达记录](00-design-principles.md#1-同样说发送成功为什么结论不同) | Claude Code 和 Codex 分别接受什么证据 |
+| [发送前被拒](06-implementation-delivery-review/state-and-recovery.md#发送前被拒还能用原来的信封吗) | 拿到第 4 代许可后，换代和重新准备有什么区别 |
+| [换绑后新会话已经结束](07-review-rework-completion/callback-trust-and-review.md#新会话停下了能为旧报告作证吗) | 清空接替、链外换绑和链读不全，分别采信谁的记录 |
+| [全部步骤通过却仍不能接受](08-real-environment-testing/runtime-call-flow.md#通过了为什么还会再做一次) | 十分钟的静默如何影响重做范围，尝试用尽后还剩哪个决定 |
 | [提交成功却没有拿到答复](00-design-principles.md#3-规划已经提交答复却没回来) | 同键重试、同键改内容、新键带旧修订 |
 | [同样是任务请求被拒](01-overall-architecture/README.md#从一个现象找到负责的代码) | 角色、请求 Schema、业务检查和宿主实现 |
 | [维护在等，新任务也在等](02-foundation/read-write-admission.md#换一个条件谁能继续) | 关门前后谁能进入、谁要等待、超时后谁会继续 |
 
-首页的“情境对照”可以直接按条件或字段搜索。时序图点“分步讲解”后，按左右方向键前后查看。手机的步骤列表逐条显示交接双方和依据。
+首页的“情境对照”汇集 8 个问题、33 种情境，可以按条件或返回字段搜索。选中一种情况，对照图中起点、终点、代码依据和测试范围。手机上可逐条查看，文件图默认聚焦一对文件，点击“逐条读”可按编号选取另一条引用。
 
 ## 再进入实现
 
@@ -40,9 +43,9 @@
 | [03 配置与工作区](03-configuration-workspace/README.md) | 改配置时断了，怎样知道原来做到了哪一步 | 4 | 4 |
 | [04 事件与权威](04-governance-event-sourcing/README.md) | 认领、追加和恢复分别依据哪份记录 | 4 | 5 |
 | [05 任务规划](05-tasking-slice/README.md) | 把需求拆给多个仓库，怎样发现漏项和依赖 | 4 | 4 |
-| [06 投递与落地](06-implementation-delivery-review/README.md) | 谁实际发送，怎样确认送达，何时能再发 | 4 | 7 |
+| [06 投递与落地](06-implementation-delivery-review/README.md) | 谁实际发送，怎样确认送达，何时能再发 | 4 | 8 |
 | [07 评审与生命周期](07-review-rework-completion/README.md) | 报告提交后，谁能接受或要求返工 | 5 | 7 |
-| [08 测试合同](08-real-environment-testing/README.md) | 哪些通过可以沿用，哪些步骤必须再跑 | 4 | 5 |
+| [08 测试合同](08-real-environment-testing/README.md) | 哪些通过可以沿用，哪些步骤必须再跑 | 4 | 6 |
 | [09 公共入口与宿主](09-public-mcp-host-seams/README.md) | 两个宿主通过哪三条路线送达同一项任务 | 6 | 6 |
 | [10 业务接力](10-end-to-end-business-flow/README.md) | 从用户确认到验收归档，谁把什么交给谁 | 6 | 8 |
 | [11 内核与命令](11-kernel/README.md) | 如何防止误写或重复提交，失败怎么读 | 6 | 6 |
@@ -68,6 +71,8 @@
 
 ## 跨专题阅读
 
+- **从送达到验收**　[一次投递的两种返回](00-core-objects.md#两次-accepted-分别接受了什么) → [导入工作报告](10-end-to-end-business-flow/README.md#E-SEND-07) → [核实工作结束](07-review-rework-completion/callback-trust-and-review.md#E-0704-02) → [接受实现](10-end-to-end-business-flow/README.md#E-SEND-09)。
+- **测试已经通过，为什么还要重做**　[判断哪些通过能沿用](08-real-environment-testing/step-working-set.md#一步没写能否用上次的通过) → [核对谁留下结束记录](07-review-rework-completion/callback-trust-and-review.md#新会话停下了能为旧报告作证吗) → [判断重做范围](08-real-environment-testing/runtime-call-flow.md#通过了为什么还会再做一次)。
 - **任务停在计划阶段**　[验收缺口与依赖](05-tasking-slice/planning-frontier.md) → [测试工作集](08-real-environment-testing/step-working-set.md) → [下一步和核验](16-observation/README.md)。
 - **发出消息后没有结果**　[落地判据](06-implementation-delivery-review/runtime-call-flow.md) → [窗口判断](12-endpoint/window-judgment.md) → [传输动作](09-public-mcp-host-seams/window-transports.md) → [完成与回调](07-review-rework-completion/callback-trust-and-review.md)。
 - **提交后中断**　[发布阶段](04-governance-event-sourcing/README.md) → [快照和提交候选](04-governance-event-sourcing/state-and-recovery.md) → [证据日志](14-evidence/runtime-call-flow.md) → [终态日志](07-review-rework-completion/state-and-recovery.md)。

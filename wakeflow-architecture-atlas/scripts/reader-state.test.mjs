@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import {deepEqual, equal} from "node:assert/strict";
-import {bookmarkIds, directoryTopics, rankedMatches, guideSteps, containsEdge, readingFrame, readingCases, caseAnchor} from "../src/reader-state.ts";
+import {bookmarkIds, directoryTopics, rankedMatches, guideSteps, containsEdge, readingFrame, readingCases, caseAnchor, readRelations} from "../src/reader-state.ts";
 
 test("阅读器从专题行读取名称、位置和计数，忽略普通 Markdown 链接", () => {
   const index = [
@@ -72,8 +72,46 @@ test("情境定位保留所在问题，搜索结论不会命中无关链接或�
   const cases = readingCases("example",body);
   equal(cases.length,4);
   equal(cases[0].context,"收到了吗");
+  deepEqual(cases[0].links,[{label:"依据",href:"unrelated.md"}]);
+  equal(cases[0].topicKey,"example/1");
+  equal(cases[2].topicKey,"example/2");
+  equal(cases[1].conclusion,"`accepted`");
   equal(rankedMatches(cases,"unrelated").length,0);
   deepEqual(rankedMatches(cases,"换了会话 ACCEPTED").map(row => row.anchor), [caseAnchor(2,"已核对")]);
   deepEqual(readingCases("other",table.replace("对照情境","来源")),[]);
   deepEqual(readingCases("other","```text\n"+table+"\n```"),[]);
+});
+
+test("同页不同图重复使用节点编号，情境仍读到自己那一对节点和断言", () => {
+  const diagram = (type,source,id,test) => [
+    "```mermaid",type,"```","",
+    "| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |",
+    "| --- | --- | --- | --- |",
+    "| A | `src/start.ts#read` | " + source + " | 读取 |",
+    "| B | `src/sink.ts#write` | 记录 | 写入 |","",
+    "| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |",
+    "| --- | --- | --- | --- | --- |",
+    "| `" + id + "` | A → B | 提交 | 核对 | " + test + " |",
+  ].join("\n");
+  const index = readRelations([
+    diagram("sequenceDiagram","控制窗口","E-AAA-01","间接覆盖：经入口"),
+    diagram("flowchart TB","解析结果","E-BBB-01","`tests/test.ts#read`"),
+    diagram("flowchart TB","外部输入","E-CCC-01","未覆盖：人工确认"),
+  ].join("\n\n"));
+  deepEqual([...index.values()].map(r => [r.sequence,r.from.name,r.coverage]), [
+    [true,"控制窗口","间接覆盖"],[false,"解析结果","直接锚点"],[false,"外部输入","未覆盖"],
+  ]);
+  equal(index.get("E-BBB-01").to.ref,"src/sink.ts#write");
+});
+
+test("情境保留两个不同的佐证入口，原图路径不混入搜索正文", () => {
+  const [item] = readingCases("topic",[
+    "## 在哪一步",
+    "| 对照情境 | 已知事实 | 可以确定什么 | 继续查证 |",
+    "| --- | --- | --- | --- |",
+    "| 情况甲 | 完成 | **待审** | [第一步](one.md#E-A-01) · [第二步](two.md#E-B-02) |",
+    "| 情况乙 | 成立 | 已完成 | [全文](read.md) |",
+  ].join("\n"));
+  deepEqual(item.links.map(link => link.href),["one.md#E-A-01","two.md#E-B-02"]);
+  equal(item.searchText.includes("two.md"),false);
 });

@@ -100,6 +100,10 @@ export function caseAnchor(group: number, name: string): string {
 export interface ReadingCase extends SearchEntry {
   readonly anchor: string;
   readonly context: string;
+  readonly topicKey: string;
+  readonly fact: string;
+  readonly conclusion: string;
+  readonly links: readonly {label: string; href: string}[];
 }
 
 // Only index comparison tables. An example search should find the situation or
@@ -120,9 +124,61 @@ export function readingCases(id: string, body: string): ReadingCase[] {
     for (const row of token.rows) {
       const title = row[0].text.trim();
       const text = [context,title,row[1].text,row[2].text].join(" ");
+      const links = (row[3].tokens as Tokens.TableCell["tokens"])
+        .flatMap(t => t.type === "link" ? [{label: t.text, href: t.href}] : []);
       results.push({id, title, group:"cases", anchor:caseAnchor(group,title), context,
+        topicKey:id + "/" + group, fact:row[1].text, conclusion:row[2].text, links,
         searchText:text.toLocaleLowerCase("zh-CN")});
     }
   }
   return results;
+}
+
+export interface EvidenceNode {
+  readonly name: string;
+  readonly ref: string;
+  readonly effect: string;
+}
+
+export interface Relation {
+  readonly id: string;
+  readonly sequence: boolean;
+  readonly from: EvidenceNode;
+  readonly to: EvidenceNode;
+  readonly label: string;
+  readonly basis: string;
+  readonly test: string;
+  readonly coverage: "直接锚点" | "间接覆盖" | "未覆盖";
+}
+
+// Node names are local to a diagram, even when two diagrams share a page.
+export function readRelations(body: string): Map<string, Relation> {
+  const relations = new Map<string, Relation>();
+  const nodes = new Map<string, EvidenceNode>();
+  let sequence = false;
+  for (const token of marked.lexer(body)) {
+    if (token.type === "code" && token.lang === "mermaid") {
+      nodes.clear();
+      sequence = token.text.trimStart().startsWith("sequenceDiagram");
+    }
+    if (token.type !== "table") continue;
+    const header = token.header.map((c: Tokens.TableCell) => c.text).join("|");
+    if (header === "节点|文件与符号|图中含义|输入、输出与效果") {
+      nodes.clear();
+      for (const [key,ref,name,effect] of token.rows) {
+        nodes.set(key.text, {ref:ref.text.replaceAll("`",""),name:name.text,effect:effect.text});
+      }
+    }
+    if (header !== "编号|起点 → 终点|关系|代码依据|测试与断言") continue;
+    for (const row of token.rows) {
+      const [raw,pair,label,basis,test] = row.map((cell: Tokens.TableCell) => cell.text);
+      const id = raw.replaceAll("`","");
+      const [a,b] = pair.split(" → ");
+      const from = nodes.get(a), to = nodes.get(b);
+      if (!from || !to) continue;
+      const coverage = test.startsWith("间接覆盖") ? "间接覆盖" : test.startsWith("未覆盖") ? "未覆盖" : "直接锚点";
+      relations.set(id,{id,from,to,label,basis,test,coverage,sequence});
+    }
+  }
+  return relations;
 }

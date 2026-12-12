@@ -1,80 +1,69 @@
 ---
-diagramId: "ts-implementation-delivery-review-state-and-recovery"
+diagramId: "ts-06-state-and-recovery"
 viewType: "recovery"
-truthKind: "in-progress-worktree"
+truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-sourceFingerprint: "sha256:d8ca3f004516579b4342220d7dfb21e2712aec222aed240babe7ee70291a2b8c"
-testEvidence: "anchored"
-audience: ["maintainer", "reviewer"]
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/capabilities/result-review/service.ts", "src/governance/delivery/delivery-rearm.ts", "src/governance/delivery/target-delivery-product-defect-remediation-context.ts", "src/governance/delivery/target-delivery-rework-context.ts", "src/governance/result/target-result-callback.ts", "src/governance/testing/test-execution-attempt.ts", "src/kernel/work-claims.ts"]
-schemaPaths: []
-testPaths: ["tests/capabilities/delivery/service.test.ts", "tests/capabilities/result-review/decide.test.ts", "tests/capabilities/result-review/service.test.ts"]
-refreshTriggers: []
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/governance/delivery/delivery-outcome.ts", "src/governance/delivery/delivery-rearm.ts"]
+schemaPaths: ["src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/delivery/delivery-rearm.schema.json"]
+testPaths: ["tests/capabilities/delivery/claim-after-committed-outcome.test.ts", "tests/capabilities/delivery/decide.test.ts"]
+refreshTriggers: ["src/contracts/vocabulary/wakeflow-target-phases.ts"]
+sourceFingerprint: "sha256:84a3d147dbfdc57ad578fe1e35fc664b6ef48198ec5ff7d9175eff6fa3a3a3d7"
 ---
 
-# 投递恢复：同信封换代与回调重发
+# 发送前拒绝后的两条路径
 
-> 2026-10-03 当前工作树语义复核；含未提交实现。HEAD 只定位已提交基线，来源指纹覆盖本页实际引用的文件。图谱不拥有业务状态。本页的测试锚点表示已核对的覆盖入口，运行结果见本轮总台账。
+只有发送前拒绝授权释放，提交后才清理声明。换代保持信封，换绑或耗尽换代后重新准备受阶段表约束。
 
 ```mermaid
 flowchart TB
-  accTitle: 拒绝发送后的有界恢复
-  accDescr: 拒绝发送后的有界恢复；每条关系由当前实现的调用或条件支持，错误停止与恢复保持显式。
-  A["[权威] 当前代际 rejected-before-send"]
-  B["[代码] rearm：上限内新取声明"]
-  C["[权威] 原信封原 prompt；新 fence 与 generation"]
-  D["[代码] 用新许可再次执行宿主效果"]
-  F["[代码] 上限耗尽后 prepare 新信封"]
-  H["[代码] import 接受该信封历史围栏"]
-  A -->|"E-DLV04-01 仅 rejected；generation 不超过 rearm 上限"| B
-  B -->|"E-DLV04-02 绑定必须未变；代际加一，记录 rearm 事件"| C
-  C -->|"E-DLV04-03 许可沿用不可变 prompt；Agent 执行外部发送"| D
-  A -->|"E-DLV04-04 超过上限才允许新信封；保存返工依据或同一测试 attempt"| F
-  C -->|"E-DLV04-05 旧 prompt 的 claimDigest 须在同 delivery 历史 outcome 中存在"| H
+  accTitle: 发送前拒绝后的两条路径
+  accDescr: 只有发送前拒绝授权释放，提交后才清理声明。
+    X["提交后结算"]
+    F["按围栏释放"]
+    Y["换代"]
+    Q["换代条件"]
+    C["取得声明"]
+    V["回调重发"]
+  X -->|"E-0604-01 释放"| F
+  Y -->|"E-0604-02 查阶段"| Q
+  Y -->|"E-0604-03 重新取声明"| C
+  Y -->|"E-0604-04 分流回调"| V
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| [代码] | 确定性服务、守卫或纯决定；失败会拒绝转换。 |
-| [权威] | 持久事实；只能由指定写入者改变。 |
-| [视图] | 由权威派生的可重建数据，不授权写入。 |
-| rearm | 同信封的发送代际重试；不是重新执行一次测试。 |
-| 历史围栏 | 只在同一 deliveryId 历史 outcome 中查证；结果仍绑定当前围栏。 |
+换代生成新声明和围栏，沿用提示及首次准备时间。换绑后旧信封不能换代，阶段表允许的重新准备仍须通过占用检查。
 
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系与边界 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-DLV04-01 | `src/capabilities/delivery/decide.ts#deriveRearmBlockers` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#executeRearmDeliveryRequest`（经公共切片入口执行此内部关系） | 仅 rejected；generation 不超过 rearm 上限 |
-| E-DLV04-02 | `src/capabilities/delivery/service.ts#executeRearm` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#executeRearmDeliveryRequest`（经公共切片入口执行此内部关系） | 绑定必须未变；代际加一，记录 rearm 事件 |
-| E-DLV04-03 | `src/capabilities/delivery/service.ts#permitBody` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#executeRearmDeliveryRequest`（只校验返回许可，未运行真实发送） | 许可沿用不可变 prompt；Agent 执行外部发送 |
-| E-DLV04-04 | `src/capabilities/delivery/service.ts#implementationBasis` | 间接覆盖：`tests/capabilities/result-review/service.test.ts#prepareFixtureDelivery`（经公共切片入口执行此内部关系） | 超过上限才允许新信封；保存返工依据或同一测试 attempt |
-| E-DLV04-05 | `src/capabilities/result-review/service.ts#assertEarlierGenerationFence` | 间接覆盖：`tests/capabilities/result-review/service.test.ts#importFixtureImplementationResult`（经公共切片入口执行此内部关系） | 旧 prompt 的 claimDigest 须在同 delivery 历史 outcome 中存在 |
+| X | `src/capabilities/delivery/service.ts#committedOutcome` | 提交后结算 | 按结局决定是否释放 |
+| F | `src/capabilities/delivery/service.ts#releaseClaimFor` | 按围栏释放 | 只释放仍由本次投递持有的声明 |
+| Y | `src/capabilities/delivery/service.ts#decideRearm` | 换代 | 旧绑定与当前一致才允许复用目标信封 |
+| Q | `src/capabilities/delivery/decide.ts#deriveRearmBlockers` | 换代条件 | 发送前拒绝且未达末代 |
+| C | `src/capabilities/delivery/service.ts#takeClaim` | 取得声明 | 按窗口与目标辨认现有持有者 |
+| V | `src/capabilities/delivery/service.ts#decideCallbackReissue` | 回调重发 | 从结果与控制窗口记录判定可否重发 |
 
-## 回调重发是另一条有界路径
+### 逐边证据
 
-`executeRearm` 先按 callbackId 匹配 result-reported / test-result-reported 目标，命中则进入 `executeCallbackReissue`。只有距本代 issuedAt **严格超过十分钟**且无落地时可重发；重算当前 Controller 绑定，沿用结果事件的 prompt 和摘要；不取工作声明、fence=null。初次签发 generation=1，最多重发到 4。目标已评审后不再匹配该回调分支，包括 blocked 与 escalated。
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0604-01` | X → F | 释放 | 拒绝结局提交后按原围栏清理，缺席或已经易主均保留现状 | 间接覆盖：`tests/capabilities/delivery/claim-after-committed-outcome.test.ts#inspectWorkClaim`，观察提交后取消、遗留声明接管和落地后仍被持有 |
+| `E-0604-02` | Y → Q | 查阶段 | 目标投递的现有代数不得超过三，至多产生第四代 | `tests/capabilities/delivery/decide.test.ts#deriveRearmBlockers`，验证阶段与换代上限 |
+| `E-0604-03` | Y → C | 重新取声明 | 换代复验资产与原绑定，已提交释放授权可用来结算遗留声明 | 间接覆盖：`tests/capabilities/delivery/claim-after-committed-outcome.test.ts#inspectWorkClaim`，观察提交后取消、遗留声明接管和落地后仍被持有 |
+| `E-0604-04` | Y → V | 分流回调 | 命中回调标识时先行转到结果回调路径 | 未覆盖：此处引用目标投递用例，回调由评审专题单列 |
 
-| 事实 | 工作投递 rearm | 结果 callback 重发 |
-| --- | --- | --- |
-| 进入条件 | 当前代际 rejected-before-send，且未耗尽代际 | 当前目标仍 result-reported / test-result-reported、当前 Controller 会话无落地、严格超过静默阈值 |
-| 工作声明 | 新取得 claim 与 fence；绑定必须未变 | 不取 claim，fence=null；可采用当前新的 Controller 绑定 |
-| prompt | 原信封字节与 promptDigest 不变，文本仍带原代围栏 | 原结果事件字节与 promptDigest 不变，文本仍带首次导入 streamRevision |
-| 业务结果 | 还需执行宿主效果并 record-outcome | 只追加 callback-reissued；不接受结果，也不要求目标再导入 |
-| 读侧观察 | 目标当前绑定会话的投递记录 | Controller 当前绑定会话的回调记录，按本代 issuedAt 过滤 |
+已落地而仍有持有者的声明不能仅凭换绑回收。accepted 与 indeterminate 均为 retain，rejected-before-send 才是 release-authorized。
 
-回调重发的完整查询失败会停止，不继承 record-outcome 的独立宿主发送回执回退。同键回放 callback-reissued 不再重复追加，但仍要求目标保持未评审阶段；其返回许可不是一次新的发送事实。回调状态与 accepted 不能混用，见[回调信任与只读评审](../07-review-rework-completion/callback-trust-and-review.md)。
+## 合同定位
 
-prepare/rearm 同键回放返回历史许可和当前路由读取；回放不是自动再发送。Agent 必须遵守一次性许可。新信封不等于新任务包；测试拒绝发送后换信封仍使用原逻辑 attempt，避免消耗测试次数。
+- `src/contracts/schemas/governance/delivery/delivery-envelope.schema.json`
+- `src/contracts/schemas/governance/delivery/delivery-outcome.schema.json`
+- `src/contracts/schemas/governance/delivery/delivery-rearm.schema.json`
 
-恢复会重新读取当前绑定和受管历史。新项目聊天的 cwd 变化没有改变不可变信封：rearm 仍沿用该信封的执行目录提示和阅读基准；需要新的 prompt 只能在合法 prepare 分支创建新信封。共享作用域并不授权无证据重发。
-
-## 继续阅读
-
-[本专题总览](./README.md) · [文件导入](./file-dependencies.md) · [实际调用](./runtime-call-flow.md) · [逐文件审阅记录](../../plans/review-2026-10-03/demand-delivery.md) · [图谱入口](../README.md)
+[图谱目录](../README.md) · [本专题](./README.md) · [签发和判定所用的直接依赖](./file-dependencies.md) · [谁证明消息已经落地](./runtime-call-flow.md)

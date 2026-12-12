@@ -1,6 +1,6 @@
 # 逐文档进度台账
 
-基线 `095d1466`。下一份从 `maps/06-implementation-delivery-review/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
+基线 `095d1466`。下一份从 `maps/07-review-rework-completion/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
 
 | maps 下路径 | 范围 | 状态 | 源文件 | 提交 |
 | --- | --- | --- | --- | --- |
@@ -26,14 +26,14 @@
 | `04-governance-event-sourcing/file-dependencies.md` | 原页 | 已重审 | `src/governance/demand/demand-append.ts`、`src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts`、`src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts` | 5589b9fe |
 | `04-governance-event-sourcing/runtime-call-flow.md` | 原页 | 已重审 | `src/governance/demand/demand-append.ts`、`src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts`、`src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts` | 5589b9fe |
 | `04-governance-event-sourcing/state-and-recovery.md` | 原页 | 已重审 | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts`、`src/governance/demand/event-sourcing/demand-event-stream-commit.ts`、`src/governance/demand/event-sourcing/demand-file-event-store.ts` | 5589b9fe |
-| `05-tasking-slice/README.md` | 原页 | 已重审 | `src/capabilities/tasking/tool.ts`、`src/capabilities/tasking/service.ts`、`src/governance/demand/task-package-projection-store.ts` | 本次 |
-| `05-tasking-slice/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/tasking/tool.ts`、`src/capabilities/tasking/service.ts`、`src/capabilities/tasking/decide.ts` | 本次 |
-| `05-tasking-slice/planning-frontier.md` | 新增 | 已重审 | `src/governance/controller/demand-controller-route.ts`、`src/governance/demand/demand-planning-facts.ts` | 本次 |
-| `05-tasking-slice/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/tasking/service.ts`、`src/capabilities/tasking/decide.ts` | 本次 |
-| `06-implementation-delivery-review/README.md` | 原页 | 待审 | `src/capabilities/delivery/decide.ts` | — |
-| `06-implementation-delivery-review/file-dependencies.md` | 原页 | 待审 | `src/capabilities/delivery/decide.ts` | — |
-| `06-implementation-delivery-review/runtime-call-flow.md` | 原页 | 待审 | `src/capabilities/delivery/decide.ts` | — |
-| `06-implementation-delivery-review/state-and-recovery.md` | 原页 | 待审 | `src/capabilities/delivery/decide.ts` | — |
+| `05-tasking-slice/README.md` | 原页 | 已重审 | `src/capabilities/tasking/tool.ts`、`src/capabilities/tasking/service.ts`、`src/governance/demand/task-package-projection-store.ts` | 240f8737 |
+| `05-tasking-slice/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/tasking/tool.ts`、`src/capabilities/tasking/service.ts`、`src/capabilities/tasking/decide.ts` | 240f8737 |
+| `05-tasking-slice/planning-frontier.md` | 新增 | 已重审 | `src/governance/controller/demand-controller-route.ts`、`src/governance/demand/demand-planning-facts.ts` | 240f8737 |
+| `05-tasking-slice/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/tasking/service.ts`、`src/capabilities/tasking/decide.ts` | 240f8737 |
+| `06-implementation-delivery-review/README.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/capabilities/delivery/decide.ts`、`src/governance/delivery/work-claims.ts` | 本次 |
+| `06-implementation-delivery-review/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/governance/delivery/work-claims.ts`、`src/capabilities/delivery/decide.ts` | 本次 |
+| `06-implementation-delivery-review/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/capabilities/delivery/decide.ts`、`src/kernel/prompt-digest.ts` | 本次 |
+| `06-implementation-delivery-review/state-and-recovery.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/capabilities/delivery/decide.ts` | 本次 |
 | `07-review-rework-completion/README.md` | 原页 | 待审 | `src/capabilities/result-review/service.ts` | — |
 | `07-review-rework-completion/callback-trust-and-review.md` | 原页 | 待审 | `src/capabilities/result-review/service.ts` | — |
 | `07-review-rework-completion/file-dependencies.md` | 原页 | 待审 | `src/capabilities/result-review/service.ts` | — |

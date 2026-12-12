@@ -1,89 +1,73 @@
 ---
-diagramId: "ts-implementation-delivery-review-runtime-call-flow"
+diagramId: "ts-06-runtime-call-flow"
 viewType: "call-flow"
-truthKind: "in-progress-worktree"
+truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-sourceFingerprint: "sha256:bcd0d6678c5dc268508e30d5755f55f6d59845037f2b509942248967c597cc52"
-testEvidence: "anchored"
-audience: ["maintainer", "reviewer"]
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/governance/delivery/delivery-outcome.ts", "src/kernel/append-command.ts", "src/kernel/command-shell.ts", "src/kernel/hook-observations.ts", "src/kernel/work-claims.ts", "src/kernel/workspace-operation-scope.ts"]
-schemaPaths: []
-testPaths: ["tests/capabilities/delivery/decide.test.ts", "tests/capabilities/delivery/service.test.ts"]
-refreshTriggers: []
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/kernel/prompt-digest.ts"]
+schemaPaths: ["src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/delivery/delivery-rearm.schema.json"]
+testPaths: ["tests/capabilities/delivery/decide.test.ts", "tests/capabilities/delivery/outcome-race.test.ts", "tests/capabilities/delivery/service.test.ts"]
+refreshTriggers: ["src/contracts/vocabulary/wakeflow-target-phases.ts"]
+sourceFingerprint: "sha256:8c1ec40d56078c57ff2d81ae3d7271cc1ef2994a1f940ca3ef8e3fedb9915549"
 ---
 
-# 投递结局：自动证据、显式解决与重武装
+# 谁证明消息已经落地
 
-> 2026-10-03 当前工作树语义复核；含未提交实现。HEAD 只定位已提交基线，来源指纹覆盖本页实际引用的文件。图谱不拥有业务状态。本页的测试锚点表示已核对的覆盖入口，运行结果见本轮总台账。
+普通判定先匹配绑定会话的提交记录，再检查发送前失败或支持发送返回的传输。显式解决有自己的入口。
 
 ```mermaid
 flowchart TB
-  accTitle: 记录投递结局的优先级
-  accDescr: 记录投递结局的优先级；每条关系由当前实现的调用或条件支持，错误停止与恢复保持显式。
-  A["[代码] 当前代际与 fence 相符"]
-  B["[代码] 显式解决 indeterminate"]
-  C["[代码] 匹配 user-prompt-submit 摘要"]
-  D["[代码] 发送前失败或宿主发送返回"]
-  F["[权威] accepted：保留声明"]
-  H["[权威] rejected-before-send：释放声明"]
-  I["[权威] indeterminate：保留声明"]
-  A -->|"E-DLV02-01 resolution 优先；必须处于 indeterminate"| B
-  B -->|"E-DLV02-02 accepted 必须引用已存在的落地记录"| F
-  B -->|"E-DLV02-03 Controller 显式声明未落地并说明理由"| H
-  A -->|"E-DLV02-04 无 resolution 时查 promptDigest 匹配"| C
-  C -->|"E-DLV02-05 目标会话落地记录可证明 accepted"| F
-  A -->|"E-DLV02-06 未匹配 hook 才检查发送声明与 Profile"| D
-  D -->|"E-DLV02-07 failed-before-send；不允许从 indeterminate 隐式降级"| H
-  D -->|"E-DLV02-08 project-thread 型发送成功且 evidenceDigest 非空"| F
-  D -->|"E-DLV02-09 其余首次记录不确定；后续缺证据则拒绝"| I
+  accTitle: 谁证明消息已经落地
+  accDescr: 普通判定先匹配绑定会话的提交记录，再检查发送前失败或支持发送返回的传输。
+    O["记录结局"]
+    S["观察目标"]
+    D["提取输入"]
+    J["派生处置"]
+    M["匹配许可"]
+    R["显式解决"]
+  O -->|"E-0603-01 取证"| S
+  S -->|"E-0603-02 交给判定"| D
+  D -->|"E-0603-03 传入证据"| J
+  J -->|"E-0603-04 自动匹配"| M
+  J -->|"E-0603-05 优先处理"| R
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| [代码] | 确定性服务、守卫或纯决定；失败会拒绝转换。 |
-| [权威] | 持久事实；只能由指定写入者改变。 |
-| [视图] | 由权威派生的可重建数据，不授权写入。 |
-| resolution | Controller 对不确定结局的显式判断；仍受 phase/证据门约束。 |
-| Profile | 宿主适配注入的行为事实；共享代码不按 hostId 猜测。 |
+Claude 两种传输仅凭 sent 仍为 indeterminate。Codex 的 sent 加 evidenceDigest 可得 host-send-return。明确发送前失败在无匹配且并非已不确定时为 rejected-before-send。
 
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系与边界 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-DLV02-01 | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | resolution 优先；必须处于 indeterminate |
-| E-DLV02-02 | `src/capabilities/delivery/decide.ts#resolutionDecision` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | accepted 必须引用已存在的落地记录 |
-| E-DLV02-03 | `src/capabilities/delivery/decide.ts#resolutionDecision` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | Controller 显式声明未落地并说明理由 |
-| E-DLV02-04 | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | 无 resolution 时查 promptDigest 匹配 |
-| E-DLV02-05 | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#landFixturePrompt`（经公共切片入口执行此内部关系） | 目标会话落地记录可证明 accepted |
-| E-DLV02-06 | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | 未匹配 hook 才检查发送声明与 Profile |
-| E-DLV02-07 | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | failed-before-send；不允许从 indeterminate 隐式降级 |
-| E-DLV02-08 | `src/capabilities/delivery/decide.ts#sendReturnProvesLanding` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | project-thread 型发送成功且 evidenceDigest 非空 |
-| E-DLV02-09 | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | 其余首次记录不确定；后续缺证据则拒绝 |
+| O | `src/capabilities/delivery/service.ts#decideOutcomeRecord` | 记录结局 | 验证围栏、当前绑定和阶段 |
+| S | `src/capabilities/delivery/service.ts#observedOutcomeDecision` | 观察目标 | 取目标会话自 preparedAt 以来的记录 |
+| D | `src/capabilities/delivery/service.ts#decideOutcome` | 提取输入 | 过滤 user-prompt-submit，检查点名的记录 |
+| J | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 派生处置 | 返回处置与证据种类或拒绝原因 |
+| M | `src/kernel/prompt-digest.ts#findPromptLanding` | 匹配许可 | 摘要命中优先，否则找包含本许可标识的记录 |
+| R | `src/capabilities/delivery/decide.ts#resolutionDecision` | 显式解决 | 仅从不确定处置进入，接受须查到指定记录 |
 
-readback 状态与证据摘要被保留为观察，不能单独证明投递落地。静默从当前代际第一条 indeterminate 事件记录时间起算；超阈值增加 blocker，不自动判失败或自动重发。已提交 rejected 但声明释放失败时，同幂等键回放补释放，仅释放仍匹配该 fence 的声明。
+### 逐边证据
 
-## 外层观察读取的独立证据分支
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0603-01` | O → S | 取证 | 绑定变化则拒绝，不能借新会话给旧信封作证 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，经记录工具验证围栏、首次准备下界、变形提示和发送返回 |
+| `E-0603-02` | S → D | 交给判定 | 查不到完整观察时仅允许能独立成立的发送返回或显式解决 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，经记录工具验证围栏、首次准备下界、变形提示和发送返回 |
+| `E-0603-03` | D → J | 传入证据 | sendReturnProvesLanding 由传输的 landingEvidence 决定 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，经记录工具验证围栏、首次准备下界、变形提示和发送返回 |
+| `E-0603-04` | J → M | 自动匹配 | 匹配文本用 hook-record，文本不同而标识相符用 hook-record-identity | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，比较摘要、许可身份、发送前失败与显式解决 |
+| `E-0603-05` | J → R | 优先处理 | 有 resolution 就走此分支，指定接受必须查到目标会话中点名的记录 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，比较摘要、许可身份、发送前失败与显式解决 |
 
-`src/capabilities/delivery/service.ts#observedOutcomeDecision` 包围上图纯决定：完整查询走通常优先级；只在 observation-query-incomplete / observation-query-unavailable 时用空 records 重算。重算结果必须 accepted=true 且 evidenceKind 为 host-send-return 或 controller-resolution 才继续。
+进入不确定后再次缺证据会被拒绝。静默超时来自本代首次 indeterminate 事件的 recordedAt，严格超过十分钟才算超时。自动落地查询的下界始终是信封 preparedAt。
 
-| hook 读取异常时的输入 | 当前结果 | 覆盖边界 |
-| --- | --- | --- |
-| project-thread、sent、evidenceDigest 非空 | 独立发送回执仍可记录 accepted | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome` 的 unavailable 通道回执用例 |
-| 当前 indeterminate，Controller 明确解决为 rejected-before-send | 记录拒发并释放声明 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome` 的坏 hook 通道显式解决用例 |
-| 仅 failed-before-send 声明、unknown 或无独立依据 | 保留原查询错误，不追加结局 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome` 的截断和不可用停止用例 |
-| resolution=accepted | 空 records 无法证明 hookRecordId，不能回退接受 | 未覆盖：本轮未确认专门的异常查询加 accepted resolution 服务负例；纯决定仍强制证据存在 |
-| aborted 或其他 I/O 错误 | 原样上抛，不使用回退 | 未覆盖：这张图未声明取消/其他错误的逐分支服务回归 |
+`tests/capabilities/delivery/outcome-race.test.ts#recordFixtureDeliveryOutcome` 验证同键并发的后来者取已存处置。
 
-现有独立证据回退回归直接覆盖 unavailable，incomplete 只验证无独立证据时停止；两者共享同一生产分支，但不能据此把全部交叉组合标成已跑测试。
+## 合同定位
 
-prepare、record-outcome 和 rearm 都通过共享工作区作用域进入；读取目标观察仍必须完整。工作区协议/维护保留错误在开业务上下文之前拒绝，不能误归类为“宿主拒绝发送”。request signal 现在参与准入等待。
+- `src/contracts/schemas/governance/delivery/delivery-envelope.schema.json`
+- `src/contracts/schemas/governance/delivery/delivery-outcome.schema.json`
+- `src/contracts/schemas/governance/delivery/delivery-rearm.schema.json`
 
-## 继续阅读
-
-[本专题总览](./README.md) · [文件导入](./file-dependencies.md) · [实际调用](./runtime-call-flow.md) · [逐文件审阅记录](../../plans/review-2026-10-03/demand-delivery.md) · [图谱入口](../README.md)
+[图谱目录](../README.md) · [本专题](./README.md) · [签发和判定所用的直接依赖](./file-dependencies.md)

@@ -10,4 +10,5 @@
 | 04 | [04-governance-event-sourcing](../../maps/04-governance-event-sourcing/file-dependencies.md) | 5 | 纠正快照校验范围，区分并发重放与原始提交回执 | ca58df5f |
 | 05 | [05-tasking-slice](../../maps/05-tasking-slice/file-dependencies.md) | 4 | 按工作类型对照任务准入，拆开提交状态与投影回执 | 7009db34 |
 | 06 | [06-implementation-delivery-review](../../maps/06-implementation-delivery-review/file-dependencies.md) | 3 | 拆解声明竞争、跨代围栏与落地证据的三个时间边界 | fa8c8224 |
-| 07 | [07-review-rework-completion](../../maps/07-review-rework-completion/file-dependencies.md) | 5 | 补上清空接替链与证据范围，区分允许列表、决定和提交取证 | 本批 |
+| 07 | [07-review-rework-completion](../../maps/07-review-rework-completion/file-dependencies.md) | 5 | 补上清空接替链与证据范围，区分允许列表、决定和提交取证 | 7f5d2254 |
+| 08 | [08-real-environment-testing](../../maps/08-real-environment-testing/file-dependencies.md) | 4 | 核对逐步沿用、重跑范围和十分钟静默的含等号边界 | 本批 |

@@ -9,11 +9,11 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/result-review/service.ts", "src/capabilities/tasking/service.ts", "src/governance/demand/demand-test-step-views.ts", "src/governance/demand/model/demand-aggregate-state-lifecycle.ts", "src/governance/demand/model/demand-aggregate-state-review.ts", "src/governance/result/test-step-view.ts"]
+sourcePaths: ["src/capabilities/result-review/service.ts", "src/capabilities/tasking/service.ts", "src/governance/demand/demand-test-step-views.ts", "src/governance/demand/model/demand-aggregate-state-lifecycle.ts", "src/governance/demand/model/demand-aggregate-state-review.ts", "src/governance/result/test-step-view.ts", "src/governance/result/test-target-result.ts"]
 schemaPaths: ["src/contracts/schemas/governance/demand/decision-recorded-event-data-v1.schema.json", "src/contracts/schemas/governance/demand/product-defect-remediation-authorized-event-data-v1.schema.json", "src/contracts/schemas/governance/result/test-target-result-report-v2.schema.json", "src/contracts/schemas/governance/review/controller-test-review-decision.schema.json", "src/contracts/schemas/governance/tasking/task-package.schema.json", "src/contracts/schemas/governance/testing/test-execution-attempt.schema.json"]
-testPaths: ["tests/capabilities/result-review/service-test-contract-replacement.test.ts", "tests/capabilities/result-review/service-test-review.test.ts", "tests/capabilities/result-review/test-step-states-retest.test.ts", "tests/governance/demand/demand-test-step-views.test.ts", "tests/governance/result/test-step-view.test.ts"]
+testPaths: ["tests/capabilities/result-review/service-test-contract-replacement.test.ts", "tests/capabilities/result-review/service-test-review.test.ts", "tests/capabilities/result-review/test-step-states-replacement.test.ts", "tests/capabilities/result-review/test-step-states-retest.test.ts", "tests/governance/demand/demand-test-step-views.test.ts", "tests/governance/result/test-step-view.test.ts"]
 refreshTriggers: ["src/contracts/vocabulary/test-step-vocabulary.ts"]
-sourceFingerprint: "sha256:63c2d12007f7e9ab84ebbcce6b357b577b7c1bbd3f53dd8f3db7fcea4912dfbb"
+sourceFingerprint: "sha256:6cfcc9ccdccb67fb97ea274991623c48ed2eb2cf33e1e4db3e9b64073751a013"
 ---
 
 # 有效通过、失败和未决的来源
@@ -53,6 +53,19 @@ flowchart TB
 | `E-0804-03` | D → S | 合成 | 未被点名且没有本轮记录时先查同目标最近一次有记录的尝试，再查谱系 | `tests/governance/result/test-step-view.test.ts#deriveStepViews`，比较最近失败、当前记录与更早通过 |
 
 当前 verdict 为 pass，或 verdict 为空而 baseline 有值，均属有效通过。有记录而未通过属失败，两者都为空属未决。若只改一步措辞，则该步不能沿用。实现基线、环境或设置策略变化阻断整段沿用。
+
+## 一步没写，能否用上次的通过
+
+| 本次情况 | 如何取证 |
+| --- | --- |
+| 本轮有记录且步骤在范围内 | 用本次记录。即便原来可以沿用，重新执行观察到的失败也会覆盖旧通过 |
+| 重跑决定明确点名，本轮却没有记录 | 保留未决。不能拿同一目标更早的通过来填空 |
+| 本轮没有点名重跑这一步 | 倒序找同目标最近一份记了它的报告。最近一次没通过就停止，更早的通过和前代来源都不会再生效 |
+| 同目标没有任何一次记录过它 | 才看能否沿用前代通过。被更正取代的报告不参与查找 |
+
+**跨代比较分两层。** `src/governance/demand/demand-test-step-views.ts#linkUnchanged` 比较按目标标识排序的实现基线、环境记录摘要与成员路径、设置策略。整组相符之后，`src/governance/result/test-step-view.ts#unchangedStepIn` 以需求记录摘要和条目标识找到相应步骤，再逐字比较 `given`、`when`、`then`。只比较步骤号会把不同需求包中的同名条目混在一起。
+
+**允许报告与必须报告也有区别。** 首次尝试可以主动重测原来能沿用的步骤。重跑只能报告决定范围内的步骤。`completed` 必须覆盖工作集。更正报告还必须重新列出原报告列过的所有步骤，即使某一步原本可以沿用。见 `src/governance/result/test-target-result.ts#assertReportMatchesContract` 与 `tests/capabilities/result-review/test-step-states-replacement.test.ts#supersedeAndInspect` 的更正漏项断言。
 
 ## 缺陷升级怎样生成后继复测
 

@@ -59,3 +59,4 @@
 | [e3d-step3-second-look.md](./e3d-step3-second-look.md) | E3d 第三步（另一家模型做的移动与修改）的复看：可以落地 | 59 |
 | [e2b-codex-differential.md](./e2b-codex-differential.md) | E2b 的同题对照：另一家模型的整批初版对已落地的提交（只读，没有运行） | 72 |
 | [wfcodex-port-review.md](./wfcodex-port-review.md) | `wf codex` 移植的独立评审：固定点与原脚本一致，再改两处落地 | 34 |
+| [cross-host-study.md](./cross-host-study.md) | 一个工作区跨 Claude Code 与 Codex 客户端：两个宿主各有什么对外入口（只读研究，2026-12-11；登记簿 K34） | 113 |

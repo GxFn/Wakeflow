@@ -34,7 +34,7 @@
 | L02 C1（V2） | 范围更窄：保留旧目录的版本化安装下说法误导，旧服务继续写 | 登记：1.4.14 | 规则④；代码的一半核实表说要等 L02 D2，随 L02 D2 到 1.4.14；登记簿 C6 已有 |
 | L02 C2（V2） | 成立：tmux 重启步骤与判断对“空闲、过期、持有工作”的窗口说法相反 | 1.4.11 已修 | B7a：`src/hosts/claude-code/claude-code-agent-text-profile.ts:216-219`，`assets/agent-text/skills/wakeflow-controller/references/windows-and-pods.md:124` |
 | L02 C3（V2） | 成立：自述文件里的更新次序与 verify 的预期对两种传输不对（外观） | 登记：1.4.14 | 规则④；HEAD 上仍在：`src/hosts/claude-code/claude-code-agent-text-profile.ts:601-609`；没有登记条目 |
-| L02 G1（V2） | 成立：清单文件在运行中的服务下不见了，`runtime-artifact-unavailable` 只有使用者是属主、没有做法 | 1.4.12 E3 | 路线图第 223 行“清单文件不见了之后的出路（L02 G1）”；第 251 行先砍名单里有它 |
+| L02 G1（V2） | 成立：清单文件在运行中的服务下不见了，`runtime-artifact-unavailable` 只有使用者是属主、没有做法 | 1.4.12 E3 | 路线图第 223 行“清单文件不见了之后的出路（L02 G1）”；第 251 行先砍名单里有它；2026-12-11：E3d 交付（门日志 §13.378） |
 | L02 G2（V2） | 范围更窄：原地重启的对端窗口没被提示重新加载技能 | 登记：1.4.14 | 规则④；登记簿 I9 已有（12-07 的补记写“随 1.4.12 的文字批次”，没有这一批，见末节） |
 | L02 G3（V2） | 范围更窄（低）：Controller 自己的窗口保留旧的启动参数 | 登记：1.4.14 | 规则④；没有开放条目（Z1 已关闭，它的余项不管 Controller 自己的窗口） |
 | L02 G4（V2） | 成立（低）：过期路线是整个工作区的，会去重启别的 pod 的窗口 | 登记：1.4.14 | 后果不属规则①、也不只是说法；没有登记条目；维护者 2026-12-07 定：修法落在窗口的路线上，随“窗口一次读完”（规则⑤） |
@@ -197,20 +197,20 @@
 | 行 | 核实结论 | 去处 | 依据 |
 | --- | --- | --- | --- |
 | L11 D1（V1） | 成立：pod 的 recover 丢掉检出还在盘上的回执，关闭被错误接受 | 1.4.11 已修 | B7a：`src/capabilities/pod/service.ts:651-654`，测试 `tests/capabilities/pod/service.test.ts:918`；登记簿 J7 已关闭 |
-| L11 D2（V1） | 范围更窄：关闭的 pod 的标识被同一幂等键复活 | 1.4.12 E3 | 路线图第 223 行（L11 D2） |
+| L11 D2（V1） | 范围更窄：关闭的 pod 的标识被同一幂等键复活 | 1.4.12 E3 | 路线图第 223 行（L11 D2）；2026-12-11：E3d 交付（门日志 §13.378） |
 | L11 D3（V1） | 范围更窄：在场窗口上的 `release-claim-and-launch` 永远起不来 | 1.4.12 E3 | 路线图第 223 行点名 L03 E3，`critique.md` 第 119 行记 L03 E3 = L11 D3（同一个 `checkout-missing` 行） |
-| L11 E1（V1） | 成立：关闭的 pod 的 Demand 的补充需求卡住，出路没人被告知 | 1.4.12 E3 | 路线图第 223 行（L11 E1） |
+| L11 E1（V1） | 成立：关闭的 pod 的 Demand 的补充需求卡住，出路没人被告知 | 1.4.12 E3 | 路线图第 223 行（L11 E1）；2026-12-11：E3d 交付（门日志 §13.378） |
 | L11 C1（V1） | 成立：Claude Code 上关闭中 pod 的处置说明不对 | 1.4.11 已修 | B7a：`src/governance/pod/worktree-disposal.ts:101-102`；登记簿 J7 |
 | L11 C2（V1） | 成立（低）：“认出快进”的说法与同段“列表什么都不证明”矛盾（外观） | 登记：1.4.14 | 规则④；HEAD 上仍在：`references/windows-and-pods.md:326`；没有登记条目 |
 | L11 C3（V1） | 成立：共用的关闭文字里写着 Claude 的分支名与拒绝名，Codex 制品也照发 | 登记：1.4.14 | 规则④；HEAD 上仍在：`references/windows-and-pods.md:335-339`；E4 同一类，这一处没有写进 E4 |
 | L11 A1（V1） | 范围更窄：desktop 重开已绑定窗口没有关闭那一步，多走一步 | 1.4.12 E3 | 拒绝的提示与参考表给出出路；没有登记条目（Y26 相邻）；维护者 2026-12-07 定：与 L04 C1 同一处 desktop 启动步骤；修正之后多走的那一步若还在，再登记；2026-12-11：E3c 交付（门日志 §13.376） |
-| L11 G1（V1） | 成立（抽查）：pod 正在建或关时 status 不点名 pod 的步骤 | 1.4.12 E3 | 路线图第 223 行（L11 G1） |
+| L11 G1（V1） | 成立（抽查）：pod 正在建或关时 status 不点名 pod 的步骤 | 1.4.12 E3 | 路线图第 223 行（L11 G1）；2026-12-11：E3d 交付（门日志 §13.378） |
 | L11 G2（V1） | 成立（文字）、效果未定：pod 的 Controller 照第 5 步可能把工作送到主 pod | 1.4.12 E3 | 路线图第 223 行（L11 G2，连同 H14）；2026-12-08：E3a 对认得出的 Controller 交付，认不出的调用者（Codex、会话中途重连之后）仍落到主 pod（登记簿 H50） |
 | L11 G3（本次核实） | 范围更窄：分支的处置只在关闭途中存在于配置里，关闭完成就删掉，预览也不显示分支名；分支名在 status 里有 | 登记：1.4.14 | 规则④；`src/capabilities/pod/service.ts:536-550`、`:568`，`references/windows-and-pods.md:323-324`；没有登记条目；维护者 2026-12-07 定 |
 | L11 G4（本次核实） | 范围更窄：并行的 pod 共用 Design 与 Test 的 surface 和固定文件名，草稿可能被覆盖；确认那一步能拦住错误的发布 | 登记：1.4.14 | `src/capabilities/pod/decide.ts:50-68`，`wakeflow-design/SKILL.md:39,77`，`wakeflow-test/SKILL.md:87-88`；没有登记条目；维护者 2026-12-07 定，两种读法：按规则①，悄悄被覆盖的草稿是数据丢失，两个 pod 里同时起草是受支持、说得通的次序，那就进 E3；按规则④，确认那一步拦得住错的发布、草稿能重写，而且真实使用在 1.5.0 之后、晚于 1.4.14——取④ |
 | L11 G5（本次核实） | 范围更窄：Test 窗口先于产品登记启动就缺附加目录，执行摘要不变、没人发现；只在违背文字次序或混合宿主的 pod 里出现，投递仍给出路径 | 登记：等真实发生 | 规则③（要 Controller 违背写明的次序）；`src/workspace/window-runtime/wakeflow-window-launch-intent.ts:150-160`、`:229-247`，`src/capabilities/delivery/service.ts:332-338`；没有登记条目；维护者 2026-12-07 定 |
-| L11 G6（本次核实） | 未定：发出去的处置命令没有测试执行过；1.3.1 与 1.4.3 的三轮关 pod 已在带 `git -C` 的构建上，但门日志没记用的是哪条命令 | 1.4.12 E3 | 维护者 2026-12-07 定：作为一条测试（约 20 行：在一次性仓库里执行发出的处置命令字符串，锁住与没锁住各一次）；E3 做不完时先砍，那时 W 的 pod 关闭那一行原样记下给出的命令；`src/governance/pod/worktree-disposal.ts:28-35,85-93`，`tests/scenarios/wakeflow-scenario-acceptance.chain.ts:4562`；Z12 已关闭 |
-| L11 G7（本次核实） | 成立：pod 的几个阻塞码参考里没解释；关闭完成在写配置与退役回执之间崩溃留下的孤儿回执让同一检出被拒为 `worktree-occupied`，`recover` 能清却没人被告知 | 1.4.12 E3 | 规则②（要崩溃才触发，修法 3-5 行文字）；`src/capabilities/pod/service.ts:568-582`、`:637-645`，`src/governance/pod/pod-worktree-receipts.ts:718-733`，`references/windows-and-pods.md:298-299`；没有登记条目；维护者 2026-12-07 定：与 L11 G1 同一段文字 |
+| L11 G6（本次核实） | 未定：发出去的处置命令没有测试执行过；1.3.1 与 1.4.3 的三轮关 pod 已在带 `git -C` 的构建上，但门日志没记用的是哪条命令 | 1.4.12 E3 | 维护者 2026-12-07 定：作为一条测试（约 20 行：在一次性仓库里执行发出的处置命令字符串，锁住与没锁住各一次）；E3 做不完时先砍，那时 W 的 pod 关闭那一行原样记下给出的命令；`src/governance/pod/worktree-disposal.ts:28-35,85-93`，`tests/scenarios/wakeflow-scenario-acceptance.chain.ts:4562`；Z12 已关闭；2026-12-11：E3d 交付（门日志 §13.378） |
+| L11 G7（本次核实） | 成立：pod 的几个阻塞码参考里没解释；关闭完成在写配置与退役回执之间崩溃留下的孤儿回执让同一检出被拒为 `worktree-occupied`，`recover` 能清却没人被告知 | 1.4.12 E3 | 规则②（要崩溃才触发，修法 3-5 行文字）；`src/capabilities/pod/service.ts:568-582`、`:637-645`，`src/governance/pod/pod-worktree-receipts.ts:718-733`，`references/windows-and-pods.md:298-299`；没有登记条目；维护者 2026-12-07 定：与 L11 G1 同一段文字；2026-12-11：E3d 交付（门日志 §13.378） |
 
 ## L12 status、next 与 verify（V7）
 

@@ -8455,3 +8455,28 @@ Design/Test 设计（已裁决）要求在真实需求之前，先在一次性�
 - **没有验证的。** 整门与远端的门；没有真实宿主。现场一行在 W 批：工作树 pod 里的快速应用在发布之后被打断，另一个 pod 认领了那个包，再重放——停在认领，说出认领它的 Demand 与 pod。
 
 **结论：H51 关闭。重放只沿用计划的 pod 里的那个 Demand。**
+
+### 13.378 1.4.12 第 E3d 批：status 给出 pod 创建与关闭的下一步，标出无法并入的 supplement 和持有已落地工作的过期窗口（2026-12-11）
+
+- **做了什么。** 提交 `abc05ac5`（源、Schema、文字与测试）、`ca801848`（重建两份制品）。八项都做了。
+  - **pod 创建与关闭（L11 G1）。** pod 工具与 status 共用 `podNext`。没有活动 Demand 的工作树 pod 在 `creating` 时，每个没绑定的窗口有一步 `pod-window-registration`，先 Controller 与 Design，再产品，最后 Test，组内按窗口标识排。关闭时按窗口标识逐个 `pod-window-decommission`，再按 pod 给 `pod-worktree-disposal`（先处置还在的检出，读不出的请使用者处理），最后 `pod-close-apply`。这些步骤排在窗口登记之后、Demand 前沿之前，由主 pod 的 Controller 推进。创建中的工作树 pod 的 Controller 已经可以被认出，它看得到这些步骤，自己的 `next` 跳过它们。
+  - **supplement 的并入（L11 E1）。** 与续接一样读父 Demand 归档清单的 `podId`。只有读到了这个值而配置里没有这个 pod，才把 `supplement-attach` 换成 `pod-unknown`（属主使用者，不带工具，不按调用者的 pod 过滤）。Design 撤回这份 supplement，把内容单独发包，认领被接纳。pod 还在时照旧列并入。父包被撤回时新发布被拦，已经发布的没有并入目标，走 `supplement-stranded`。同一块看板上两种步骤可以并列。
+  - **Demand 创建只留下暂存（H45 ①）。** 最后一次改名被打断，有暂存标记而没有活动根时，工作区 status 列 `demand-recovery`，不再给那个包提认领，暂存占着的 pod 也不算能认领。有创建权限的调用者用 `wakeflow_create_demand` 的 `mode: recover`，把这一步点名的 Demand 标识作 `operationId`，就能在暂存标记指定的 pod 里完成创建。只剩这一处中断时 verify 仍可通过、不给步骤。`workspace-maintenance.md` 的 `pod-busy` 一段补了不带 `demandId` 读 status 的出路。
+  - **过期窗口（H48）。** 只为绑定在调用宿主上的过期认领窗口加读投递事实。投递已落地、结果还没导入，判断走到 `stale` 时，desktop 的 status 给 `stale-window-resume`（使用者，不带工具），检查给 `ask-user`（`stale-holding-work`）。`desktop-flow.md` 写明这个条件，检出缺失、清空与切换对话仍在先。tmux 仍由 Controller 恢复。另一个宿主沿用原来的重启路线与 verify 计数，检出缺失时的读取照旧。
+  - **服务的制品不在了（L02 G1）。** status 与 verify 给 `runtime-artifact-unavailable` 取宿主画像里的刷新属主，与 `runtime-artifact-outdated` 一样，tmux 是 Controller，desktop 与 Codex 是使用者。
+  - **拒绝与检出处置（L11 G7、G6）。** `refusals.md` 的 `pod-unknown` 区分 pod 已关闭、传错标识与读不出 Demand 所属的 pod，写明 supplement 的出路。`worktree-occupied` 指向占着检出的 pod，确认它已移出配置时用 `wakeflow_pod` 按 `details.podId` 恢复，再登记。关闭写完配置后，在退役投影前、删回执目录时各截断一次，新 pod 都能创建，复用路径的登记先被拒，恢复后被接纳。pod 预览的阻塞项另列六组说明，关闭步骤指向 `windows-and-pods.md`。两宿主建议的处置命令相同，在临时仓库里未锁、锁着、登记后已解锁都跑通，命令与原句不改。
+  - **合同与预算（L11 D2）。** pod 请求 Schema 的 `idempotencyKey` 说明加一句，每次创建用新键，关闭后重用旧键会用回原 `podId`，原有归档又与它关联，不加阻塞。status 结果 Schema 改正归档读取说明，只有主 pod 时也限量读待并入 supplement 指向的归档清单。公共目录增加 79 字节，合入后 109,784 字节，预算 110,592 字节。没有新增拒绝原因（仍为 212 条）、工具、事件、持久事实或状态成员，Controller 的 `SKILL.md` 没改。
+  - 规模（不含 `plugins/`）整批 37 个文件，2,239 行进、151 行出。第三步 B 部分的 13 个文件里，手写 `src` 含 Schema 24 行进、13 行出，生成文件 2 行进、2 行出，测试 76 行进、30 行出，文字 1 行进、1 行出。
+- **评审。** 第一步与第二步由同一个 Opus agent 实现。两份评审都看第一步的补丁。一个没写它的 Opus agent 评审，0 处必须改、4 处应改、9 处小问题。
+  - 第二步按维护者裁定改了 S1、S2 的指引，撤掉按源码字面量核对阻塞项的检查。S3 走查时检出已删，用同一句柄重放登记被拒 `precondition-failed/worktree-receipt`，撤回新增的登记路线，缺口记入登记簿。S4 的预览问题原来就有，只登记，`publication` 在没有暂存时也会报，没加通用指引。小问题里 N1、N3、N4、N7、N8 改了，N2、N5 更正交回的说法，N6 登记，N9 随检查撤掉。
+  - 跨模型评审由 Codex 上的 GPT-6.3 Astra 做，原报 4 处必须改、10 处应改、5 处小问题。维护者把 M4 放进本批，M1 至 M3、S1、S2 只登记。S3、S7、S8 照收，S6 只取测试分级，S9 只改归档说明。S4、S5 与第二步的指引修改有重合，S5 提的列表截断没有另改，S10 随检查撤掉。小问题取 N2、N3、N5，没取 N1、N4。
+  - 第三步由 Codex 上的 GPT-6.3 Astra 移到 E3c 之后的 `bada9fbe`，两处冲突。`service.ts` 保留本宿主先前绑定的投递事实与过期判断，`replaced` 的准备仍在过期与检出路线之后、登记之前。`wakeflow-public-mcp-catalog.test.ts` 保留 108 KiB 预算，更新公共目录与两宿主的摘要。
+  - B1 把过期投递的读取与路线限在绑定宿主，另一个宿主看同一 tmux 窗口仍报 `windows-stale:1`。B2 改 status 的登记次序，pod 工具的 `next.blockers` 次序不动。B3 改归档说明。B4 补测试，放宽归档候选、给每个认领都读投递、漏传检出的锁定标记，各有测试失败。B5 改测试级别、读投递的注释与 desktop 的条件句和断言。一个没写过这批的 Opus agent 复看第三步，结论是可以落地：移动与评审过的版本逐行相同、E3c 的没有丢，恢复与先前绑定的准备对调有测试失败；B1、B2 与 B4 的三处破坏它各做了一遍，各有点名的测试失败；没有任务书之外的守卫、拒绝或选项；三处小问题只登记（H53 ⑧⑨⑩）。
+- **档位与回执。** 第 1 档，整门留到 W 批。开发树改动集 `run-PcVTf5`（66 个改动，239 个测试文件，1,189/1,189，输入未变），`tests/artifacts` `run-SauAUY`（79/79）；生成与漂移检查、架构检查通过，制品在锁下重建，冒烟通过（实验 5/5），`wf handoff` 十一项通过，`git diff --check` 干净。记录的草稿（本节与登记簿的建议）由 Codex 上的 GPT-6.3 Astra 起草，维护者对来源核过回执与计数，状态与去处由维护者定。
+  - 实现者在以 `38ee0ab0` 为基的临时树上，第一步改动集 `run-SiCbfU`（233 个测试文件，1,168/1,168，含场景链），制品测试 `run-x1Wlou`（79/79），两份制品冒烟通过，实验 5/5，`wf handoff` 通过。第二步同一棵树上，试加 S3 路线的 `run-9GwMIV` 失败 5 项，撤回后复跑 22/22，最终改动集 `run-FUHeEU`（233 个测试文件，1,169/1,169）。
+  - 第三步在 `bada9fbe` 上合并后先过 76 个文件的 388/388，修改后 Schema、助手、拒绝参考、架构与差异检查通过。准备的副本里插件的 `node_modules` 多嵌套了一份，致使改动集 `run-YFUAL3`（238 个测试文件，1,154/1,186）在 13 个工具测试文件里失败 32 项，同一补丁在干净导出里重跑这些文件 `run-FaaIQG` 通过 70/70。
+- **没有验证的。** 整门与远端的门，门负载下的计时，Node 24，真实宿主与 Codex 实机。第三步没有重建制品、单跑制品测试、冒烟或跑 `wf handoff`。64 项截断只用了决策输入，1,024 个归档候选的截断只缩小上限走过。窗口在忙与否要看现场，恢复只模拟到下一次会话开始。第三步只读过缺检出的读取条件与带 `demandId` 时的优先次序。
+  - W 批现场走 desktop 旧服务拒绝导入、使用者归档恢复后再导入，tmux 助手重启带继续的那一句，两种传输上创建与关闭 pod 时两个 Controller 的 `next`、锁定检出的处置命令、运行中制品清单消失时 status 与 verify 的属主。
+  - 只登记的（H53）有绑定写完、回执没写时没有登记步骤，关闭中或忙着的 pod 仍被提议并入，先截断再选调用者的头，父归档漏读，相邻暂存损坏时漏算预留，只有暂存时按标识查不到、重新预览却说能建。J6 余项仍在 1.4.14。
+
+**结论：E3d 落地。H48 关闭，H45 ① 里只有暂存的创建有了恢复的一步，留下的十处在 H53。E3 的四批都已落地，1.4.12 的批次只剩 W。**

@@ -54,3 +54,7 @@
 | [e3c-second-look.md](./e3c-second-look.md) | E3c 修改之后的复看：再改两处才落地 | 68 |
 | [e3c-review-codex.md](./e3c-review-codex.md) | E3c 的第二份评审（另一家模型，同一份初版补丁）：定级偏高，取了一处行为与四个测试 | 157 |
 | [e3c-step3-second-look-codex.md](./e3c-step3-second-look-codex.md) | E3c 最后一轮的复看（另一家模型）：可以落地 | 30 |
+| [e3d-review.md](./e3d-review.md) | E3d 的独立评审：pod 的步骤与 status | 179 |
+| [e3d-review-codex.md](./e3d-review-codex.md) | E3d 的第二份评审（另一家模型，同一份初版补丁）：定级偏高，取了一处行为与测试分级 | 106 |
+| [e3d-step3-second-look.md](./e3d-step3-second-look.md) | E3d 第三步（另一家模型做的移动与修改）的复看：可以落地 | 59 |
+| [e2b-codex-differential.md](./e2b-codex-differential.md) | E2b 的同题对照：另一家模型的整批初版对已落地的提交（只读，没有运行） | 72 |

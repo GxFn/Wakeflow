@@ -9,16 +9,62 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/kernel/prompt-digest.ts"]
+sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/governance/delivery/delivery-outcome.ts", "src/hosts/claude-code/claude-code-host.ts", "src/hosts/codex/codex-host.ts", "src/kernel/prompt-digest.ts"]
 schemaPaths: ["src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/delivery/delivery-rearm.schema.json"]
 testPaths: ["tests/capabilities/delivery/decide.test.ts", "tests/capabilities/delivery/outcome-race.test.ts", "tests/capabilities/delivery/service.test.ts"]
 refreshTriggers: ["src/contracts/vocabulary/wakeflow-target-phases.ts"]
-sourceFingerprint: "sha256:8c1ec40d56078c57ff2d81ae3d7271cc1ef2994a1f940ca3ef8e3fedb9915549"
+sourceFingerprint: "sha256:27ea67fbd244c99fface2b76babdf2298aa7d2c8895753b4f878673876e971c5"
 ---
 
 # 谁证明消息已经落地
 
-普通判定先匹配绑定会话的提交记录，再检查发送前失败或支持发送返回的传输。显式解决有自己的入口。
+同一句“已发送”，Claude Code 和 Codex 能给出的结论不同。先看目标会话有没有留下与本次消息相符的提交记录，再看这条路线还接受哪种依据。
+
+```mermaid
+flowchart TB
+  accTitle: 第一次记发送尝试，会得到哪种结局
+  accDescr: 首次普通尝试优先核对会话证据，随后检查发送前失败与可证明落地的发送返回。
+  L["查目标会话记录"]
+  F["检查发送前失败"]
+  S["检查发送返回"]
+  A["已落地"]
+  R["发送前拒绝"]
+  I["仍不确定"]
+  L -->|"E-LAND-01 摘要或标识匹配"| A
+  L -->|"E-LAND-02 没有匹配记录"| F
+  F -->|"E-LAND-03 确定未发出"| R
+  F -->|"E-LAND-04 其他尝试"| S
+  S -->|"E-LAND-05 支持且已发送并有摘要"| A
+  S -->|"E-LAND-06 证据不足"| I
+```
+
+### 本图术语说明
+
+这是普通首次尝试的决策顺序，假定观察查询可用。记录缺失与读取失败分开处理。已是 indeterminate 时，再交同样的无证据声明会被拒绝。控制窗口显式解决走下图单独的分支。
+
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| L | `src/kernel/prompt-digest.ts#findPromptLanding` | 查目标会话记录 | 先比提示摘要，找不到再比许可标识 |
+| F | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 检查发送前失败 | 检查尝试是否在触及会话前失败 |
+| S | `src/capabilities/delivery/service.ts#decideOutcome` | 检查发送返回 | 选定的传输须支持发送返回作为依据 |
+| A | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 已落地 | accepted，仍待工作报告 |
+| R | `src/governance/delivery/delivery-outcome.ts#deliveryClaimHandling` | 发送前拒绝 | rejected-before-send，提交后允许释放声明 |
+| I | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 仍不确定 | indeterminate，保留声明等待证据 |
+
+### 逐边证据
+
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-LAND-01` | L → A | 摘要或标识匹配 | 会话证据优先于发送者描述 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，比较完整提示与文本更改后的许可身份 |
+| `E-LAND-02` | L → F | 没有匹配记录 | 首次普通处置继续读尝试状态 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，无匹配时按发送事实分流 |
+| `E-LAND-03` | F → R | 确定未发出 | 尝试明确为failed-before-send | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，核对发送前失败与声明释放 |
+| `E-LAND-04` | F → S | 其他尝试 | 只有允许send-return的传输能凭发送返回确认 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，对照同一陈述在两种宿主上的差异 |
+| `E-LAND-05` | S → A | 支持且已发送并有摘要 | Codex的sent还须有返回摘要 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，发送返回得到host-send-return |
+| `E-LAND-06` | S → I | 证据不足 | Claude两种传输只有发送声明时仍未确定 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，无记录时保留声明，补证后重新判断 |
+
+## 代码从哪里取得这些事实
+
+这里才是调用关系。显式解决只对已经不确定的投递开放，要判为已落地必须点名本次查询中找到的真实记录。
 
 ```mermaid
 flowchart TB

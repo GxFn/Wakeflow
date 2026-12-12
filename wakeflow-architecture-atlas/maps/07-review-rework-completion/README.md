@@ -5,43 +5,53 @@ truthKind: "current-code"
 reviewDepth: "L2"
 verifiedAt: "2026-12-12"
 baselineCommit: "095d1466"
-audience: ["maintainer"]
+audience: ["reader", "maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/result-review/decide.ts", "src/capabilities/result-review/service.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts"]
-schemaPaths: ["src/contracts/schemas/governance/demand/target-result-recorded-event-data-v2.schema.json", "src/contracts/schemas/governance/demand/controller-target-review-decided-event-data-v1.schema.json"]
+sourcePaths: ["src/capabilities/result-review/decide.ts", "src/capabilities/result-review/service.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts", "src/governance/demand/model/demand-aggregate-state-review.ts", "src/governance/result/target-result-callback.ts"]
+schemaPaths: ["src/contracts/schemas/governance/demand/controller-target-review-decided-event-data-v1.schema.json", "src/contracts/schemas/governance/demand/target-result-recorded-event-data-v2.schema.json"]
 testPaths: ["tests/capabilities/result-review/completion-after-replace.test.ts", "tests/capabilities/result-review/rework-brake.test.ts", "tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts", "tests/capabilities/result-review/service-import-and-callback.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:dda6b1cdc805c2426c9e99b83317335acb4269b3147562697ec9c0c41cad57ba"
+sourceFingerprint: "sha256:d74ee0e67363b352a3a36726447eebf77c43d5080202d894ccf2282878ea095b"
 ---
 
-# 结果何时成为评审输入
+# 窗口说做完了，谁来决定接受
 
-导入生成结果和回调，评审读取完成证据。只有后续决定改变评审结论。
+目标窗口负责报告自己的工作。控制窗口读报告、检查证据并作决定。**报告内容、会话完成和业务接受来自三处不同的记录。** 同一次提交产生的回调可以提醒控制窗口，但回调送达本身不能批准结果。
+
+| 要确认的事实 | 从哪里读 | 读不到时 |
+| --- | --- | --- |
+| 它交了什么 | 结果事件、验收锚点和证据引用 | 还没有可评审的这份结果 |
+| 报告对应的工作是否结束 | 原工作会话在报告时刻及之后的结束记录 | 待确认或已换会话，不能借新会话的结束来接受 |
+| 控制者作了什么决定 | 绑定当前评审单元的决定事件 | 查看允许的决定，不能从回调状态猜出接受 |
+
+## 从导入到评审
+
+一次评审所针对的报告、任务和已有决定共同构成评审单元。读取时给出的摘要标识这个单元。记决定时重新检查，可以发现目标刚刚提交了更正的报告。
 
 ```mermaid
 flowchart TB
-  accTitle: 结果何时成为评审输入
+  accTitle: 窗口说做完了，谁来决定接受
   accDescr: 导入生成结果和回调，评审读取完成证据。
-  subgraph G0["① 入口"]
+  subgraph G0["① 固定本次报告"]
     A["导入报告"]
     B["签发回调"]
     E["结果事件"]
   end
-  subgraph G1["② 处理"]
+  subgraph G1["② 核对两类证据"]
     F["评审读取"]
-    G["双路取证"]
+    G["读完成与回调记录"]
   end
-  subgraph G2["③ 结果"]
-    K["实现评审"]
+  subgraph G2["③ 记录独立判断"]
+    K["提交实现决定"]
     L["接受条件"]
   end
   A -->|"E-0701-01 生成"| B
   A -->|"E-0701-02 追加"| E
   E -->|"E-0701-03 读取"| F
   F -->|"E-0701-04 取证"| G
-  G -->|"E-0701-05 再取"| K
+  G -->|"E-0701-05 决定前重读"| K
   K -->|"E-0701-06 检查"| L
 ```
 
@@ -55,8 +65,8 @@ flowchart TB
 | B | `src/capabilities/result-review/service.ts#issueCallback` | 签发回调 | 取本 Pod 的 Controller 窗口并固定绑定 |
 | E | `src/capabilities/result-review/service.ts#IMPORT_TARGET_RESULT_SPEC` | 结果事件 | 合并结果、回调和证据解析收据，提交后释放围栏 |
 | F | `src/capabilities/result-review/service.ts#inspectReview` | 评审读取 | 给出评审单元、允许的决定与回调状态 |
-| G | `src/capabilities/result-review/service.ts#loadReviewEvidence` | 双路取证 | 分读工作会话与控制会话 |
-| K | `src/capabilities/result-review/service.ts#decideImplementation` | 实现评审 | 核对评审单元与控制权，生成决定命令 |
+| G | `src/capabilities/result-review/service.ts#loadReviewEvidence` | 读完成与回调记录 | 分读工作会话与控制会话 |
+| K | `src/capabilities/result-review/service.ts#decideImplementation` | 提交实现决定 | 核对评审单元与控制权，生成决定命令 |
 | L | `src/capabilities/result-review/decide.ts#deriveImplementationDecisionBlockers` | 接受条件 | 对照完成事实、独立检查与锚点依据 |
 
 ### 逐边证据
@@ -67,7 +77,7 @@ flowchart TB
 | `E-0701-02` | A → E | 追加 | 新结果记录随命令提交，同键可重放，提交后按围栏释放 | 间接覆盖：`tests/capabilities/result-review/service-import-and-callback.test.ts#importFixtureImplementationResult`，通过导入夹具对照旧代围栏、幂等与评审前取代 |
 | `E-0701-03` | E → F | 读取 | 评审从历史构造单元，结果、决定和当前状态共同限定身份 | 间接覆盖：`tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts#inspectFixtureReview`，读取结果与回调后比较允许的决定 |
 | `E-0701-04` | F → G | 取证 | 分别查看完成和回调 | 间接覆盖：`tests/capabilities/result-review/completion-after-replace.test.ts#inspectFixtureReview`，对照旧会话的结束、仅新会话停止及替换后再次报告 |
-| `E-0701-05` | G → K | 再取 | 决定命令通过 loadDecisionSources 重读，不能直接复用展示列表 | 间接覆盖：`tests/capabilities/result-review/completion-after-replace.test.ts#inspectFixtureReview`，对照旧会话的结束、仅新会话停止及替换后再次报告 |
+| `E-0701-05` | G → K | 决定前重读 | 决定命令通过 loadDecisionSources 重读，不能直接复用展示列表 | 间接覆盖：`tests/capabilities/result-review/completion-after-replace.test.ts#inspectFixtureReview`，对照旧会话的结束、仅新会话停止及替换后再次报告 |
 | `E-0701-06` | K → L | 检查 | 复验独立检查与锚点依据，另查委托条目和凭证 | 间接覆盖：`tests/capabilities/result-review/rework-brake.test.ts#decideFixtureImplementation`，经决定入口验证第三次返工受阻与答复后恢复 |
 
 实现返工累计两次后，第三次一般返工被 rework-brake 拦住。Controller 可记升级，用户答复记入历史，再带 decision-recorded 的 resumption 恢复判断。见 `src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts#assertReworkBrakeReleased`。
@@ -76,5 +86,16 @@ flowchart TB
 
 - `src/contracts/schemas/governance/demand/target-result-recorded-event-data-v2.schema.json`
 - `src/contracts/schemas/governance/demand/controller-target-review-decided-event-data-v1.schema.json`
+
+## 决定之后还有哪些路
+
+| 控制窗口选择 | 后续动作与保留的依据 |
+| --- | --- |
+| 接受 | 目标进入已接受。其他目标、测试合同和整项覆盖仍各自检查 |
+| 返工 | 保存需要修正的事项，下一次投递携带原决定的依据 |
+| 搁置 | 记录阻塞原因。解除条件后指向原决定再评审，需要用户回答时一并带回回答 |
+| 升级 | 同批记录等待用户的事实，收到并记录答复后再恢复这项评审 |
+
+[为什么新会话不能代替原会话](callback-trust-and-review.md) · [决定、退出与恢复路径](state-and-recovery.md) · [接受后紧接的操作](../10-end-to-end-business-flow/quick-and-follow-up.md)
 
 [图谱目录](../README.md) · [报告与收尾分别依赖什么](./file-dependencies.md) · [从报告构造控制窗口回调](./runtime-call-flow.md) · [工作会话和控制会话证明不同事实](./callback-trust-and-review.md) · [完成、取消和续接的持久边界](./state-and-recovery.md) · [投递与落地](../06-implementation-delivery-review/README.md) · [测试合同](../08-real-environment-testing/README.md) · [业务接力](../10-end-to-end-business-flow/README.md) · [受管证据](../14-evidence/README.md)

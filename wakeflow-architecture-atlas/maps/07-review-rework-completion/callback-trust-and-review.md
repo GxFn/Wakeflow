@@ -20,6 +20,8 @@ sourceFingerprint: "sha256:ea25706a2b761994c295ac7f38d75096e7b3bb4b4be63c5ce937f
 
 工作会话的完成、控制会话的消息落地、Controller 已记决定分别有独立来源。
 
+例如产品窗口交了报告，控制窗口收到回调，但原产品会话还没有完成记录。这时回调可以是 landed，而完成仍是 pending。反过来，即使回调没有送达，控制窗口也能从已有报告开始检查。
+
 ```mermaid
 flowchart TB
   accTitle: 工作会话和控制会话证明不同事实
@@ -35,7 +37,7 @@ flowchart TB
 
 ### 本图术语说明
 
-落地会话自己的 stop 或 session-end 可供完成确认。新绑定的停止不能补旧报告，没有合格记录时区分 pending 与 session-replaced。
+落地会话自己的 stop、turn-complete 或 session-end 可供完成确认。新绑定的停止不能补旧报告，没有合格记录时区分 pending 与 session-replaced。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |

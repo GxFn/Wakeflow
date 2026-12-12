@@ -1,6 +1,6 @@
 # 逐文档进度台账
 
-基线 `095d1466`。下一份从 `maps/03-configuration-workspace/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
+基线 `095d1466`。下一份从 `maps/04-governance-event-sourcing/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
 
 | maps 下路径 | 范围 | 状态 | 源文件 | 提交 |
 | --- | --- | --- | --- | --- |
@@ -11,17 +11,17 @@
 | `01-overall-architecture/review-evidence.md` | 原页 | 已重审 | `src/entrypoints/wakeflow-public-mcp-catalog.ts`、`src/entrypoints/wakeflow-public-mcp-tool.ts`、`src/capabilities/tasking/tool.ts` | 5a1e9744 |
 | `01-overall-architecture/runtime-call-flow.md` | 原页 | 已重审 | `src/entrypoints/wakeflow-public-mcp-server.ts`、`src/entrypoints/wakeflow-caller-role-gate.ts`、`src/entrypoints/wakeflow-public-mcp-tool.ts` | 5a1e9744 |
 | `02-file-review-index.md` | 原页 | 待审 | `tooling/atlas/drift.ts` | — |
-| `02-foundation/README.md` | 原页 | 已重审 | `src/kernel/workspace-operation-scope.ts`、`src/foundation/filesystem/rooted-read-write-scope.ts`、`src/foundation/filesystem/kernel-file-lock.ts` | 本次 |
-| `02-foundation/admission-races-and-recovery.md` | 原页 | 已删除 | `src/foundation/filesystem/rooted-read-write-scope.ts` | 本次 |
-| `02-foundation/file-dependencies.md` | 原页 | 已重审 | `src/foundation/filesystem/rooted-read-write-scope.ts`、`src/foundation/filesystem/kernel-file-lock.ts`、`src/foundation/filesystem/durable-atomic-file-write.ts` | 本次 |
-| `02-foundation/file-publication-and-recovery.md` | 原页 | 已重审 | `src/foundation/filesystem/durable-atomic-file-stage-recovery.ts` | 本次 |
-| `02-foundation/read-write-admission.md` | 原页 | 已重审 | `src/foundation/filesystem/rooted-read-write-scope.ts`、`src/foundation/filesystem/kernel-file-lock.ts` | 本次 |
-| `02-foundation/runtime-call-flow.md` | 原页 | 已重审 | `src/foundation/filesystem/durable-atomic-file-write.ts`、`src/foundation/filesystem/durable-atomic-file-stage-io.ts`、`src/foundation/filesystem/durable-atomic-file-target-io.ts` | 本次 |
-| `02-foundation/tree-publication-and-recovery.md` | 原页 | 已重审 | `src/foundation/filesystem/durable-directory-tree-publication.ts`、`src/foundation/filesystem/directory-tree-candidate-inspection.ts`、`src/foundation/filesystem/durable-resource-rename.ts` | 本次 |
-| `03-configuration-workspace/README.md` | 原页 | 待审 | `src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts` | — |
-| `03-configuration-workspace/file-dependencies.md` | 原页 | 待审 | `src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts` | — |
-| `03-configuration-workspace/operation-scope-and-config-baseline.md` | 原页 | 待审 | `src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts` | — |
-| `03-configuration-workspace/runtime-call-flow.md` | 原页 | 待审 | `src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts` | — |
+| `02-foundation/README.md` | 原页 | 已重审 | `src/kernel/workspace-operation-scope.ts`、`src/foundation/filesystem/rooted-read-write-scope.ts`、`src/foundation/filesystem/kernel-file-lock.ts` | 7bae9c76 |
+| `02-foundation/admission-races-and-recovery.md` | 原页 | 已删除 | `src/foundation/filesystem/rooted-read-write-scope.ts` | 7bae9c76 |
+| `02-foundation/file-dependencies.md` | 原页 | 已重审 | `src/foundation/filesystem/rooted-read-write-scope.ts`、`src/foundation/filesystem/kernel-file-lock.ts`、`src/foundation/filesystem/durable-atomic-file-write.ts` | 7bae9c76 |
+| `02-foundation/file-publication-and-recovery.md` | 原页 | 已重审 | `src/foundation/filesystem/durable-atomic-file-stage-recovery.ts` | 7bae9c76 |
+| `02-foundation/read-write-admission.md` | 原页 | 已重审 | `src/foundation/filesystem/rooted-read-write-scope.ts`、`src/foundation/filesystem/kernel-file-lock.ts` | 7bae9c76 |
+| `02-foundation/runtime-call-flow.md` | 原页 | 已重审 | `src/foundation/filesystem/durable-atomic-file-write.ts`、`src/foundation/filesystem/durable-atomic-file-stage-io.ts`、`src/foundation/filesystem/durable-atomic-file-target-io.ts` | 7bae9c76 |
+| `02-foundation/tree-publication-and-recovery.md` | 原页 | 已重审 | `src/foundation/filesystem/durable-directory-tree-publication.ts`、`src/foundation/filesystem/directory-tree-candidate-inspection.ts`、`src/foundation/filesystem/durable-resource-rename.ts` | 7bae9c76 |
+| `03-configuration-workspace/README.md` | 原页 | 已重审 | `src/capabilities/workspace/maintain-workspace.ts`、`src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts`、`src/workspace/maintenance/wakeflow-maintenance-execution-preview.ts` | 本次 |
+| `03-configuration-workspace/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/workspace/maintain-workspace.ts`、`src/workspace/maintenance/wakeflow-maintenance-execution-preview.ts`、`src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts` | 本次 |
+| `03-configuration-workspace/operation-scope-and-config-baseline.md` | 原页 | 已重审 | `src/workspace/maintenance/wakeflow-static-materialization-step-executor.ts`、`src/configuration/wakeflow-config-authority-replacement.ts`、`src/workspace/managed-integration/wakeflow-managed-text-history.ts` | 本次 |
+| `03-configuration-workspace/runtime-call-flow.md` | 原页 | 已重审 | `src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts`、`src/workspace/maintenance/wakeflow-maintenance-execution-intent-store.ts` | 本次 |
 | `04-governance-event-sourcing/README.md` | 原页 | 待审 | `src/governance/demand/event-sourcing/demand-file-event-store.ts` | — |
 | `04-governance-event-sourcing/file-dependencies.md` | 原页 | 待审 | `src/governance/demand/event-sourcing/demand-file-event-store.ts` | — |
 | `04-governance-event-sourcing/runtime-call-flow.md` | 原页 | 待审 | `src/governance/demand/event-sourcing/demand-file-event-store.ts` | — |

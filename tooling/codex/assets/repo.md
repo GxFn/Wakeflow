@@ -23,6 +23,9 @@ same for every task and are not repeated there.
 
 ## Building and running (Node is on PATH; `repo/` is the working directory for all of these)
 
+- Your commands run in a login shell whose PATH begins with a directory this sandbox cannot read. A program
+  that searches PATH itself (Node starting `git` inside `npm run ...`) then stops with `EPERM`. Start every
+  `npm` and `node` command with `PATH="$(dirname "$(command -v node)"):/usr/bin:/bin"` in front of it.
 - The repository's own verification works here: `npm run --silent wf -- verify quick --changed` (typecheck,
   architecture rules, lint and format on the changed files, unused-code checks, the tests the change set
   reaches) or `npm run --silent wf -- verify quick --files <tests>`. It writes a receipt under

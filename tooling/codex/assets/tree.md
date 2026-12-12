@@ -20,6 +20,9 @@ the same for every task and are not repeated there.
 
 ## Building and running in the copy (Node is on PATH; `tree/` is the working directory for all of these)
 
+- Your commands run in a login shell whose PATH begins with a directory this sandbox cannot read. A program
+  that searches PATH itself (Node starting `git` inside `npm run ...`) then stops with `EPERM`. Start every
+  `npm` and `node` command with `PATH="$(dirname "$(command -v node)"):/usr/bin:/bin"` in front of it.
 - Build: `node_modules/.bin/tsc -b tooling/tsconfig.json tests/tsconfig.json --pretty false`. The compiled
   output is under `.build/`; a prepared copy is already built once, so the first build is incremental.
 - One test file: `node --test .build/tests/<path>.test.js` (the compiled twin of `tests/<path>.test.ts`). Run

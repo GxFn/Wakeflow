@@ -23,20 +23,16 @@ sourceFingerprint: "sha256:794a92550fed09e7c40cc0f481717d3e1932897045c7646dcad3e
 ## 注册一次，回调按请求执行
 
 ```mermaid
-flowchart TB
+flowchart LR
   accTitle: 目录注册与调用回调
   accDescr: 服务先装入守卫与工具定义，调用时执行同名工具，成功和失败各自构造响应。
-  subgraph REG["① 服务启动时"]
     M["服务工厂"]
     G["调用守卫"]
     B["协议适配"]
     R["公开定义"]
     U["用量记录器"]
-  end
-  subgraph CALL["② 由登记的回调调用"]
     V["成功结果"]
     F["错误结果"]
-  end
   M -->|"E-0103-01 构造"| G
   M -->|"E-0103-02 登记"| B
   B -->|"E-0103-03 筛选后提取"| R

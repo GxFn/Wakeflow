@@ -21,7 +21,7 @@ sourceFingerprint: "sha256:64917f78511051fe98c4deff4d58850feae3850fb29cf424a85ca
 两个窗口在锁外都未看到句柄持有者，进入绑定锁后仍需重新确认。
 
 ```mermaid
-flowchart TB
+flowchart LR
   accTitle: 为什么锁外读到空闲仍会被拒
   accDescr: 两个窗口在锁外都未看到句柄持有者，进入绑定锁后仍需重新确认。
     B["绑定事务"]

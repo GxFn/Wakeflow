@@ -18,9 +18,12 @@ sourceFingerprint: "sha256:2b828cbe5fd7f5c24c9f11d676ac298c91293dc49bfc909a72487
 
 # 从组合根到追加外壳的导入
 
-两个入口如何找到同一份规划实现？先读 **C、D → M → L → P**。Claude Code 和 Codex 都引用同一服务工厂，目录里的规划项直接来自任务切片。再沿 **P → A → K** 看这份工具怎样获得共用的命令处理能力。
+两个宿主从不同的入口启动。沿图找到 `wakeflow-public-mcp-server.ts`，再看它直接引用的两个文件。
 
-图中有两个容易混淆的工厂。M 创建协议服务，A 把单个切片的合同与业务规格包装成工具。M 还单独引用 B 来登记回调。这个分叉解释了为什么工具已经出现在目录里，业务代码却还没有执行。
+- **工具目录** `wakeflow-public-mcp-catalog.ts` 决定有哪些工具。沿着规划工具 `tasking/tool.ts` 继续看，`demand-append-tool.ts` 负责把合同和业务规则组装成工具，真正执行请求时才进入 `command-shell.ts`。
+- **协议适配** `wakeflow-public-mcp-tool.ts` 负责登记和响应调用。它从参数取得工具集合，所以不需要从它再画一条指向规划切片的直接导入。
+
+这解释了两个不同的问题。查“为什么能看到这个工具”沿目录读，查“这个请求怎么执行”转到[目录注册与调用回调](runtime-call-flow.md)。
 
 ```mermaid
 flowchart TB
@@ -53,7 +56,7 @@ flowchart TB
 
 ### 本图术语说明
 
-两种宿主入口共享服务与工具目录，规划工具通过应用层工厂接入内核。顺着文件名读时，先定位 `tasking/tool.ts`，再核对它导入的 `defineDemandAppendTool`。K 同时提供运行时函数和编译期执行选项类型。
+两种宿主入口共享服务与工具目录，规划工具通过应用层工厂接入内核。顺着文件名读时，先定位 `tasking/tool.ts`，再核对它导入的 `defineDemandAppendTool`。`command-shell.ts` 同时提供运行时函数和编译期执行选项类型。
 
 图中只保留这条路径涉及的直接引用。图上的**值**包括函数、类和常量，**类型**只参与编译检查。文件箭头不表示调用次序。表中列出导入成员，测试列标明相邻行为的断言。 [完整静态引用](../../plans/review-2026-12-12-1.4.12/import-graph.json)
 
@@ -82,13 +85,13 @@ flowchart TB
 
 ## 九层在投递切片中的直接引用
 
-同一层能有多个文件，依赖也能跨层。这里从投递工具 `delivery/tool.ts` 分两支读。图中的层号只标位置。
+同一个 `tool.ts` 文件名在两个图中代表不同的能力。第一张是规划，第二张是投递。交互图点选文件可查完整路径，下表使用画布上的文件名，图后证据表再按编号定位。
 
 | 从哪里读 | 实际引用 | 能解释什么 |
 | --- | --- | --- |
-| 应用与治理 | Z8 → Z7 → Z5 → Z3 | 投递使用共用追加协议，拒绝通过内核构造 |
-| 路由与身份 | Z8 → ZC → ZR → Z4 → Z2 → Z1 | ZR 只把配置模型当参数类型。配置文件自身另外依赖标识解析器，后者再使用基础 UUID 原语 |
-| 宿主接入 | ZH → Z6，Z7 → Z6 | 宿主按接口实现值，应用层按配置选视图。实际选择发生在 `openDemandAppendScope`，图中没有从宿主到治理的调用 |
+| 应用与治理 | `tool.ts` → `demand-append-tool.ts` → `demand-append.ts` → `error.ts` | 投递使用共用追加协议，拒绝通过内核构造 |
+| 路由与身份 | `delivery/service.ts` → `wakeflow-window-route.ts` → `wakeflow-config.ts` | 路由模块只把配置模型当参数类型。配置模块另经 `wakeflow-durable-id.ts` 引用 `uuid-v4.ts` |
+| 宿主接入 | `claude-code-host.ts` 和 `demand-append-tool.ts` 都指向 `wakeflow-host.ts` | 宿主按接口实现值，应用层按配置选视图。实际选择发生在 `openDemandAppendScope`，图中没有从宿主到治理的调用 |
 
 运行时另看[投递怎样读取证据](../06-implementation-delivery-review/runtime-call-flow.md)，两套宿主端口见[执行端点依赖](../09-public-mcp-host-seams/file-dependencies.md)。
 
@@ -154,7 +157,7 @@ flowchart TB
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-0151-01` | Z9 → Z8 | 导入值 | 这个目录项所在文件还登记了记结局和换代两个工具。值　`PREPARE_DELIVERY_TOOL`、`REARM_DELIVERY_TOOL`、`RECORD_DELIVERY_OUTCOME_TOOL` | `tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#WAKEFLOW_PUBLIC_TOOLS`，核对目录的工具集合 |
+| `E-0151-01` | Z9 → Z8 | 导入值 | 同一模块提供准备、记录结局和换代三个工具值。值　`PREPARE_DELIVERY_TOOL`、`REARM_DELIVERY_TOOL`、`RECORD_DELIVERY_OUTCOME_TOOL` | `tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#WAKEFLOW_PUBLIC_TOOLS`，核对目录的工具集合 |
 | `E-0151-02` | Z8 → Z7 | 导入值 | 三个投递工具各自使用同一个追加工厂。值　`defineDemandAppendTool` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，经准备投递走追加与路由 |
 | `E-0151-03` | Z8 → ZC | 导入值 | 准备、记结局和换代各有不同的规格对象。值　`PREPARE_DELIVERY_SPEC`、`REARM_DELIVERY_SPEC`、`RECORD_DELIVERY_OUTCOME_SPEC` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，经准备投递走追加与路由 |
 | `E-0151-04` | Z7 → Z6 | 导入值与类型 | 打开作用域时按当前宿主和配置选出传输视图。值　`resolveWakeflowHostView`。类型　`WakeflowHostRuntime`、`WakeflowHostView` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，经准备投递走追加与路由 |

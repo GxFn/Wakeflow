@@ -1,10 +1,10 @@
 {
   "renderer": "mermaid",
   "rendererVersion": "11.17.2",
-  "verifiedAt": "2026-12-12T11:33:38.588Z",
+  "verifiedAt": "2026-12-12T13:43:31.654Z",
   "ok": true,
-  "diagrams": 102,
-  "rendered": 102,
+  "diagrams": 104,
+  "rendered": 104,
   "results": [
     {
       "file": "maps/00-agentic-diagram-standard.md",
@@ -74,32 +74,32 @@
       "file": "maps/01-overall-architecture/file-dependencies.md",
       "diagram": 1,
       "title": "从组合根到追加外壳的导入",
-      "sourceDigest": "sha256:40687ad714d6a7f90f2d0b2f9f52c45369adef39261650c4f847b14dec2855f2",
+      "sourceDigest": "sha256:affb9c38f746bdf281e47e4443d5208e99e0395217d3a7698dd586a62d2ea5bf",
       "status": "pass",
-      "width": 2599,
-      "height": 266,
-      "visibleTextNodes": 16,
+      "width": 671,
+      "height": 1065,
+      "visibleTextNodes": 19,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 2583,
-        "height": 250
+        "width": 655,
+        "height": 1049
       }
     },
     {
       "file": "maps/01-overall-architecture/file-dependencies.md",
       "diagram": 2,
       "title": "九层在投递切片中的直接引用",
-      "sourceDigest": "sha256:4e11b56cebdf6ee578d7ee0e0f875e7a8f31ab713c5e4f2a78e12685543bae27",
+      "sourceDigest": "sha256:0f408f02c4630b3e89a5379ba6af64d7f1048126f501e74541f18027c6cf1c62",
       "status": "pass",
-      "width": 1207,
-      "height": 1076,
-      "visibleTextNodes": 25,
+      "width": 1741,
+      "height": 1149,
+      "visibleTextNodes": 27,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1191,
-        "height": 1060
+        "width": 1725,
+        "height": 1133
       }
     },
     {
@@ -138,32 +138,32 @@
       "file": "maps/01-overall-architecture/runtime-call-flow.md",
       "diagram": 1,
       "title": "目录注册与调用回调",
-      "sourceDigest": "sha256:7ba00062f28250ef76b3e7a7a870caa13fc81e8ff61c2c1fa3fb17d176d2fa5d",
+      "sourceDigest": "sha256:6677a6a9bb37482c7d1c93676b34912fa08fb3f7483f21c571a41afd7fdaf2ab",
       "status": "pass",
-      "width": 648,
-      "height": 327,
+      "width": 795,
+      "height": 330,
       "visibleTextNodes": 13,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 632,
-        "height": 311
+        "width": 779,
+        "height": 314
       }
     },
     {
       "file": "maps/02-foundation/file-dependencies.md",
       "diagram": 1,
       "title": "准入与发布的直接依赖",
-      "sourceDigest": "sha256:7458cea4d7dabb422bb93405f8f879d61cee95bab9de2be46851c900487b681d",
+      "sourceDigest": "sha256:ae19384e7c2b80d4e28669f2786c5b0197cecfbe27c61324d26d3de60e97c100",
       "status": "pass",
-      "width": 1332,
-      "height": 549,
-      "visibleTextNodes": 16,
+      "width": 3160,
+      "height": 270,
+      "visibleTextNodes": 18,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1316,
-        "height": 533
+        "width": 3144,
+        "height": 254
       }
     },
     {
@@ -282,16 +282,16 @@
       "file": "maps/03-configuration-workspace/file-dependencies.md",
       "diagram": 1,
       "title": "共享维护事务的依赖",
-      "sourceDigest": "sha256:5fb6d9d82ddd3427c8ba0e9219b26bc57e2ea489161dac05bac573f5fcccf56a",
+      "sourceDigest": "sha256:d2c3dac13e430b2715660af27aa17c50c72188c1a57a119926f391009ffddfe2",
       "status": "pass",
-      "width": 1772,
-      "height": 407,
-      "visibleTextNodes": 13,
+      "width": 1149,
+      "height": 761,
+      "visibleTextNodes": 15,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1756,
-        "height": 391
+        "width": 1133,
+        "height": 745
       }
     },
     {
@@ -346,16 +346,16 @@
       "file": "maps/04-governance-event-sourcing/file-dependencies.md",
       "diagram": 1,
       "title": "追加路径的直接依赖",
-      "sourceDigest": "sha256:abee6aa04007be15971a1720d89655bc8a97e15c15ff4fc57e407e2e8329632f",
+      "sourceDigest": "sha256:3e3e0b3af4715377149af934503d9050f9f8a4ff2211f3e3e38074f6c0e28501",
       "status": "pass",
-      "width": 1716,
-      "height": 407,
-      "visibleTextNodes": 12,
+      "width": 1053,
+      "height": 713,
+      "visibleTextNodes": 14,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1700,
-        "height": 391
+        "width": 1037,
+        "height": 697
       }
     },
     {
@@ -378,15 +378,15 @@
       "file": "maps/04-governance-event-sourcing/runtime-call-flow.md",
       "diagram": 1,
       "title": "幂等查找先于新命令决策",
-      "sourceDigest": "sha256:5848c37e8322efd27b86192e7cc88ea7c67777bb918309f5f44a74021f7b879a",
+      "sourceDigest": "sha256:140e6a75ff5eb575e695995a96b091701e8c9502fdccc338fd7b7a9b869c6543",
       "status": "pass",
-      "width": 468,
+      "width": 495,
       "height": 458,
       "visibleTextNodes": 11,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 452,
+        "width": 479,
         "height": 442
       }
     },
@@ -410,15 +410,15 @@
       "file": "maps/04-governance-event-sourcing/state-and-recovery.md",
       "diagram": 1,
       "title": "读进度时，快照失效会发生什么",
-      "sourceDigest": "sha256:75e5029c8ad95cca74e071d84adc07aec82f9078f27de00f38992adacc263571",
+      "sourceDigest": "sha256:26991597d4fb7bfd4f3a93a9f36de7a56927981c13c052a38cdd2d0dc722c599",
       "status": "pass",
-      "width": 387,
+      "width": 570,
       "height": 458,
-      "visibleTextNodes": 10,
+      "visibleTextNodes": 12,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 371,
+        "width": 554,
         "height": 442
       }
     },
@@ -426,16 +426,16 @@
       "file": "maps/05-tasking-slice/file-dependencies.md",
       "diagram": 1,
       "title": "任务规划与路线读取的依赖",
-      "sourceDigest": "sha256:388844fe794c65a55da00b31c77f1645967827b8001712f894069aa592a7a106",
+      "sourceDigest": "sha256:960dc062053633e8cc616f7fb4906ebd06ef27eed44c68108af2c7fe1c4ca0c9",
       "status": "pass",
-      "width": 1302,
-      "height": 354,
-      "visibleTextNodes": 11,
+      "width": 1015,
+      "height": 529,
+      "visibleTextNodes": 13,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1286,
-        "height": 338
+        "width": 999,
+        "height": 513
       }
     },
     {
@@ -458,15 +458,15 @@
       "file": "maps/05-tasking-slice/README.md",
       "diagram": 1,
       "title": "一条验收要求怎样变成一份任务",
-      "sourceDigest": "sha256:021c8d25d38b688c1ca0cddc32865ad35abc5c3706504d3a9ba1f125aec11130",
+      "sourceDigest": "sha256:b2faaa0a20ee7f97ed6ad530fc6bbc55cdd051fd5badf1f264e38acf0b434190",
       "status": "pass",
-      "width": 418,
+      "width": 460,
       "height": 638,
       "visibleTextNodes": 12,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 402,
+        "width": 444,
         "height": 622
       }
     },
@@ -490,32 +490,48 @@
       "file": "maps/06-implementation-delivery-review/file-dependencies.md",
       "diagram": 1,
       "title": "签发和判定所用的直接依赖",
-      "sourceDigest": "sha256:b1efd9c52eea44c2234bd6531f3ab93a6eb7d6effefa82eec23fb74ba75eb6c0",
+      "sourceDigest": "sha256:5eaca97ebe1feaa998c3021900c14c8f58fff920d3ffd46c9021d59cf2f1b5b0",
       "status": "pass",
-      "width": 1231,
-      "height": 239,
-      "visibleTextNodes": 8,
+      "width": 585,
+      "height": 542,
+      "visibleTextNodes": 10,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1215,
-        "height": 223
+        "width": 569,
+        "height": 526
       }
     },
     {
       "file": "maps/06-implementation-delivery-review/README.md",
       "diagram": 1,
       "title": "有了任务包，消息就发出去了吗",
-      "sourceDigest": "sha256:2e4a026f43281a2b86765a5aec28c8de0bbe40d2ad5346f0ac69d1b2d8e00c66",
+      "sourceDigest": "sha256:b35fc4b28b8c7e4f12607a67f33f15cc1bd7e404401985552ef6c694beb0d468",
       "status": "pass",
-      "width": 1030,
-      "height": 447,
-      "visibleTextNodes": 14,
+      "width": 642,
+      "height": 327,
+      "visibleTextNodes": 9,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1014,
-        "height": 431
+        "width": 626,
+        "height": 311
+      }
+    },
+    {
+      "file": "maps/06-implementation-delivery-review/README.md",
+      "diagram": 2,
+      "title": "首次提交与重放如何交出投递许可",
+      "sourceDigest": "sha256:754c3817f15036596c4a40136e1cdf0d7a537dc0629ee6c4171c6f85e0d61406",
+      "status": "pass",
+      "width": 795,
+      "height": 330,
+      "visibleTextNodes": 11,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 779,
+        "height": 314
       }
     },
     {
@@ -599,35 +615,51 @@
       }
     },
     {
-      "file": "maps/07-review-rework-completion/file-dependencies.md",
-      "diagram": 1,
-      "title": "报告与收尾分别依赖什么",
-      "sourceDigest": "sha256:a3a4e07b0c2019a94c69e1af94b6073f5e4109be6cf4e6afd1cbf6230919c54c",
+      "file": "maps/07-review-rework-completion/callback-trust-and-review.md",
+      "diagram": 2,
+      "title": "选择可以证明工作完成的会话",
+      "sourceDigest": "sha256:905a01842b29927770cdb02207d08b9e52073b304b925fcbf697f5f4872e97e2",
       "status": "pass",
-      "width": 863,
-      "height": 514,
-      "visibleTextNodes": 13,
+      "width": 811,
+      "height": 493,
+      "visibleTextNodes": 16,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 847,
-        "height": 498
+        "width": 795,
+        "height": 477
+      }
+    },
+    {
+      "file": "maps/07-review-rework-completion/file-dependencies.md",
+      "diagram": 1,
+      "title": "报告与收尾分别依赖什么",
+      "sourceDigest": "sha256:7dcedfacdb9ca0507fdf7b98ffbac42848fc629249d6d48884e697889034245a",
+      "status": "pass",
+      "width": 1735,
+      "height": 499,
+      "visibleTextNodes": 15,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 1719,
+        "height": 483
       }
     },
     {
       "file": "maps/07-review-rework-completion/README.md",
       "diagram": 1,
       "title": "窗口说做完了，谁来决定接受",
-      "sourceDigest": "sha256:d18463ccb6afd247bed43c16fc30f8ff98cb968276a2a59e4fe68b5da10ac6b0",
+      "sourceDigest": "sha256:319529db95e3e0220cb2ddf5316a65f4b56029f2d220dfe5285ea5dd9f9db290",
       "status": "pass",
-      "width": 396,
-      "height": 900,
+      "width": 671,
+      "height": 578,
       "visibleTextNodes": 16,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 380,
-        "height": 884
+        "width": 655,
+        "height": 562
       }
     },
     {
@@ -682,16 +714,16 @@
       "file": "maps/08-real-environment-testing/file-dependencies.md",
       "diagram": 1,
       "title": "工作集的三个读者",
-      "sourceDigest": "sha256:62c3a34156d679544933b74b7f45fe317551a1f4cda8c82bcb5d4f479a7f968a",
+      "sourceDigest": "sha256:eedab4c4346fd55de20788dc503f1c0877986e105e2c3895fd902cc49820d269",
       "status": "pass",
-      "width": 1222,
-      "height": 337,
-      "visibleTextNodes": 10,
+      "width": 830,
+      "height": 542,
+      "visibleTextNodes": 12,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1206,
-        "height": 321
+        "width": 814,
+        "height": 526
       }
     },
     {
@@ -762,16 +794,16 @@
       "file": "maps/09-public-mcp-host-seams/file-dependencies.md",
       "diagram": 1,
       "title": "端点、宿主与共享端口的引用",
-      "sourceDigest": "sha256:d40a9a18ec395761554057a90b8c8e4487c43f2842a53f9401587ceed95b90a9",
+      "sourceDigest": "sha256:d8dabdd8413ad452e4a146c1a042bd607f568bcebf95dc0547fab2fd7fe0ba1a",
       "status": "pass",
-      "width": 1120,
-      "height": 505,
-      "visibleTextNodes": 15,
+      "width": 1159,
+      "height": 595,
+      "visibleTextNodes": 17,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1104,
-        "height": 489
+        "width": 1143,
+        "height": 579
       }
     },
     {
@@ -858,16 +890,16 @@
       "file": "maps/10-end-to-end-business-flow/file-dependencies.md",
       "diagram": 1,
       "title": "快速需求直接复用的工具",
-      "sourceDigest": "sha256:98c663bbbdaa708f83e893bbbf402844347c2097233ce27e98e89e8bb342c757",
+      "sourceDigest": "sha256:10e5f63af37ac2b2dc65dc72395608c7090e291564bcd3d6f7fbd19e10c498c9",
       "status": "pass",
-      "width": 852,
-      "height": 443,
-      "visibleTextNodes": 10,
+      "width": 1224,
+      "height": 368,
+      "visibleTextNodes": 12,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 836,
-        "height": 427
+        "width": 1208,
+        "height": 352
       }
     },
     {
@@ -986,16 +1018,16 @@
       "file": "maps/11-kernel/file-dependencies.md",
       "diagram": 1,
       "title": "外壳与作用域导入",
-      "sourceDigest": "sha256:8376908da8fddc1002bf8f8f9428469160cc89339a6e259ba21f13c96970273d",
+      "sourceDigest": "sha256:8e45989e3a57928fc66c295e557f6bae556959166b4586ecff1365891c92fe6f",
       "status": "pass",
-      "width": 2071,
-      "height": 337,
-      "visibleTextNodes": 14,
+      "width": 960,
+      "height": 887,
+      "visibleTextNodes": 17,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 2055,
-        "height": 321
+        "width": 944,
+        "height": 871
       }
     },
     {
@@ -1098,16 +1130,16 @@
       "file": "maps/12-endpoint/file-dependencies.md",
       "diagram": 1,
       "title": "绑定写者与窗口判断的导入",
-      "sourceDigest": "sha256:1cdb2681ff7723ae95a106771677b0141dad7a25ed8b525bac119d0dd337411b",
+      "sourceDigest": "sha256:7dc19dae6dff7e360456eab101eedaa875d4bb6f852e3e59792a40966213ac7e",
       "status": "pass",
-      "width": 857,
-      "height": 567,
-      "visibleTextNodes": 12,
+      "width": 1509,
+      "height": 351,
+      "visibleTextNodes": 15,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 841,
-        "height": 551
+        "width": 1493,
+        "height": 335
       }
     },
     {
@@ -1146,16 +1178,16 @@
       "file": "maps/12-endpoint/runtime-call-flow.md",
       "diagram": 1,
       "title": "为什么锁外读到空闲仍会被拒",
-      "sourceDigest": "sha256:b445cd4246f59e98b671968a4258003e4f3ffe8b97f128c7f853fd5b47dea630",
+      "sourceDigest": "sha256:0db83a64ac020fdebf1f71a0f99a321d0e88942902d935801ea7cf54e9c1f097",
       "status": "pass",
-      "width": 357,
-      "height": 589,
-      "visibleTextNodes": 11,
+      "width": 843,
+      "height": 419,
+      "visibleTextNodes": 13,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 341,
-        "height": 573
+        "width": 827,
+        "height": 403
       }
     },
     {
@@ -1178,16 +1210,16 @@
       "file": "maps/13-requirement/file-dependencies.md",
       "diagram": 1,
       "title": "需求切片到记录发布器",
-      "sourceDigest": "sha256:fcb99b00a239ff77680d6d162e8373349c6791978cb32f818602f1697662e5a3",
+      "sourceDigest": "sha256:dcb2dae582c992be581f94946633adebf0b38df96546071e4ac4314682d31a8b",
       "status": "pass",
-      "width": 1249,
-      "height": 337,
-      "visibleTextNodes": 10,
+      "width": 965,
+      "height": 529,
+      "visibleTextNodes": 13,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1233,
-        "height": 321
+        "width": 949,
+        "height": 513
       }
     },
     {
@@ -1258,16 +1290,16 @@
       "file": "maps/14-evidence/file-dependencies.md",
       "diagram": 1,
       "title": "捕获、事务和结算的依赖",
-      "sourceDigest": "sha256:7ec995ede9927f79b026d8ea952a6f7fb31e5dfe9378cae4b41934cbe2f7629c",
+      "sourceDigest": "sha256:72ba052f44d5de3bf9af9d4181afbb2864248ac063c05a1b4b972c27f1d722f2",
       "status": "pass",
-      "width": 1338,
-      "height": 283,
-      "visibleTextNodes": 8,
+      "width": 726,
+      "height": 547,
+      "visibleTextNodes": 10,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1322,
-        "height": 267
+        "width": 710,
+        "height": 531
       }
     },
     {
@@ -1322,16 +1354,16 @@
       "file": "maps/15-pod/file-dependencies.md",
       "diagram": 1,
       "title": "配置、窗口和检出各自的依赖",
-      "sourceDigest": "sha256:895b1d8afe434fd039467950d4ec178ee456b6d0d567d385a221f13e80c7dbd5",
+      "sourceDigest": "sha256:6e2f2ae3fe329eb99be61ac18ef3cb099f8059452377b3dc3f61d871dbc9427e",
       "status": "pass",
-      "width": 852,
-      "height": 460,
-      "visibleTextNodes": 10,
+      "width": 1236,
+      "height": 351,
+      "visibleTextNodes": 12,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 836,
-        "height": 444
+        "width": 1220,
+        "height": 335
       }
     },
     {
@@ -1370,16 +1402,16 @@
       "file": "maps/16-observation/file-dependencies.md",
       "diagram": 1,
       "title": "读工具与共享观察的导入",
-      "sourceDigest": "sha256:cb5d3bd070ecfcb03711b3cf57b9d0e5a5af666319a8a85a288e812bce29ea54",
+      "sourceDigest": "sha256:f54a38dc4460715bcba204b78f2eb02a4eaa621e009d0d9e43eac3bf0a310279",
       "status": "pass",
-      "width": 854,
-      "height": 549,
-      "visibleTextNodes": 12,
+      "width": 1496,
+      "height": 333,
+      "visibleTextNodes": 15,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 838,
-        "height": 533
+        "width": 1480,
+        "height": 317
       }
     },
     {
@@ -1482,16 +1514,16 @@
       "file": "maps/17-artifacts-and-contracts/file-dependencies.md",
       "diagram": 1,
       "title": "构建、检查和安装预检的直接导入",
-      "sourceDigest": "sha256:a9c867faf1bbc20809f977d23968d50dcc7f2ddd6d7f0e84c9b4f8ea97fef10c",
+      "sourceDigest": "sha256:7440f977184f17aed26f1c3cf2a0bcd9ef3bd76abca3f5ad44c2aa71c99a87f4",
       "status": "pass",
-      "width": 1686,
-      "height": 248,
-      "visibleTextNodes": 10,
+      "width": 585,
+      "height": 708,
+      "visibleTextNodes": 12,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1670,
-        "height": 232
+        "width": 569,
+        "height": 692
       }
     },
     {

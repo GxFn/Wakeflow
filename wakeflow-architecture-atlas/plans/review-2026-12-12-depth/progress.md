@@ -20,4 +20,4 @@
 | 14 | [14-evidence](../../maps/14-evidence/file-dependencies.md) | 3 | 区分证据暂存完整性、配置关系与事件前后的恢复 | b12e12d0 |
 | 15 | [15-pod](../../maps/15-pod/file-dependencies.md) | 4 | 对照两段关闭、检查回执和孤立目录的计数口径 | c672ed38 |
 | 16 | [16-observation](../../maps/16-observation/file-dependencies.md) | 5 | 拆分工作区核验和单需求报告，核对空检查列表的来源 | 2843d196 |
-| 17 | [17-artifacts-and-contracts](../../maps/17-artifacts-and-contracts/file-dependencies.md) | 4 | 分离清单自检、候选字节比较和市场条目结构验证 | 本批 |
+| 17 | [17-artifacts-and-contracts](../../maps/17-artifacts-and-contracts/file-dependencies.md) | 4 | 分离清单自检、候选字节比较和市场条目结构验证 | 0ac0a2e4 |

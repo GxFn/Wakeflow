@@ -1,6 +1,6 @@
 # 逐文档进度台账
 
-基线 `095d1466`。下一份从 `maps/17-artifacts-and-contracts/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
+基线 `095d1466`。专题已审完。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
 
 | maps 下路径 | 范围 | 状态 | 源文件 | 提交 |
 | --- | --- | --- | --- | --- |
@@ -77,22 +77,22 @@
 | `15-pod/README.md` | 原页 | 已重审 | `src/capabilities/pod/service.ts`、`src/capabilities/pod/decide.ts`、`src/governance/pod/pod-state.ts` | 0b9ed1ca |
 | `15-pod/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/pod/service.ts`、`src/capabilities/pod/decide.ts`、`src/governance/pod/pod-state.ts` | 0b9ed1ca |
 | `15-pod/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/pod/service.ts`、`src/configuration/wakeflow-config-authority-replacement.ts`、`src/governance/pod/pod-worktree-receipts.ts` | 0b9ed1ca |
-| `16-observation/README.md` | 原页 | 已重审 | `src/capabilities/observation/service.ts`、`src/application/observation/workspace-observation.ts`、`src/application/observation/active-projection-facts.ts` | 本次 |
-| `16-observation/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/observation/service.ts`、`src/application/observation/workspace-observation.ts`、`src/application/observation/active-projection-facts.ts` | 本次 |
-| `16-observation/projection-recovery.md` | 原页 | 已重审 | `src/application/observation/active-projection-refresh.ts`、`src/workspace/active-projection/active-projection.ts`、`src/application/observation/workspace-observation.ts` | 本次 |
-| `16-observation/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/observation/service.ts`、`src/governance/demand/demand-verify-gates.ts`、`src/capabilities/observation/decide.ts` | 本次 |
-| `16-observation/runtime-evidence.md` | 原页 | 已重审 | `src/capabilities/observation/service.ts`、`src/capabilities/observation/decide.ts`、`src/application/observation/window-runtime.ts` | 本次 |
-| `17-artifacts-and-contracts/README.md` | 原页 | 待审 | `tooling/cli.ts` | — |
-| `17-artifacts-and-contracts/ci-and-model-evidence.md` | 原页 | 待审 | `tooling/cli.ts` | — |
-| `17-artifacts-and-contracts/diagnostic-bundles.md` | 原页 | 待审 | `tooling/cli.ts` | — |
-| `17-artifacts-and-contracts/file-dependencies.md` | 原页 | 待审 | `tooling/cli.ts` | — |
-| `17-artifacts-and-contracts/installation-and-runtime-identity.md` | 原页 | 待审 | `tooling/cli.ts` | — |
-| `17-artifacts-and-contracts/lab-and-live-tools.md` | 原页 | 待审 | `tooling/cli.ts` | — |
-| `17-artifacts-and-contracts/lab-business-scenarios.md` | 原页 | 待审 | `tooling/cli.ts` | — |
-| `17-artifacts-and-contracts/maintainer-verification.md` | 原页 | 待审 | `tooling/cli.ts` | — |
-| `17-artifacts-and-contracts/review-copy.md` | 新增 | 待审 | `tooling/cli.ts` | — |
-| `17-artifacts-and-contracts/rounds-and-metrics.md` | 新增 | 待审 | `tooling/cli.ts` | — |
-| `17-artifacts-and-contracts/runtime-call-flow.md` | 新增 | 待审 | `tooling/cli.ts` | — |
-| `17-artifacts-and-contracts/schema-and-validation.md` | 原页 | 待审 | `tooling/cli.ts` | — |
-| `17-artifacts-and-contracts/test-capture-and-receipts.md` | 原页 | 待审 | `tooling/cli.ts` | — |
+| `16-observation/README.md` | 原页 | 已重审 | `src/capabilities/observation/service.ts`、`src/application/observation/workspace-observation.ts`、`src/application/observation/active-projection-facts.ts` | 51ef0c9f |
+| `16-observation/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/observation/service.ts`、`src/application/observation/workspace-observation.ts`、`src/application/observation/active-projection-facts.ts` | 51ef0c9f |
+| `16-observation/projection-recovery.md` | 原页 | 已重审 | `src/application/observation/active-projection-refresh.ts`、`src/workspace/active-projection/active-projection.ts`、`src/application/observation/workspace-observation.ts` | 51ef0c9f |
+| `16-observation/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/observation/service.ts`、`src/governance/demand/demand-verify-gates.ts`、`src/capabilities/observation/decide.ts` | 51ef0c9f |
+| `16-observation/runtime-evidence.md` | 原页 | 已重审 | `src/capabilities/observation/service.ts`、`src/capabilities/observation/decide.ts`、`src/application/observation/window-runtime.ts` | 51ef0c9f |
+| `17-artifacts-and-contracts/README.md` | 原页 | 已重审 | `tooling/artifacts/build-plugin-artifacts.ts`、`tooling/artifacts/plugin-metadata.ts`、`tooling/artifacts/plugin-dependency-closure.ts` | 本次 |
+| `17-artifacts-and-contracts/ci-and-model-evidence.md` | 原页 | 已重审 | `tooling/verification/verify.ts`、`tooling/testing/model-options.ts`、`tooling/verification/export-ci.ts` | 本次 |
+| `17-artifacts-and-contracts/diagnostic-bundles.md` | 原页 | 已重审 | `tooling/diagnostics/bundle.ts`、`tooling/verification/record-io.ts`、`tooling/diagnostics/public-summary.ts` | 本次 |
+| `17-artifacts-and-contracts/file-dependencies.md` | 原页 | 已重审 | `tooling/artifacts/inspect-local-installation.ts`、`tooling/artifacts/check-plugin-artifacts.ts`、`tooling/artifacts/build-plugin-artifacts.ts` | 本次 |
+| `17-artifacts-and-contracts/installation-and-runtime-identity.md` | 原页 | 已重审 | `tooling/artifacts/inspect-local-installation.ts`、`tooling/artifacts/check-plugin-artifacts.ts`、`src/entrypoints/wakeflow-artifact-identity.ts` | 本次 |
+| `17-artifacts-and-contracts/lab-and-live-tools.md` | 原页 | 已重审 | `tooling/lab/lab.ts`、`tooling/live/plan.ts`、`tooling/live/attempts.ts` | 本次 |
+| `17-artifacts-and-contracts/lab-business-scenarios.md` | 原页 | 已重审 | `tooling/lab/lab.ts`、`tooling/lab/workflow.ts`、`tooling/lab/synthetic-host.ts` | 本次 |
+| `17-artifacts-and-contracts/maintainer-verification.md` | 原页 | 已重审 | `tooling/verification/verify.ts`、`tooling/verification/input-identity.ts`、`tooling/testing/test-recording.ts` | 本次 |
+| `17-artifacts-and-contracts/review-copy.md` | 新增 | 已重审 | `tooling/cli.ts`、`tooling/codex/prepare.ts`、`tooling/codex/run.ts` | 本次 |
+| `17-artifacts-and-contracts/rounds-and-metrics.md` | 新增 | 已重审 | `tooling/live/round-check.ts`、`tooling/live/round-facts.ts`、`tooling/live/round-predicates.ts` | 本次 |
+| `17-artifacts-and-contracts/runtime-call-flow.md` | 新增 | 已重审 | `tooling/artifacts/check-plugin-artifacts.ts`、`tooling/artifacts/build-plugin-artifacts.ts`、`tooling/release/check-release-consistency.ts` | 本次 |
+| `17-artifacts-and-contracts/schema-and-validation.md` | 原页 | 已重审 | `tooling/codegen/schema-types.ts`、`tooling/codegen/helper-assets.ts`、`tooling/codegen/refusal-reference.ts` | 本次 |
+| `17-artifacts-and-contracts/test-capture-and-receipts.md` | 原页 | 已删除 | `tooling/cli.ts` | 本次 |
 | `README.md` | 原页 | 待审 | `tooling/atlas/drift.ts` | — |

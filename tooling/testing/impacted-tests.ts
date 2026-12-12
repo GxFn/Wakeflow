@@ -78,6 +78,7 @@ const RESOURCE_EDGES: readonly Readonly<{
     ],
     mention: "agent-text",
   },
+  { pattern: /^tooling\/codex\/assets\//u, owners: [], mention: "tooling/codex/assets" },
   {
     // Claude Code 助手的源文件（`.mjs`，不在静态图里）：经生成模块进入两个资产模块，生成器的测试核对
     // 两者没有漂移；直接导入片段的测试按路径入选。

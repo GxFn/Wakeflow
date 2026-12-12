@@ -826,3 +826,42 @@ node tooling/codegen/open-items-register.mjs check --repo-root .
 `docs/references/open-items.md` 开头“当前开放清单”里两行注释之间的块由 `tooling/codegen/open-items-register.mjs` 生成：按每个条目标题行上的标记（`〔开放｜去处｜层〕`、`〔部分｜去处｜层〕`、`〔已关闭｜依据〕`、`〔宿主约束〕`）数出各状态的条数，按去处的版本次序列出开放与部分的条目，给出各去处的层级占比。`npm run register:build` 重写这一块；`check` 只比较并报出问题，不写盘。门里由 `tests/tooling/codegen/open-items-register.test.ts`（第 0 级）核对：每个条目恰好一个合乎格式的标记，像条目而解析不了的行不放过，编号全表唯一、各节内按次序；去处是当前版本（`assets/release/version.json`）加它的一个批次词、以后的一个版本（不带词）、`1.5.0 之后`、`等真实发生` 或 `搁置`；关闭的带依据（门日志的节、提交、ADR 或 `并入 <编号>`）；生成块与生成结果一致。
 
 版本号升上去之后，排在旧版本的条目会让这条测试不过：收尾时给它们重新排去处，并在工具开头的 `VERSIONS` 与 `BATCHES` 里加新版本与它的批次词。工具是不经编译的 `.mjs`（同 `tooling/build-lock.mjs`），不进制品。登记簿、生成器与版本输入不在静态导入图里，影响选择靠第 14 节的资源边选中这条测试（1.4.12 D0 第 1 部分，gate-log §13.359）。
+
+## 38. 在读受限的副本里运行 Codex
+
+```bash
+npm run --silent wf -- codex prepare --task "<name>" --kind tree --base "<commit>" --prompt "<file>" --brief "<file>" [...] [--tree-patch "<file>"] [--base-patch "<file>"]
+npm run --silent wf -- codex prepare --task "<name>" --kind repo --base "<commit>" --prompt "<file>" --brief "<file>" [...] [--older "<commit>"]
+npm run --silent wf -- codex prepare --task "<name>" --kind read --base "<commit>" --prompt "<file>" --brief "<file>" [...]
+npm run --silent wf -- codex run --task "<name>" --model "<id>" --effort "<level>" [--codex-bin "<path>"]
+npm run --silent wf -- codex sandbox --task "<name>" --command "<shell command>" [--dir "<subdirectory>"] [--codex-bin "<path>"]
+npm run --silent wf -- codex scan --task "<name>" [--commands]
+```
+
+`wf codex` 只供开发时使用，不进插件制品。模型调用由 Codex 服务提供。实际运行需要事先安装 Codex CLI 并登录，工具不代装、不代登录，也不检查安装与登录状态。
+分工、权限配置和沙箱里的实测依据见[多模型协作第 6 节](multi-model-collaboration.md#6-调用与环境codex)。
+
+每个任务占用 `.build/codex/<name>/`，文件留在本机，不提交。命令向标准输出写 `JSON`。
+`prepare` 从 `--base` 指定的提交取文件。已有 `work/` 时拒绝覆盖。
+`prepare` 失败后会保留任务目录，重试前须先手动删除该目录。
+提示写到任务目录的 `prompt.txt`，任务书和附件按原名放在 `work/brief/`，多个文件接在同一个 `--brief` 后。
+提示和文字附件会替换本机路径与代理标识，`.patch` 附件原样复制。固定规则写在 `work/AGENTS.md`。
+
+| `--kind` | `work/` 下的副本 | 用法 |
+| --- | --- | --- |
+| `tree` | `tree/` 与 `base/` | 两边分别可打 `--tree-patch` 与 `--base-patch`。只给 `tree/` 复制依赖、预先构建。 |
+| `repo` | `repo/` | 带依赖、没有远端的独立仓库。缺省只有基线一次提交，给了 `--older` 时先提交旧版，供 `git apply --3way` 使用。 |
+| `read` | `tree/` | 只取提交中的文件，不另复制依赖，不构建，供阅读和写作。 |
+
+`run` 必须指定模型和思考深度。缺少 `prompt.txt` 或 `work/`、已有 `run.json` 时拒绝运行。
+启动前先用 `wfcopy` 权限配置跑一条普通命令。主目录和 `work/` 的上级目录都不能列出，`node` 要能运行，`work/` 里要能建文件。
+有一项不符就返回检查结果，以非零码退出，不调用模型。
+通过后，`codex exec` 在 `work/` 工作。事件、最后一条消息和标准错误分别写入任务目录的 `events.jsonl`、`last-message.md` 和 `stderr.log`。
+`run.json` 记录运行参数、检查结果、起止时刻、分钟数和退出码。`run` 沿用 Codex 的退出码。
+
+`sandbox` 用同一份权限配置在 `work/` 或其下 `--dir` 指定的目录执行一条命令，不调用模型。输出经管道收进 `output`，退出码沿用这条命令的退出码。
+两条命令缺省用当前 Node 安装目录下的 `bin/codex`，也可用 `--codex-bin` 指定。
+
+`scan` 读事件和 `run.json`，列出事件与命令计数、各轮合计用量、耗时、工作目录外的路径和每处 `..` 的上下文。
+它还数打印环境的命令，以及扫描进程中疑似敏感的环境变量值有多少出现在日志里。
+`--commands` 加列截短的命令、退出码和输出长度。报告不列命令输出和会话标识。

@@ -224,6 +224,9 @@ test("agent 文本改动经资源边传播：读取它的模块的导入者与�
     'const SKILL_ROOT = path.join(process.cwd(), "assets", "agent-text", "skills");\n',
   );
   write(root, "assets/agent-text/skills/wakeflow-test/SKILL.md", "# skill\n");
+  const assets = path.join("tooling", "codex", "assets");
+  const prepare = "tests/tooling/codex/prepare.load.test.ts";
+  write(root, prepare, `const rules = "${assets}";\n`);
   git(root, ["add", "."]);
   git(root, ["commit", "-qm", "owners"]);
   deepEqual(selectImpactedTests(root).tests, []);
@@ -243,6 +246,9 @@ test("agent 文本改动经资源边传播：读取它的模块的导入者与�
   });
   equal(selection.fullGateRecommended, false);
   deepEqual(selection.fullGateReasons, []);
+  write(root, "assets/agent-text/skills/wakeflow-test/SKILL.md", "# skill\n");
+  write(root, `${assets}/common.md`, "# rules\n");
+  deepEqual(selectImpactedTests(root).tests, [prepare]);
 });
 
 test("助手源文件改动经资源边传播：两个资产模块与生成器的导入者、直接导入片段的测试入选，不建议完整门", (t) => {

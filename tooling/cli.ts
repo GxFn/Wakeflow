@@ -1,6 +1,10 @@
 import path from "node:path";
 import { summarizeAtlasDrift } from "./atlas/drift.js";
 import { BuildLockError } from "./build-lock.js";
+import { CodexError } from "./codex/error.js";
+import { prepareTask } from "./codex/prepare.js";
+import { runTask, sandboxTask } from "./codex/run.js";
+import { scanTask } from "./codex/scan.js";
 import { collectDiagnosticBundle, inspectDiagnosticBundle } from "./diagnostics/bundle.js";
 import {
   inspectArtifactInstallation,
@@ -117,6 +121,10 @@ npm run wf -- cache refresh --host claude-code [--yes] [--installed DIR] [--cli 
 npm run wf -- test flaky --files tests/path.test.ts [...] --runs N
 npm run wf -- test levels
 npm run wf -- atlas drift
+npm run wf -- codex prepare --task NAME --kind tree|repo|read --base COMMIT --prompt FILE --brief FILE [...] [--tree-patch FILE] [--base-patch FILE] [--older COMMIT]
+npm run wf -- codex run --task NAME --model ID --effort LEVEL [--codex-bin PATH]
+npm run wf -- codex sandbox --task NAME --command COMMAND [--dir SUBDIRECTORY] [--codex-bin PATH]
+npm run wf -- codex scan --task NAME [--commands]
 npm run wf -- scaffold test --for src/path.ts [--apply]
 npm run wf -- scaffold node --section 13.N --title TITLE [--apply]
 npm run wf -- scaffold requirement (--root WORKSPACE | --design DIR) --name NAME --title TITLE [--apply]
@@ -215,6 +223,19 @@ function flags(args: readonly string[]): Map<string, string[]> {
         "--typed",
         "--compare",
         "--time",
+        "--task",
+        "--kind",
+        "--base",
+        "--prompt",
+        "--brief",
+        "--tree-patch",
+        "--base-patch",
+        "--older",
+        "--model",
+        "--effort",
+        "--codex-bin",
+        "--command",
+        "--commands",
       ].includes(key) ||
       values.has(key)
     )
@@ -232,9 +253,11 @@ function flags(args: readonly string[]): Map<string, string[]> {
         "--begin",
         "--end",
         "--time",
+        "--commands",
       ].includes(key)
         ? collected.length !== 0
-        : collected.length === 0 || (key !== "--files" && collected.length !== 1)
+        : collected.length === 0 ||
+          (!["--files", "--brief"].includes(key) && collected.length !== 1)
     )
       invalid();
     values.set(key, collected);
@@ -670,6 +693,67 @@ function runAtlasCommand(action: string | undefined, options: Map<string, string
   return summarizeAtlasDrift(root);
 }
 
+function runCodexCommand(
+  action: string | undefined,
+  options: Map<string, string[]>,
+  root: string,
+  signal?: AbortSignal,
+) {
+  const value = (key: string) => options.get(key)?.[0];
+  const required = (key: string) => value(key) || invalid();
+  const allow = (...keys: string[]) => {
+    if ([...options.keys()].some((key) => key !== "--task" && !keys.includes(key))) invalid();
+  };
+  const task = required("--task");
+  if (task === "." || task === ".." || task.includes("/")) invalid();
+  const directory = path.join(root, ".build/codex", task);
+  if (action === "prepare") {
+    const kind = required("--kind");
+    if (kind !== "tree" && kind !== "repo" && kind !== "read") invalid();
+    const extra =
+      kind === "tree" ? ["--tree-patch", "--base-patch"] : kind === "repo" ? ["--older"] : [];
+    allow("--kind", "--base", "--prompt", "--brief", ...extra);
+    return prepareTask(root, directory, {
+      kind,
+      base: required("--base"),
+      prompt: required("--prompt"),
+      brief: options.get("--brief") ?? invalid(),
+      treePatch: value("--tree-patch"),
+      basePatch: value("--base-patch"),
+      older: value("--older"),
+      // Both plugins' node_modules are tracked and already in the archive.
+      dependencies: ["node_modules"],
+      prebuild: [
+        ["npm", "run", "--silent", "helpers:build"],
+        [
+          "node_modules/.bin/tsc",
+          "-b",
+          "tooling/tsconfig.json",
+          "tests/tsconfig.json",
+          "--pretty",
+          "false",
+        ],
+      ],
+    });
+  }
+  if (action === "scan") {
+    allow("--commands");
+    return scanTask(directory, options.has("--commands"));
+  }
+  const bin = value("--codex-bin");
+  const binary = bin === undefined ? undefined : path.resolve(root, bin);
+  if (action === "run") {
+    allow("--model", "--effort", "--codex-bin");
+    const model = required("--model");
+    return runTask(directory, binary, model, required("--effort"), signal);
+  }
+  if (action === "sandbox") {
+    allow("--command", "--dir", "--codex-bin");
+    return sandboxTask(directory, binary, required("--command"), value("--dir") ?? ".", signal);
+  }
+  invalid();
+}
+
 function runScaffoldCommand(
   action: string | undefined,
   options: Map<string, string[]>,
@@ -1005,6 +1089,7 @@ const COMMANDS: Readonly<Record<string, CommandHandler>> = Object.freeze({
   cache: runCacheCommand,
   test: runTestCommand,
   atlas: runAtlasCommand,
+  codex: runCodexCommand,
   scaffold: runScaffoldCommand,
 });
 
@@ -1032,6 +1117,7 @@ export async function runToolingCli(args: readonly string[], root: string, signa
       | typeof runCacheCommand
       | typeof runTestCommand
       | typeof runAtlasCommand
+      | typeof runCodexCommand
       | typeof runScaffoldCommand
     >
   >;
@@ -1075,6 +1161,7 @@ if (isMainModule(import.meta.url)) {
             error instanceof UsageError
               ? "invalid-arguments"
               : error instanceof LabError ||
+                  error instanceof CodexError ||
                   error instanceof LiveError ||
                   error instanceof CaptureError ||
                   error instanceof BuildLockError ||
@@ -1084,9 +1171,11 @@ if (isMainModule(import.meta.url)) {
                 : "tooling-input-or-execution-unavailable",
         })}\n`,
       );
-      // 整门在别的 Node 上或带着非标准的模型选项被拒绝时说出原因与开关；其余错误不回显输入。
+      // 整门的环境限制和 Codex 任务失败说明原因；其余错误不回显输入。
       process.stderr.write(
-        error instanceof NodePinError || error instanceof ModelOptionsError
+        error instanceof NodePinError ||
+          error instanceof ModelOptionsError ||
+          error instanceof CodexError
           ? `wakeflow tooling: ${error.message}\n`
           : "wakeflow tooling: check arguments and repository inputs; use --help for supported commands.\n",
       );

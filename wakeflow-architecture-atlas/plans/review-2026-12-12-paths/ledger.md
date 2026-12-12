@@ -9,4 +9,5 @@
 | 08 | 重跑范围与静默时间。核对 result-review 的判断与服务、test-step-view、评审决定与测试尝试 Schema、completion-redo 和 decide 两组测试 | 已重审 | 08 对照静默边界、步骤范围和尝试上限 |
 | 10 | 业务时序按交接标出实际工具入口。对照 delivery、result-review、demand 的服务及工具、投递结局与两份评审 Schema、双产品实验、场景链和实验矩阵 | 已重审 | 10 区分参与者、逐步入口与实验回读 |
 | 06 判定图 | 同一目标投递前三代和末代、两种绑定判断。四条边分别核对 deriveRearmBlockers 和 rearm 调用断言 | 已重审 | 06 标出代数用尽和换绑的停止点 |
+| 08 判定图 | 逐条对照 deriveTestAllowedDecisions、deriveTestDecisionBlockers、deriveCompletionQuiet、评审入口及测试用例 | 已重审 | 08 单列全通过后的可选决定与阻塞依据 |
 | 阅读器 | 情境、证据往返、文件索引与移动端 | 待审 | |

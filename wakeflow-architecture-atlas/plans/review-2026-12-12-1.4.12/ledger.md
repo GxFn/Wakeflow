@@ -1,6 +1,6 @@
 # 逐文档进度台账
 
-基线 `095d1466`。下一份从 `maps/07-review-rework-completion/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
+基线 `095d1466`。下一份从 `maps/08-real-environment-testing/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
 
 | maps 下路径 | 范围 | 状态 | 源文件 | 提交 |
 | --- | --- | --- | --- | --- |
@@ -30,15 +30,15 @@
 | `05-tasking-slice/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/tasking/tool.ts`、`src/capabilities/tasking/service.ts`、`src/capabilities/tasking/decide.ts` | 240f8737 |
 | `05-tasking-slice/planning-frontier.md` | 新增 | 已重审 | `src/governance/controller/demand-controller-route.ts`、`src/governance/demand/demand-planning-facts.ts` | 240f8737 |
 | `05-tasking-slice/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/tasking/service.ts`、`src/capabilities/tasking/decide.ts` | 240f8737 |
-| `06-implementation-delivery-review/README.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/capabilities/delivery/decide.ts`、`src/governance/delivery/work-claims.ts` | 本次 |
-| `06-implementation-delivery-review/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/governance/delivery/work-claims.ts`、`src/capabilities/delivery/decide.ts` | 本次 |
-| `06-implementation-delivery-review/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/capabilities/delivery/decide.ts`、`src/kernel/prompt-digest.ts` | 本次 |
-| `06-implementation-delivery-review/state-and-recovery.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/capabilities/delivery/decide.ts` | 本次 |
-| `07-review-rework-completion/README.md` | 原页 | 待审 | `src/capabilities/result-review/service.ts` | — |
-| `07-review-rework-completion/callback-trust-and-review.md` | 原页 | 待审 | `src/capabilities/result-review/service.ts` | — |
-| `07-review-rework-completion/file-dependencies.md` | 原页 | 待审 | `src/capabilities/result-review/service.ts` | — |
-| `07-review-rework-completion/runtime-call-flow.md` | 原页 | 待审 | `src/capabilities/result-review/service.ts` | — |
-| `07-review-rework-completion/state-and-recovery.md` | 原页 | 待审 | `src/capabilities/result-review/service.ts` | — |
+| `06-implementation-delivery-review/README.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/capabilities/delivery/decide.ts`、`src/governance/delivery/work-claims.ts` | 37e4003b |
+| `06-implementation-delivery-review/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/governance/delivery/work-claims.ts`、`src/capabilities/delivery/decide.ts` | 37e4003b |
+| `06-implementation-delivery-review/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/capabilities/delivery/decide.ts`、`src/kernel/prompt-digest.ts` | 37e4003b |
+| `06-implementation-delivery-review/state-and-recovery.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/capabilities/delivery/decide.ts` | 37e4003b |
+| `07-review-rework-completion/README.md` | 原页 | 已重审 | `src/capabilities/result-review/service.ts`、`src/capabilities/result-review/decide.ts`、`src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts` | 本次 |
+| `07-review-rework-completion/callback-trust-and-review.md` | 原页 | 已重审 | `src/capabilities/result-review/service.ts`、`src/capabilities/result-review/decide.ts`、`src/governance/result/target-result-callback.ts` | 本次 |
+| `07-review-rework-completion/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/result-review/service.ts`、`src/capabilities/result-review/decide.ts`、`src/capabilities/result-review/prompt.ts` | 本次 |
+| `07-review-rework-completion/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/result-review/service.ts`、`src/capabilities/result-review/prompt.ts`、`src/governance/result/target-result-callback.ts` | 本次 |
+| `07-review-rework-completion/state-and-recovery.md` | 原页 | 已重审 | `src/capabilities/demand/lifecycle.ts`、`src/capabilities/demand/lifecycle-journal.ts`、`src/capabilities/demand/archive.ts` | 本次 |
 | `08-real-environment-testing/README.md` | 原页 | 待审 | `src/governance/result/test-step-view.ts` | — |
 | `08-real-environment-testing/file-dependencies.md` | 原页 | 待审 | `src/governance/result/test-step-view.ts` | — |
 | `08-real-environment-testing/runtime-call-flow.md` | 原页 | 待审 | `src/governance/result/test-step-view.ts` | — |

@@ -113,6 +113,45 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
     "delivery.after-tmux-server-restart",
     "window.callback-form-preapproved",
   ],
+  "tmux-1.4.12": [
+    "window.switched-routed-to-user",
+    "update.controller-first-busy-window-after-its-result",
+    "text.continue-phrase-recorded-as-nudge",
+    "window.cleared-before-send-quiet-return",
+    "window.absent-before-send-resume-adopted",
+    "window.absent-after-landing-resumed-once",
+    "planning.dependency-gap-and-independent-escalation",
+    "verify.edited-managed-block-left-to-user",
+    "pod.primary-registers-in-order",
+    "pod.controller-claims-and-tests-in-own-pod",
+    "window.checkout-missing",
+    "pod.unsent-withdrawn-before-relaunch",
+    "pod.landed-reprepared-after-replacement",
+    "pod.primary-retires-and-disposes",
+    "choice.manual-kept-through-clear-adopt-relaunch",
+    "window.cleared-holding-work-undo-clear",
+  ],
+  "walk-1.4.12": [
+    "walk.package-check-per-criterion",
+    "walk.implementation-to-test-delivery",
+    "walk.step-evidence-cites-returned-pairs",
+    "walk.wrong-step-way-out",
+    "walk.test-half-read",
+  ],
+  "desktop-1.4.12": [
+    "desktop.update-restore-rereads",
+    "desktop.stale-work-restored-with-continue",
+    "desktop.quick-demand",
+    "desktop.cleared-holding-work",
+    "desktop.cleared-no-work-adopted",
+    "desktop.user-choices-on-relaunch",
+    "desktop.stalled-nudge-and-idle-end",
+    "desktop.pod-primary-registers-in-order",
+    "desktop.pod-controller-claims-and-tests-in-own-pod",
+    "desktop.pod-open-window-missing-checkout",
+    "desktop.pod-landed-reprepared-after-replacement",
+    "desktop.pod-primary-retires-and-disposes",
+  ],
 };
 
 test("each committed round keeps its pinned, unique row ids and the catalogue names each round once", () => {
@@ -175,6 +214,9 @@ test("every predicate of the closed vocabulary is used by a committed row, and a
     "desktop.user-choices-on-relaunch",
     "window.cleared-holding-work-undo-clear",
     "delivery.after-tmux-server-restart",
+    "choice.manual-kept-through-clear-adopt-relaunch",
+    "window.cleared-holding-work-undo-clear",
+    "desktop.user-choices-on-relaunch",
   ]);
 });
 

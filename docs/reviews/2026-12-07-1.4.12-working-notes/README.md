@@ -68,3 +68,6 @@
 | [text-audit2-d.md](./text-audit2-d.md) | 第二轮清查（一）：公开工具与 Schema 的说明对代码——34 条，定在小问题之上的 3 条 | 108 |
 | [text-audit2-e.md](./text-audit2-e.md) | 第二轮清查（二）：拒绝参考对代码——20 条，定在小问题之上的 2 条 | 65 |
 | [text-audit2-verified.md](./text-audit2-verified.md) | 第二轮清查的核实：查 17 条全部成立，5 条高定级里留下 2 条必须改（登记簿 H56） | 46 |
+| [text-audit2-f.md](./text-audit2-f.md) | 第二轮清查（三）：窗口收到的提示与托管文字对代码——10 条，1 条应改 | 43 |
+| [text-audit2-g.md](./text-audit2-g.md) | 第二轮清查（四）：两个 helper 的输出对描述它们的参考——34 条，定在小问题之上的 3 条 | 74 |
+| [text-audit2-verified-fg.md](./text-audit2-verified-fg.md) | 上两份的核实：查 16 条全部成立，留下 2 条应改（登记簿 H57） | 49 |

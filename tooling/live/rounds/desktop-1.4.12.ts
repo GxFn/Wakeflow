@@ -22,7 +22,7 @@ import { defineRound } from "../round-vocabulary.js";
  *
  * A row that needs a dispatch to finish runs with its product window in auto mode.
  * When the same cause blocks two rows in a row, the driver stops and hands back.
- * After a host error the driver says continue to a Controller once, never twice.
+ * After a host error the driver has the owner say continue to a Controller once, never twice.
  * Set the driver and every role to high. Record actual modes, models and effort per window,
  * including after restarts. Compare Controller turn and step times at high with 1.4.11.
  * The shipped default is unobserved. Compare project memory and settings keys before and after.

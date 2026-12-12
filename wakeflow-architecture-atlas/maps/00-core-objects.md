@@ -9,11 +9,11 @@ audience: ["reader", "maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "manual-review"
 testEvidence: "anchored"
-sourcePaths: ["src/governance/delivery/delivery-envelope.ts", "src/governance/demand/demand-acceptance-coverage.ts", "src/governance/demand/model/demand-aggregate-state-lifecycle.ts", "src/governance/demand/model/demand-identity.ts", "src/governance/evidence/managed-evidence-record-reader.ts", "src/governance/result/target-result.ts", "src/governance/review/controller-implementation-review-decision.ts", "src/governance/tasking/task-package.ts", "src/workspace/window-runtime/wakeflow-window-host-binding.ts", "tooling/lab/synthetic-host.ts", "tooling/lab/workflow-context.ts", "tooling/lab/workflow-demand.ts", "tooling/lab/workflow-target.ts", "tooling/lab/workflow-test.ts", "tooling/lab/workflow.ts"]
-schemaPaths: ["src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/demand/demand-identity.schema.json", "src/contracts/schemas/governance/evidence/managed-evidence-manifest.schema.json", "src/contracts/schemas/governance/ledger/requirement-record.schema.json", "src/contracts/schemas/governance/result/target-result-v2.schema.json", "src/contracts/schemas/governance/review/controller-implementation-review-decision.schema.json", "src/contracts/schemas/governance/tasking/task-package.schema.json"]
+sourcePaths: ["src/contracts/vocabulary/wakeflow-target-phases.ts", "src/governance/delivery/delivery-envelope.ts", "src/governance/demand/demand-acceptance-coverage.ts", "src/governance/demand/model/demand-aggregate-state-lifecycle.ts", "src/governance/demand/model/demand-identity.ts", "src/governance/evidence/managed-evidence-record-reader.ts", "src/governance/result/target-result.ts", "src/governance/review/controller-implementation-review-decision.ts", "src/governance/tasking/task-package.ts", "src/workspace/window-runtime/wakeflow-window-host-binding.ts", "tooling/lab/synthetic-host.ts", "tooling/lab/workflow-context.ts", "tooling/lab/workflow-demand.ts", "tooling/lab/workflow-target.ts", "tooling/lab/workflow-test.ts", "tooling/lab/workflow.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-target-result-import-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-target-result-import-result.schema.json", "src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/demand/demand-identity.schema.json", "src/contracts/schemas/governance/evidence/managed-evidence-manifest.schema.json", "src/contracts/schemas/governance/ledger/requirement-record.schema.json", "src/contracts/schemas/governance/result/target-result-v2.schema.json", "src/contracts/schemas/governance/review/controller-implementation-review-decision.schema.json", "src/contracts/schemas/governance/tasking/task-package.schema.json"]
 testPaths: ["tests/capabilities/delivery/service.test.ts", "tests/capabilities/result-review/service-import-and-callback.test.ts", "tests/capabilities/tasking/service.test.ts", "tests/entrypoints/wakeflow-public-mcp-lifecycle.test.ts", "tests/tooling/lab/workflow-matrix.fixture.ts", "tests/tooling/lab/workflow-matrix.manual.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:d15278a9fd56f439442fe288127efb93d937e2a7d751e3e757b958c152e95c8a"
+sourceFingerprint: "sha256:e24bbecdbc910f368e027f16bc113bafa6a0ae803c529742997956298c63ffaf"
 ---
 
 # 一份需求、一次工作和多个目标
@@ -70,15 +70,25 @@ flowchart TB
 | `E-OBJ-04` | P → A | 对应哪条要求 | 实现包的验收锚点持有requirementRef | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，检查虚构条目与错误记录摘要的拒绝 |
 | `E-OBJ-05` | T → E | 凭什么复核 | 报告用成员引用和摘要指向证据，导入时核对 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，经实验驱动复算样本与证据摘要 |
 
-## 三个容易混淆的“完成”
+## 两次 `accepted` 分别接受了什么
 
-| 读到的字段 | 由谁产生 | 还不能由此断定什么 |
-| --- | --- | --- |
-| `outcome.disposition = accepted` | 投递工具按落地证据判定 | 产品是否实现正确 |
-| `report.outcome = completed` | 目标窗口导入的工作报告 | 控制窗口是否已独立接受 |
-| `target.phase = accepted` | 控制窗口记录对实现目标的接受决定 | 其他目标、独立测试和整个 Demand 是否均已完成 |
+只看一个单词，会把送达和验收混在一起。下表从每次工具调用**返回的最外层对象**开始读。换一个时刻，同一份工作能得出的结论就不同。
 
-在这个案例里，Alpha 的验收锚点指向第一条要求。即使它的代码和证据都通过，Beta 也不会因此被接受。真实环境测试模式下，完成时还会按**已接受的测试步骤**检查验收条目的覆盖。
+| 对照情境 | 已知事实 | 可以确定什么 | 继续查证 |
+| --- | --- | --- | --- |
+| 消息送达 | 记录投递结局后，`outcome.disposition` 是 `accepted`。 | **Alpha 收到了任务。** 目标阶段是 `host-effect-accepted`，还没有实现验收结论。 | [第 6 步 · 核对落地](10-end-to-end-business-flow/README.md#E-SEND-06) |
+| 报告导入 | 导入成功，`result.report.outcome` 是 `completed`。 | **产品窗口报告自己做完了。** 控制窗口此时有了可以检查的结果和证据。 | [第 7 步 · 导入报告](10-end-to-end-business-flow/README.md#E-SEND-07) |
+| 实现通过 | 提交实现评审决定后，`target.phase` 是 `accepted`。 | **控制窗口接受了 Alpha 的实现。** 它只覆盖第一条要求，Beta 仍需自己的决定。 | [第 9 步 · 接受实现](10-end-to-end-business-flow/README.md#E-SEND-09) |
+| 测试通过 | 两个仓库都完成了独立检查，测试决定返回的 `target.phase` 是 `test-accepted`。 | **测试目标已被接受。** 本例还要通过完成检查才能归档。 | [测试决定](10-end-to-end-business-flow/README.md#E-TEST-04) · [完成与归档](10-end-to-end-business-flow/README.md#E-TEST-05) |
+
+实际字段可以在 `tests/entrypoints/wakeflow-public-mcp-lifecycle.test.ts#callTool` 中核对。导入请求将报告内容放在 `report.content` 内，返回结果将其放在 `result.report` 内。
+
+### 从 Beta 的 11 查回去
+
+11 是一次运行的输出。要知道它为什么算达标，沿图上两条线分别查。
+
+1. **查要求**　从评审决定找到报告，再经投递信封找到任务包。任务中的 `requirementRef` 同时指明需求记录的摘要、验收章节和条目 `ac-2`。这个条目对应 Beta，输入是 −2、5、8。
+2. **查证据**　从同一报告找到证据成员，按摘要核对内容。实验重新执行该样本，核对数量 3、总和 11，确认记录的文件与复算结果一致。
 
 **案例定位**　`tooling/lab/workflow-target.ts#implementLabProduct` 写入逐条结果，`tooling/lab/workflow-test.ts#testLabProducts` 规划两步检查，`src/governance/demand/demand-acceptance-coverage.ts#readDemandAcceptanceCoverage` 选择最终覆盖口径。合成样例及边界见[业务主线](10-end-to-end-business-flow/README.md)。
 

@@ -25,6 +25,7 @@
  * 筛时成功的行没有责任方）、两个窗口共用一个槽、槽的窗口在判定那一刻不在配置里时未观察（批 R 评审 SF1、SF2、SF3，
  * 第二眼 F1、F4）。落地与归档上的 Demand 量读真投递与真归档，在
  * `tests/tooling/metrics/archive-metrics.load.test.ts` 与 `round-demand.load.test.ts`（lab 的工作区）。
+ * 绑定会话恢复后在下一段再次清空，前一段仍数得到清空接替的会话和原会话的恢复。
  */
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 import {
@@ -147,6 +148,7 @@ const RUNTIME: Readonly<WakeflowHostRuntime> = withCurrentHost(
 const SESSION = {
   controller: "c1c1c1c1-1111-4111-8111-111111111111",
   design: "d1d1d1d1-1111-4111-8111-111111111111",
+  designSuccessor: "d2d2d2d2-2222-4222-8222-222222222222",
   test: "e1e1e1e1-1111-4111-8111-111111111111",
   first: "a1a1a1a1-1111-4111-8111-111111111111",
   cleared: "a2a2a2a2-2222-4222-8222-222222222222",
@@ -961,6 +963,37 @@ test("mark writes markers with read-only snapshots, the typed prompt anchors a s
   equal(reasons[0], "no session-start in the segment");
   equal(reasons[1], `${SAVED_NOT_SUPPORTED} (the status result)`);
   equal(reasons[2], "the row names no Demand");
+});
+
+test("a later clear of the bound session keeps the earlier row's clear successor in the slot (the resume count is the control)", {
+  timeout: 120_000,
+}, async (t) => {
+  const facts = await scenario(t);
+  const cwd = facts.roots.design;
+  const bound = { cwd, sessionId: SESSION.design };
+  const successor = { cwd, sessionId: SESSION.designSuccessor, pid: 40 };
+  // D 的绑定不变。段二里清空后原地恢复，段三里在恢复的进程中再次清空。
+  await hook({ ...bound, event: "SessionEnd", time: "10:41:00", pid: 40, reason: "clear" });
+  await hook({ ...successor, event: "SessionStart", time: "10:41:01", source: "clear" });
+  await hook({ ...successor, event: "SessionEnd", time: "10:42:40", reason: "prompt_input_exit" });
+  await hook({ ...bound, event: "SessionStart", time: "10:42:42", pid: 41, source: "resume" });
+  await hook({ ...bound, event: "SessionEnd", time: "10:55:00", pid: 41, reason: "clear" });
+
+  const judged = await judge(facts, {
+    [SEGMENT.switched]: [
+      { kind: "sessionStarts", slot: "D", source: "clear", count: { atLeast: 1 } },
+      {
+        kind: "sessionStarts",
+        slot: "D",
+        source: "resume",
+        sameConversation: true,
+        count: { atLeast: 1 },
+      },
+    ],
+  });
+  const [clear, resume] = judged.get(SEGMENT.switched) ?? [];
+  equal(clear?.verdict, "passed", clear?.detail);
+  equal(resume?.verdict, "passed", resume?.detail);
 });
 
 test("after a garbled hook record and a dropped usage line, a verdict an unread record could change is not observed and one it could not change stays", {

@@ -21,12 +21,7 @@ import {
   type LiveSnapshotBinding,
   resolveSlotWindow,
 } from "./round-mark.js";
-import type {
-  RoundConfiguredValues,
-  RoundNudge,
-  RoundRuntime,
-  RoundSessionFacts,
-} from "./round-runtime.js";
+import type { RoundConfiguredValues, RoundNudge, RoundRuntime } from "./round-runtime.js";
 import type { LiveRound, LiveRow } from "./round-vocabulary.js";
 
 /**
@@ -46,7 +41,9 @@ import type { LiveRound, LiveRow } from "./round-vocabulary.js";
  *   观察。标记带了驱动者打的那句话的摘要时，起点移到 Controller 槽的会话里、标记之后 120 秒内且早于下一条标记的、
  *   摘要相同的那条提示记录上；否则用驱动者的时刻，回执写明是哪一种。
  * - **槽的会话**：段首与段末绑定的句柄（两条标记的快照），加上运行时清空链上连到它们的会话（链不设步数上限，走过
- *   的不再走，与运行时自 B6 起一样）。手写的标记没有快照时，退回普查的做法：会话第一条记录的工作目录对上窗口的根；
+ *   的不再走，与运行时自 B6 起一样）。每一条链接按那个会话由清空开始的那一刻读（只取到那一刻为止的记录）：运行时
+ *   的索引每个会话只留最近一次清空，答的是"现在"，同一个会话后来再被清空一次，整份记录上就连不回早先那一次了
+ *   （1.4.12 tmux 一轮的 `window.cleared-before-send-quiet-return`）。手写的标记没有快照时，退回普查的做法：会话第一条记录的工作目录对上窗口的根；
  *   Controller 的根上段里有两个会话时、pod 的窗口（它的根在配置里是仓库的主检出）为"会话归属不明"，不猜。
  * - **Demand**：一行点名段里第 n 个开始的，或开始标记之后第 n 个开始的；开始的时刻是它第一条事件的时刻。归档的经
  *   `wf metrics demands` 的读法量（`measureArchivedDemandsWith`），还开着的只有事件。
@@ -106,7 +103,7 @@ export interface CheckFacts {
   readonly records: readonly RuntimeHookRecord[];
   readonly hooksIncomplete: string | null;
   readonly newestRecord: number | null;
-  readonly chainFacts: RoundSessionFacts;
+  readonly predecessorAtClearStart: (sessionId: string) => string | null;
   readonly usage: readonly UsageCall[];
   readonly usageIncomplete: string | null;
   readonly nudges: readonly RoundNudge[];
@@ -216,6 +213,13 @@ export async function readCheckFacts(
   const records = [...inventory.records].sort(
     (left, right) => Date.parse(left.recordedAt) - Date.parse(right.recordedAt),
   );
+  const clearStarts = new Map<string, string>();
+  for (const record of records) {
+    if (record.event === "session-start" && record.startSource === "clear") {
+      clearStarts.set(record.sessionId, record.recordedAt);
+    }
+  }
+  const predecessors = new Map<string, string | null>();
   const newest = records.at(-1);
   const usage = readUsageFiles(workspace);
   const usageLost = usage.dropped + usage.unreadableLines + usage.fullMonthFiles;
@@ -235,7 +239,17 @@ export async function readCheckFacts(
         ? null
         : `the hook records were not read completely (${inventory.unreadable} unreadable${inventory.complete ? "" : ", more than the reader takes"})`,
     newestRecord: newest === undefined ? null : Date.parse(newest.recordedAt),
-    chainFacts: runtime.sessionFacts(records),
+    // 只读到这个会话最近一次由清空开始的时刻，免得前一个会话后来再次清空盖掉当时的链接。
+    predecessorAtClearStart: (sessionId) => {
+      const start = clearStarts.get(sessionId);
+      if (start === undefined) return null;
+      const known = predecessors.get(sessionId);
+      if (known !== undefined) return known;
+      const throughStart = records.filter((record) => record.recordedAt <= start);
+      const predecessor = runtime.sessionFacts(throughStart).links.predecessorOf(sessionId);
+      predecessors.set(sessionId, predecessor);
+      return predecessor;
+    },
     usage: usage.calls,
     usageIncomplete:
       usageLost === 0
@@ -395,7 +409,7 @@ export function segmentsOf(facts: CheckFacts): ReadonlyMap<string, MarkedSegment
 /** 会话与经清空链连到它的会话：往后（清空之后接着它的）与往前（它接着的），走过的不再走，不设步数上限。 */
 function chainedSessions(facts: CheckFacts, handles: ReadonlySet<string>): ReadonlySet<string> {
   const sessions = new Set(handles);
-  const predecessorOf = facts.chainFacts.links.predecessorOf;
+  const predecessorOf = facts.predecessorAtClearStart;
   const reaches = new Map<string, boolean>();
   const reachesHandle = (start: string): boolean => {
     const walked: string[] = [];

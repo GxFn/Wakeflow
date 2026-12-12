@@ -1,109 +1,77 @@
 ---
-diagramId: ts-15-pod-overview
-viewType: vertical-slice
-truthKind: in-progress-worktree
-reviewDepth: L5
-verifiedAt: 2026-10-03
-baselineCommit: d8fafff33919c728e3a9b91ec04aa50ec5e07f0c
-testEvidence: anchored
-audience:
-  - maintainer
-  - reviewer
-documentationOwner: Wakeflow Architecture Atlas
-generatedBy: manual-review
-sourcePaths:
-  - src/capabilities/pod/decide.ts
-  - src/capabilities/pod/service.ts
-  - src/governance/pod/pod-state.ts
-  - src/kernel/pod-worktree-receipts.ts
-schemaPaths:
-  - src/contracts/schemas/configuration/wakeflow-config.schema.json
-  - src/contracts/schemas/entrypoints/wakeflow-pod-request.schema.json
-  - src/contracts/schemas/entrypoints/wakeflow-pod-result.schema.json
-testPaths:
-  - tests/capabilities/demand/pod-concurrency.test.ts
-  - tests/capabilities/pod/service.test.ts
-refreshTriggers:
-  - src/capabilities/pod/decide.ts
-  - src/capabilities/pod/service.ts
-  - src/governance/pod/pod-state.ts
-  - src/kernel/pod-worktree-receipts.ts
-sourceFingerprint: sha256:b0854b5e7f87716c92f9860288ce2e18f5a224659e6d8daed4fa14220da7742f
+diagramId: "ts-15-readme"
+viewType: "vertical-slice"
+truthKind: "current-code"
+reviewDepth: "L2"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
+documentationOwner: "Wakeflow Architecture Atlas"
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/capabilities/demand/service.ts", "src/capabilities/pod/decide.ts", "src/capabilities/pod/service.ts", "src/configuration/wakeflow-config-authority-snapshot.ts", "src/governance/pod/pod-state.ts"]
+schemaPaths: ["src/contracts/schemas/configuration/wakeflow-config.schema.json", "src/contracts/schemas/entrypoints/wakeflow-pod-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-pod-result.schema.json"]
+testPaths: ["tests/capabilities/pod/decide.test.ts", "tests/capabilities/pod/service.test.ts", "tests/entrypoints/wakeflow-caller-pod.test.ts"]
+refreshTriggers: []
+sourceFingerprint: "sha256:8bdb4c8f03690ab12429f8a5ada734ed0c199362e26785b8954abd2de2b80996"
 ---
 
-# Pod：配置合同、窗口组与执行位置
+# Pod 配置何时就绪
 
-> 核验于 2026-10-03，基线 `d8fafff` 加当前未提交工作树。图表达实际源码分支，未提交实现标为进行中；不把开发阶段计划当作运行事实。来源与测试锚点按本文精确范围列出。
-
-Pod是配置中的完整执行窗口组与每仓库worktree意图。Wakeflow创建的是配置合同；Agent再创建宿主窗口和检出，并由endpoint验证后登记回执。运行状态由现有事实派生，不新增Pod状态文件。
-
-## Pod创建的真实调用链
+创建只写配置和窗口意图。是否就绪还要看绑定与产品检出。
 
 ```mermaid
 flowchart TB
-  accTitle: Pod创建的真实调用链
-  accDescr: 效果外壳计算创建计划，apply先在工作区独占范围打开上下文，再在Pod短锁中重验配置和计划，再CAS追加完整窗口组与worktree意图。
-  a["wakeflow_pod：create intent"]
-  p["derivePodId／窗口模板／worktree意图"]
-  v["preview：摘要与当前视图"]
-  l["apply：exclusive内取得Pod短锁"]
-  c["锁内config current＋重算plan"]
-  w["配置CAS增加open Pod及窗口"]
-  r["重建窗口／活动投影并读当前facts"]
-  a -->|"E-PODMAIN-01 程序和幂等键确定身份"| p
-  p -->|"E-PODMAIN-02 名称、仓库及重放守卫"| v
-  v -->|"E-PODMAIN-03 相同计划摘要才进入apply"| l
-  l -->|"E-PODMAIN-04 锁内再复验避免占用竞态"| c
-  c -->|"E-PODMAIN-05 通过才replaceConfig"| w
-  w -->|"E-PODMAIN-06 观察决定creating或ready与next"| r
+  accTitle: Pod 配置何时就绪
+  accDescr: 创建只写配置和窗口意图。
+  subgraph G0["① 入口"]
+    A["创建计划"]
+    B["窗口清单"]
+  end
+  subgraph G1["② 处理"]
+    C["工作树意图"]
+    D["建立配置"]
+  end
+  subgraph G2["③ 结果"]
+    E["实际观察"]
+    F["[视图]状态"]
+  end
+  A -->|"E-1501-01 派生"| B
+  A -->|"E-1501-02 指定工作树"| C
+  A -->|"E-1501-03 交付计划"| D
+  D -->|"E-1501-04 刷新读取"| E
+  E -->|"E-1501-05 计算"| F
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| Pod | controller、design、test各一，加每配置仓库一个product窗口。 |
-| primary | 名称main的主Pod；模板来源，不允许close。 |
-| 意图 | 建议worktree名称和执行位置合同，尚不是已存在检出的证据。 |
-| 短锁 | 内层按podId复验；外层exclusive范围覆盖配置变更，两者都不持锁等待Agent或宿主动作。 |
+配置中的 open 与 closing 表示生命周期。创建中、就绪、关闭中、满足关闭条件的状态由观察推导。建立工作树和处置分支由外部执行。
 
-### 节点与源码定位
-
-| 节点 | 文件 / 符号 | 职责 |
-| --- | --- | --- |
-| a | `src/capabilities/pod/service.ts#executePodRequest` | wakeflow_pod：create intent |
-| p | `src/capabilities/pod/decide.ts#derivePodWindows` | derivePodId／窗口模板／worktree意图 |
-| v | `src/capabilities/pod/service.ts#planCreate` | preview：摘要与当前视图 |
-| l | `src/capabilities/pod/service.ts#applyPod` | 工作区exclusive内的Pod短锁 |
-| c | `src/capabilities/pod/service.ts#applyPod` | 锁内config current＋重算plan |
-| w | `src/capabilities/pod/service.ts#applyCreate` | 配置CAS增加open Pod及窗口 |
-| r | `src/capabilities/pod/service.ts#currentViews` | 重建窗口／活动投影并读当前facts |
-
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系依据 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-PODMAIN-01 | `src/capabilities/pod/service.ts#planCreate` | `tests/capabilities/pod/service.test.ts#executePodRequest` | 程序和幂等键确定身份 |
-| E-PODMAIN-02 | `src/capabilities/pod/service.ts#planCreate` | `tests/capabilities/pod/service.test.ts#executePodRequest` | 名称、仓库及重放守卫 |
-| E-PODMAIN-03 | `src/capabilities/pod/service.ts#executePodRequest` | `tests/capabilities/pod/service.test.ts#executePodRequest` | 相同计划摘要才进入apply |
-| E-PODMAIN-04 | `src/capabilities/pod/service.ts#applyPod` | `tests/capabilities/demand/pod-concurrency.test.ts#executePodRequest` | 锁内再复验避免占用竞态 |
-| E-PODMAIN-05 | `src/capabilities/pod/service.ts#applyPodLocked` | `tests/capabilities/pod/service.test.ts#executePodRequest` | 通过才replaceConfig |
-| E-PODMAIN-06 | `src/capabilities/pod/service.ts#assembleResult` | `tests/capabilities/pod/service.test.ts#executePodRequest` | 观察决定creating或ready与next |
+| A | `src/capabilities/pod/service.ts#planCreate` | 创建计划 | 以输入和主 Pod 模板生成计划 |
+| B | `src/capabilities/pod/decide.ts#derivePodWindows` | 窗口清单 | 复制控制、设计、测试及各仓库的产品窗口 |
+| C | `src/capabilities/pod/decide.ts#derivePodWorktrees` | 工作树意图 | 从产品窗口派生仓库与建议名称 |
+| D | `src/capabilities/pod/service.ts#applyCreate` | 建立配置 | 替换拓扑和 Pod 配置 |
+| E | `src/capabilities/pod/service.ts#loadPodFacts` | 实际观察 | 聚合各宿主绑定和检出回执 |
+| F | `src/governance/pod/pod-state.ts#derivePodState` | 【视图】状态 | 按配置、绑定、检出位置和代际算状态 |
 
-## 谁拥有哪种事实
+### 逐边证据
 
-| 对象 | 写入/观察位置 | 消费者 | 约束 |
-| --- | --- | --- | --- |
-| lifecycle open/closing与分支处置 | Config权威CAS | 创建Demand、关闭、观察 | 只有这两种生命周期存入配置 |
-| 窗口Binding | endpoint登记表 | Pod视图 | 同窗口当前代际 |
-| Worktree receipt | 私有宿主Pod目录 | state、evidence、任务说明 | 来自已区分的执行根与Git指针核对；Codex项目会话cwd不直接充当检出 |
-| creating/ready/closing/closed | `src/governance/pod/pod-state.ts#derivePodState` | status与Pod返回结果 | 纯派生，不另存状态 |
-| 检出是否存在 | `src/kernel/pod-worktree-receipts.ts#worktreeCheckoutPresent` | close-complete与status | 当前目录及.git指针文件，不是Git清洁或合并证明 |
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-1501-01` | A → B | 派生 | 每个仓库取主 Pod 的第一个产品窗口模板 | `tests/capabilities/pod/decide.test.ts#derivePodWindows`，验证单仓派生窗口和稳定身份 |
+| `E-1501-02` | A → C | 指定工作树 | 只有根为仓库的产品窗口生成工作树意图 | 间接覆盖：`tests/capabilities/pod/service.test.ts#POD_TOOL`，驱动计划、幂等应用、工作树握手及跨宿主关闭 |
+| `E-1501-03` | A → D | 交付计划 | 同程序同幂等键复用身份，保留名 main 和新建重名被拒 | 间接覆盖：`tests/capabilities/pod/service.test.ts#POD_TOOL`，驱动计划、幂等应用、工作树握手及跨宿主关闭 |
+| `E-1501-04` | D → E | 刷新读取 | 结果通过 currentViews 重读配置及窗口事实 | 间接覆盖：`tests/capabilities/pod/service.test.ts#POD_TOOL`，驱动计划、幂等应用、工作树握手及跨宿主关闭 |
+| `E-1501-05` | E → F | 计算 | 全部已绑定且每个工作树检出在场、代际吻合才为 ready | `tests/capabilities/pod/decide.test.ts#derivePodState`，比较回执代际、检出及关闭状态 |
 
-create同program/idempotencyKey重放同Pod；同键改名阻塞。name main保留、存活Pod重名阻塞、无仓库阻塞。完整窗口组从primary模板派生，每仓库选第一个product模板。
+创建 Demand 的 `src/capabilities/demand/service.ts#requestedPod` 按显式指定、已识别 Controller 所属 Pod、主 Pod 取值。调用者须仍在配置中。见 `tests/entrypoints/wakeflow-caller-pod.test.ts#connectCaller` 对比换调用者引起的计划漂移。
 
-Pod apply/recover显式声明 `mutationScope: exclusive`，与普通shared运行操作互斥。宿主窗口创建、实际worktree删除与分支处置判断仍是Agent责任。技能中的“main Controller调用”未进入线上调用者身份认证，不应画成服务端权限检查。
+## 合同定位
 
-## 继续阅读
+- `src/contracts/schemas/configuration/wakeflow-config.schema.json`
+- `src/contracts/schemas/entrypoints/wakeflow-pod-request.schema.json`
+- `src/contracts/schemas/entrypoints/wakeflow-pod-result.schema.json`
 
-[文件导入](./file-dependencies.md) · [运行分支](./runtime-call-flow.md) · [本模块总览](./README.md) · [全局入口](../README.md) · [本轮增量审阅](../../plans/review-2026-10-03/coordination.md) · [前轮完整审阅](../../plans/review-2026-10-02/coordination-evidence.md)
+[图谱目录](../README.md) · [配置、窗口和检出各自的依赖](./file-dependencies.md) · [从关闭意向到移除配置](./runtime-call-flow.md) · [配置与工作区](../03-configuration-workspace/README.md) · [业务接力](../10-end-to-end-business-flow/README.md) · [执行端点](../12-endpoint/README.md) · [观察与投影](../16-observation/README.md)

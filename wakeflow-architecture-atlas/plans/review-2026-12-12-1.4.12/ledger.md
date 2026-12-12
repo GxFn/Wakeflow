@@ -1,6 +1,6 @@
 # 逐文档进度台账
 
-基线 `095d1466`。下一份从 `maps/15-pod/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
+基线 `095d1466`。下一份从 `maps/16-observation/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
 
 | maps 下路径 | 范围 | 状态 | 源文件 | 提交 |
 | --- | --- | --- | --- | --- |
@@ -70,13 +70,13 @@
 | `13-requirement/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/requirement/service.ts`、`src/capabilities/requirement/decide.ts`、`src/governance/ledger/requirement-board.ts` | 350f2417 |
 | `13-requirement/privacy-preview.md` | 原页 | 已重审 | `src/capabilities/requirement/service.ts`、`src/capabilities/requirement/decide.ts` | 350f2417 |
 | `13-requirement/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/requirement/service.ts`、`src/governance/ledger/ledger-authority-store.ts`、`src/governance/ledger/ledger-record-publisher.ts` | 350f2417 |
-| `14-evidence/README.md` | 原页 | 已重审 | `src/capabilities/evidence/service.ts`、`src/governance/evidence-publication/managed-evidence-capture-planning-service.ts`、`src/governance/evidence-publication/managed-evidence-publication-application-service.ts` | 本次 |
-| `14-evidence/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/evidence/service.ts`、`src/governance/evidence-publication/managed-evidence-capture-planning-service.ts`、`src/governance/evidence-publication/managed-evidence-publication-application-service.ts` | 本次 |
-| `14-evidence/privacy-and-source-consistency.md` | 原页 | 已重审 | `src/governance/evidence-publication/managed-evidence-capture-planning-service.ts` | 本次 |
-| `14-evidence/runtime-call-flow.md` | 原页 | 已重审 | `src/governance/evidence-publication/managed-evidence-publication-application-service.ts`、`src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts` | 本次 |
-| `15-pod/README.md` | 原页 | 待审 | `src/capabilities/pod/service.ts` | — |
-| `15-pod/file-dependencies.md` | 原页 | 待审 | `src/capabilities/pod/service.ts` | — |
-| `15-pod/runtime-call-flow.md` | 原页 | 待审 | `src/capabilities/pod/service.ts` | — |
+| `14-evidence/README.md` | 原页 | 已重审 | `src/capabilities/evidence/service.ts`、`src/governance/evidence-publication/managed-evidence-capture-planning-service.ts`、`src/governance/evidence-publication/managed-evidence-publication-application-service.ts` | 1f8443a9 |
+| `14-evidence/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/evidence/service.ts`、`src/governance/evidence-publication/managed-evidence-capture-planning-service.ts`、`src/governance/evidence-publication/managed-evidence-publication-application-service.ts` | 1f8443a9 |
+| `14-evidence/privacy-and-source-consistency.md` | 原页 | 已重审 | `src/governance/evidence-publication/managed-evidence-capture-planning-service.ts` | 1f8443a9 |
+| `14-evidence/runtime-call-flow.md` | 原页 | 已重审 | `src/governance/evidence-publication/managed-evidence-publication-application-service.ts`、`src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts` | 1f8443a9 |
+| `15-pod/README.md` | 原页 | 已重审 | `src/capabilities/pod/service.ts`、`src/capabilities/pod/decide.ts`、`src/governance/pod/pod-state.ts` | 本次 |
+| `15-pod/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/pod/service.ts`、`src/capabilities/pod/decide.ts`、`src/governance/pod/pod-state.ts` | 本次 |
+| `15-pod/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/pod/service.ts`、`src/configuration/wakeflow-config-authority-replacement.ts`、`src/governance/pod/pod-worktree-receipts.ts` | 本次 |
 | `16-observation/README.md` | 原页 | 待审 | `src/capabilities/observation/service.ts` | — |
 | `16-observation/file-dependencies.md` | 原页 | 待审 | `src/capabilities/observation/service.ts` | — |
 | `16-observation/projection-recovery.md` | 原页 | 待审 | `src/capabilities/observation/service.ts` | — |

@@ -664,7 +664,7 @@ function rewriteArticleLinks(item: FlowDocument): void {
     const [file, fragment] = href.split("#", 2);
     if (file?.endsWith(".md")) {
       const id = resolveDocumentLink(item.id, file);
-      if (id !== null) anchor.href = documentRoute(id) + (fragment ? `?anchor=${encodeURIComponent(fragment)}` : "");
+      if (id !== null) anchor.href = documentRoute(id) + (fragment ? `?anchor=${encodeURIComponent(decodeRoutePart(fragment))}` : "");
     } else if (file !== undefined && /\.(?:json|png|mjs)$/u.test(file)) {
       const base = item.id.startsWith("plans/") ? `/${item.id}` : `/maps/${item.id}`;
       const resolved = new URL(file, `http://atlas.invalid${base}`).pathname;

@@ -56,9 +56,18 @@ flowchart TB
 | --- | --- | --- | --- | --- |
 | `E-1003-01` | Q → R | 经应用进入 | 请求准入后执行变更守卫，apply 比较摘要才进 runSteps | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
 | `E-1003-02` | R → P | 预览并发布 | 比对可认领状态，发布确认后的生成文档 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
-| `E-1003-03` | R → K | 核实认领 | 有已有认领时读取实际 Demand 的 Pod，与计划不同即停止 | 间接覆盖：`tests/entrypoints/wakeflow-caller-pod-replay.test.ts#quickApply`，以跨 Pod 认领与原 Pod 重放比较停止位置 |
+| `E-1003-03` | R → K | 核实认领 | 已有认领时读取实际 Demand 的 Pod，与计划不同即停止 | 间接覆盖：`tests/entrypoints/wakeflow-caller-pod-replay.test.ts#quickApply`，以跨 Pod 认领与原 Pod 重放比较停止位置 |
 | `E-1003-04` | R → C | 规划 | 传内层幂等键和生成任务包 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
 | `E-1003-05` | R → D | 准备 | 将新目标及准备结果写入进度，不替调用者发送 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
+
+## 四步之间传递的内容
+
+1. **发布。** 外层先比较快速计划摘要。进入四步后，发布工具还要用带确认信息的文档单独预览，真正发布使用内层返回的计划摘要。
+2. **认领。** 看板已有认领时，读取该次工作实际所属的 Pod。与当前计划相符才返回已有身份，否则停止在认领步骤。没有已有认领时才创建 Demand。
+3. **规划。** 计划步骤和准备步骤使用不同的幂等键。规划请求给出的预期修订固定为 1，对应刚完成认领。重放依靠[先查键、再比修订](../04-governance-event-sourcing/runtime-call-flow.md)找回旧提交。
+4. **准备。** 预期修订取规划返回的 `event.streamRevision`。成功只到 `prepared`，发送和记录结局由后续步骤负责。
+
+`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand` 中的原样重试依次返回 `current`、`current`、`idempotent`、`idempotent`。同一测试在两次变更检查后让制品过期，随后得到 `stoppedAt = plan`。前两步仍各有回执，规划为 `refused`，准备没有执行。这里没有一次覆盖四个步骤的整体回滚。
 
 ## 合同定位
 

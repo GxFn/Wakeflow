@@ -18,28 +18,34 @@ sourceFingerprint: "sha256:cc3c28586e058e3483d21c2587c61bf775c70bb34944a0a1f680a
 
 # 快速需求直接复用的工具
 
-入口跨切片导入已登记的工具，内层仍执行各自的合同。
+四条文件边对应五个工具值。发布与查看板来自同一个模块，创建 Demand、规划任务、准备投递来自另外三个模块。**四步是业务进度，四条边是文件关系。** 例如重放时，认领步骤能读到已有认领，并不总会再次调用创建工具。
 
 ```mermaid
 flowchart TB
   accTitle: 快速需求直接复用的工具
-  accDescr: 入口跨切片导入已登记的工具，内层仍执行各自的合同。
-  subgraph G0["共享源码"]
+  accDescr: 快速需求在入口层组合已登记的工具，同一需求模块同时导出发布与查板两个值。
+  subgraph ROOTS["快速需求组合入口"]
     Q["[源码] Q 快速需求 · wakeflow-public-mcp-quick-demand.ts"]
+  end
+  subgraph DOMAIN["需求与工作"]
     A["[源码] A [智能体]设计发布 · tool.ts"]
     B["[源码] B [智能体]控制者认领 · tool.ts"]
+  end
+  subgraph SHARED["规划与许可"]
     C["[源码] C 规划 · tool.ts"]
     D["[源码] D [计划]准备投递 · tool.ts"]
   end
-  Q -->|"E-1002-01 导入"| A
-  Q -->|"E-1002-02 导入"| B
-  Q -->|"E-1002-03 导入"| C
-  Q -->|"E-1002-04 导入"| D
+  Q -->|"E-1002-01 导入值"| A
+  Q -->|"E-1002-02 导入值"| B
+  Q -->|"E-1002-03 导入值"| C
+  Q -->|"E-1002-04 导入值"| D
 ```
 
 ### 本图术语说明
 
-箭头只表示直接模块引用，含类型。节点编号区分同名文件。按本题折叠未展开的公共模块与生成文件，[完整 TS 邻接表](../../plans/review-2026-12-12-1.4.12/import-graph.json)保留其余内部边。测试列说明所用行为入口，导入本身由 SWC 解析。
+快速需求在入口层组合已登记的工具，同一需求模块同时导出发布与查板两个值。入口调用工具的 run 方法，内层仍执行自己的合同和变更检查。图中没有发送宿主消息的依赖。
+
+图中只保留这条路径涉及的直接引用。图上的**值**包括函数、类和常量，**类型**只参与编译检查。文件箭头不表示调用次序。表中列出导入成员，测试列标明相邻行为的断言。 [完整静态引用](../../plans/review-2026-12-12-1.4.12/import-graph.json)
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
@@ -53,10 +59,10 @@ flowchart TB
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-1002-01` | Q → A | 导入 | 直接引用 `INSPECT_BOARD_TOOL, PUBLISH_REQUIREMENT_TOOL` | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
-| `E-1002-02` | Q → B | 导入 | 直接引用 `CREATE_DEMAND_TOOL` | 间接覆盖：`tests/entrypoints/wakeflow-caller-pod-replay.test.ts#quickApply`，以跨 Pod 认领与原 Pod 重放比较停止位置 |
-| `E-1002-03` | Q → C | 导入 | 直接引用 `PLAN_TARGET_TASK_TOOL` | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
-| `E-1002-04` | Q → D | 导入 | 直接引用 `PREPARE_DELIVERY_TOOL` | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
+| `E-1002-01` | Q → A | 导入值 | 同一模块提供预览及发布入口，也提供读取已认领包的入口。值　`INSPECT_BOARD_TOOL`、`PUBLISH_REQUIREMENT_TOOL` | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
+| `E-1002-02` | Q → B | 导入值 | 没有可复用认领时创建工作，已有认领时另查它所在的 Pod。值　`CREATE_DEMAND_TOOL` | 间接覆盖：`tests/entrypoints/wakeflow-caller-pod-replay.test.ts#quickApply`，以跨 Pod 认领与原 Pod 重放比较停止位置 |
+| `E-1002-03` | Q → C | 导入值 | 规划使用由快速计划摘要派生的步骤键。值　`PLAN_TARGET_TASK_TOOL` | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
+| `E-1002-04` | Q → D | 导入值 | 准备使用独立的步骤键和本次规划事件修订。值　`PREPARE_DELIVERY_TOOL` | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
 
 ## 合同定位
 

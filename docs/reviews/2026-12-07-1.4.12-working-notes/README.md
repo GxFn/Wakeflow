@@ -65,3 +65,6 @@
 | [text-sweep-verified-c.md](./text-sweep-verified-c.md) | 发货文字清查的核实（三）：Design、Target、Test、命令与 README，附第一次读的人的通读 9 条——33 条都成立 | 241 |
 | [text-sweep-second-look.md](./text-sweep-second-look.md) | 发货文字修改之后的复看：108 条全部改到，再改一处落地 | 120 |
 | [w-rounds-review.md](./w-rounds-review.md) | W 批三份现场一轮的行文件的独立评审：1 处必须改、3 处应改，改四处落地 | 123 |
+| [text-audit2-d.md](./text-audit2-d.md) | 第二轮清查（一）：公开工具与 Schema 的说明对代码——34 条，定在小问题之上的 3 条 | 108 |
+| [text-audit2-e.md](./text-audit2-e.md) | 第二轮清查（二）：拒绝参考对代码——20 条，定在小问题之上的 2 条 | 65 |
+| [text-audit2-verified.md](./text-audit2-verified.md) | 第二轮清查的核实：查 17 条全部成立，5 条高定级里留下 2 条必须改（登记簿 H56） | 46 |

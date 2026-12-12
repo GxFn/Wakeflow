@@ -11,30 +11,48 @@ generatedBy: "manual-review"
 testEvidence: "anchored"
 sourcePaths: ["src/application/observation/active-projection-refresh.ts", "src/capabilities/delivery/decide.ts", "src/capabilities/result-review/decide.ts", "src/governance/demand/demand-append.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts", "src/governance/result/target-result-callback.ts", "src/hosts/claude-code/claude-code-host.ts", "src/hosts/codex/codex-host.ts"]
 schemaPaths: ["src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/demand/demand-event-sourcing-snapshot.schema.json", "src/contracts/schemas/governance/demand/demand-event-stream-commit.schema.json", "src/contracts/schemas/governance/result/target-result-v2.schema.json"]
-testPaths: ["tests/application/observation/active-projection-facts.test.ts", "tests/capabilities/delivery/decide.test.ts", "tests/capabilities/result-review/completion-after-replace.test.ts", "tests/governance/demand/demand-append.test.ts"]
+testPaths: ["tests/application/observation/active-projection-facts.test.ts", "tests/capabilities/delivery/decide.test.ts", "tests/capabilities/result-review/completion-after-replace.test.ts", "tests/capabilities/tasking/service.test.ts", "tests/governance/demand/demand-append.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:7ef5c08040a8ca610b9fbc414bbfb8ce676cb1884c7e44bc69e4509e1e868c23"
+sourceFingerprint: "sha256:584cb23554c4e3fb214ee3105dc3515f747bb187f509f7f8762e578044274702"
 ---
 
 # 四个设计取舍如何影响一次交付
 
-设计理由可以从具体的失败情形看出来。以下四个问题都能在现有代码和测试中找到不同输入对应的不同处理。
+回到 Alpha 的任务。消息已经发出，产品窗口提交了报告，控制窗口却没有收到答复。**哪一步已经生效，哪一步还缺证据？** 下面每次只改变一个条件，看结论如何变化。各分支来自实现和测试，双产品实验只走其中的成功路径。
 
-## 1　谁能确认“做完了”
+## 1　同样说发送成功，为什么结论不同
 
-产品窗口最了解自己做过的事，控制窗口掌握整项需求。两者分开后，报告可以提交，接受仍要经过独立检查。即使回调消息丢失，控制窗口也能从已有结果开始评审。换了会话以后，新会话的一次停止不能证明旧报告已经完成。
+先限定为第一次记录投递结局，没有控制窗口对旧结局的显式处理。服务读目标会话在许可签发后的记录，还会看这条宿主路线是否能用发送返回证明送达。
 
-[完成与回调的两种观察](07-review-rework-completion/callback-trust-and-review.md) · [由谁记录判断](07-review-rework-completion/README.md)
+| 对照情境 | 已知事实 | 可以确定什么 | 继续查证 |
+| --- | --- | --- | --- |
+| 只有发送返回 | Claude Code 返回发送成功，有返回摘要，但目标会话中没有匹配的提示记录。 | **落地仍不确定。** 两条 Claude Code 路线都不把发送返回当作送达证明。此时也不能断定消息未发出。 | [证据不足时的处置](06-implementation-delivery-review/runtime-call-flow.md#E-LAND-06) |
+| 改用 Codex | 同样没有匹配的提示记录，Codex 这次发送成功，且有发送返回摘要。 | **投递已送达。** 这条路线接受发送返回作为依据，证据类型为 `host-send-return`。 | [读取返回摘要](06-implementation-delivery-review/runtime-call-flow.md#E-LAND-05) |
+| 提示文字变化 | 目标会话的提示摘要对不上，但记录里保留了这次许可的标识。 | **仍能确认送达。** 代码用许可标识认出这次投递，记为 `hook-record-identity`。若另有摘要一致的记录，优先采用它。 | [摘要与许可标识](06-implementation-delivery-review/runtime-call-flow.md#E-LAND-01) |
+| 发送前就失败 | 没有匹配的落地记录，宿主调用在触碰目标会话前已失败。 | **这次没有发出。** 工具记录 `rejected-before-send`。这和无法证明送达是两种不同的结局。 | [何时可以换代](06-implementation-delivery-review/state-and-recovery.md#E-0651-08) |
 
-## 2　消息发出去了，为什么还要记结局
+## 2　换了会话，谁能证明原来的工作已结束
 
-许可写明允许发送的内容和目标。宿主调用返回时，消息是否已经到达仍取决于路线。Claude Code 读取目标会话的提示记录，Codex 还支持有摘要的成功发送返回。证据不够时保留“不确定”，这样就能把**没有看见**和**能够确定未发出**分开处理。
+假设 Alpha 的报告已经导入，产品窗口随后换了会话。此时检查的是**原来执行任务的会话**。结束记录必须不早于报告时间。
 
-[投递判据](06-implementation-delivery-review/runtime-call-flow.md) · [何时可以换代](06-implementation-delivery-review/state-and-recovery.md)
+- **旧会话留下了结束记录。** 旧会话的 `stop`、`turn-complete` 或 `session-end` 都能确认完成。控制窗口仍要独立核对报告和证据，再记录决定。
+- **只有新会话停了下来。** 它只能说明新会话结束了这一轮。旧报告的完成状态为 `session-replaced`，接受请求被拒。对应测试里，控制窗口记录返工，新会话重新提交并结束后才接受。
 
-## 3　任务已经提交，但控制窗口没收到答复
+还有一种消息常被混淆。**回调**通知控制窗口有报告可看。回调送达证明的是提醒已到达控制窗口，工作是否完成要看产品窗口一侧的记录。
 
-如果按最新进度直接拒绝旧修订，已经成功的调用也无法找回自己的回执。Wakeflow 先看这是不是同一次操作，再决定是否需要对当前状态做新判断。
+[对照两边的会话](07-review-rework-completion/callback-trust-and-review.md#E-0704-02) · [由谁记录判断](07-review-rework-completion/README.md)
+
+## 3　规划已经提交，答复却没回来
+
+再往前看一步。规划请求已写进历史，但返回下一步信息时出错。调用方看到的是失败，如果再提交一次，系统怎么认出这件事已经做过？
+
+**幂等键**标识一次操作，**请求摘要**区分内容，**流修订**代表调用方所依据的历史位置。追加命令先查键，再决定是否检查修订。
+
+| 对照情境 | 已知事实 | 可以确定什么 | 继续查证 |
+| --- | --- | --- | --- |
+| 原样重试 | 同一份工作、同一个键，请求摘要一致，原提交的首个事件也属于当前工具。 | **找回原提交。** 即使历史已推进，也只重放原回执。规划服务测试在提交后制造读取失败，恢复读取后重试，提交数只增加一次。 | [同键重放](00-design-principles.md#E-WHY-02) |
+| 同键改内容 | 原键已经对应一条提交，这次传入的请求摘要不同。 | **拒绝复用这个键。** 返回 `idempotency-mismatch`。旧提交保持原样。 | [请求摘要冲突](00-design-principles.md#E-WHY-03) |
+| 新键旧修订 | 使用新键，显式给出的修订与当前修订不一致。 | **在业务判断前停止。** 返回 `stream-revision` 和观察到的修订。如果没有传修订，初次检查使用打开工作时的当前值。 | [修订检查](00-design-principles.md#E-WHY-05) |
 
 ```mermaid
 flowchart TB
@@ -50,20 +68,20 @@ flowchart TB
   B -->|"E-WHY-02 相同且事件匹配"| C
   B -->|"E-WHY-03 摘要不同"| D
   A -->|"E-WHY-04 新键"| E
-  E -->|"E-WHY-05 基线落后"| D
-  E -->|"E-WHY-06 基线匹配"| F
+  E -->|"E-WHY-05 修订不符"| D
+  E -->|"E-WHY-06 修订匹配"| F
 ```
 
 ### 本图术语说明
 
-**幂等键**标识调用者要办的同一件事。**流修订**是事件历史推进到的位置。图画的是追加类命令的准入条件。预览与应用使用另一套计划比较，见[命令外壳](11-kernel/README.md)。
+**重放**从原提交和事件构造答复。键和摘要都相同但首个事件不属于这个工具时，代码会拒绝并返回 `commit-kind`。图只画追加命令的主要分支。预览与应用使用另一套计划比较，见[命令外壳](11-kernel/README.md)。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
 | A | `src/governance/demand/demand-append.ts#appendDemandCommand` | 查找操作键 | 读取已有键绑定的提交 |
 | B | `src/governance/demand/demand-append.ts#appendDemandCommand` | 比较请求内容 | 比较当前和原请求的摘要 |
 | C | `src/governance/demand/demand-append.ts#replayCommit` | 重放原提交 | 使用原事件和当前聚合重建答复 |
-| D | `src/governance/demand/demand-append.ts#appendDemandCommand` | 拒绝冲突 | 拒绝不同请求或过期修订 |
+| D | `src/governance/demand/demand-append.ts#appendDemandCommand` | 拒绝冲突 | 拒绝不同请求或不匹配的修订 |
 | E | `src/governance/demand/demand-append.ts#appendDemandCommand` | 核对流修订 | 校验本次基线 |
 | F | `src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts#executeDemandEventSourcingCommand` | 决策并尝试追加 | 仓储在发布时仍检查流尾 |
 
@@ -73,14 +91,16 @@ flowchart TB
 | --- | --- | --- | --- | --- |
 | `E-WHY-01` | A → B | 键已使用 | 先核对原请求摘要 | `tests/governance/demand/demand-append.test.ts#appendDemandCommand`，已绑定键的确认早于过期修订判断 |
 | `E-WHY-02` | B → C | 相同且事件匹配 | 返回已提交的事件和提交身份 | `tests/governance/demand/demand-append.test.ts#appendDemandCommand`，已推进的流仍重放原回执 |
-| `E-WHY-03` | B → D | 摘要不同 | 返回idempotency-mismatch | `tests/governance/demand/demand-append.test.ts#appendDemandCommand`，复用键提交异请求被拒 |
+| `E-WHY-03` | B → D | 摘要不同 | 返回 idempotency-mismatch | `tests/governance/demand/demand-append.test.ts#appendDemandCommand`，复用键提交异请求被拒 |
 | `E-WHY-04` | A → E | 新键 | 打开时读取当前修订 | `tests/governance/demand/demand-append.test.ts#appendDemandCommand`，未传修订时按当前值追加 |
-| `E-WHY-05` | E → D | 基线落后 | 返回stream-revision及观察到的修订 | `tests/governance/demand/demand-append.test.ts#appendDemandCommand`，在领域决策之前拒绝 |
-| `E-WHY-06` | E → F | 基线匹配 | 决策完成后仍有并发检查 | `tests/governance/demand/demand-append.test.ts#appendDemandCommand`，检查竞争提交与补偿路径 |
+| `E-WHY-05` | E → D | 修订不符 | 返回 stream-revision 及观察到的修订 | `tests/governance/demand/demand-append.test.ts#appendDemandCommand`，在领域决策之前拒绝 |
+| `E-WHY-06` | E → F | 修订匹配 | 决策完成后仍有并发检查 | `tests/governance/demand/demand-append.test.ts#appendDemandCommand`，检查竞争提交与补偿路径 |
 
 ## 4　页面过期了，如何知道进度
 
-活动页面为了快速阅读而生成。成功追加后，如果刷新被取消，已经提交的工作仍然存在。读取时可以从有效快照和之后的提交恢复聚合状态，缺少可用快照时可从头重放。是否可以清掉旧页面，取决于这一次是否看全了活动工作。
+假设 Alpha 已经通过，页面却还显示“等待评审”。记录决定和刷新页面分两步执行。写入成功后才开始刷新，刷新被取消时，已提交的决定仍然生效。
+
+**先查历史，再解释页面。** 有可用的快照时，从快照接着读后面的提交。缺少可用快照时，从头重放。快照缩短读取过程，页面便于人阅读，提交历史保存当时发生了什么。
 
 | 读者看到的现象 | 先查什么 | 对应设计 |
 | --- | --- | --- |
@@ -90,8 +110,9 @@ flowchart TB
 
 ### 核对依据
 
+- `src/governance/demand/demand-append.ts#appendDemandCommand` 与 `tests/capabilities/tasking/service.test.ts#planFixtureTargetTask` 对照写入成功、回读失败和原样重试。
 - `src/capabilities/result-review/decide.ts#deriveTargetCompletion` 与 `tests/capabilities/result-review/completion-after-replace.test.ts#inspectFixtureReview` 对照新旧会话。
 - `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` 与 `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition` 对照两种证据来源。
 - `src/application/observation/active-projection-refresh.ts#afterMutationRefresh` 与 `tests/application/observation/active-projection-facts.test.ts#afterMutationRefresh` 区分提交前中止和提交后跳过刷新。
 
-[上一篇 · 核心对象](00-core-objects.md) · [进入九层架构](01-overall-architecture/README.md) · [按问题浏览](README.md)
+[上一篇 · 核心对象](00-core-objects.md) · [从现象找到负责的代码](01-overall-architecture/README.md) · [按问题浏览](README.md)

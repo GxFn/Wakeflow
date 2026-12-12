@@ -80,7 +80,7 @@ flowchart TB
 | `E-0701-05` | G → K | 决定前重读 | 决定命令通过 loadDecisionSources 重读，不能直接复用展示列表 | 间接覆盖：`tests/capabilities/result-review/completion-after-replace.test.ts#inspectFixtureReview`，对照旧会话的结束、仅新会话停止及替换后再次报告 |
 | `E-0701-06` | K → L | 检查 | 复验独立检查与锚点依据，另查委托条目和凭证 | 间接覆盖：`tests/capabilities/result-review/rework-brake.test.ts#decideFixtureImplementation`，经决定入口验证第三次返工受阻与答复后恢复 |
 
-实现返工累计两次后，第三次一般返工被 rework-brake 拦住。Controller 可记升级，用户答复记入历史，再带 decision-recorded 的 resumption 恢复判断。见 `src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts#assertReworkBrakeReleased`。
+实现返工累计两次后，第三次直接要求返工会被 rework-brake 拦住。Controller 可记升级，用户答复记入历史，再带 decision-recorded 的 resumption 恢复判断。见 `src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts#assertReworkBrakeReleased`。
 
 ## 合同定位
 

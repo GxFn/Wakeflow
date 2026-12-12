@@ -42,7 +42,7 @@ export function rankedMatches<T extends SearchEntry>(entries: readonly T[], quer
     const title = entry.title.toLocaleLowerCase("zh-CN");
     const path = entry.id.toLowerCase();
     let total = entry.group === "review-history" || entry.group === "plans" ? -100 : 0;
-    if (/^e-[a-z0-9]+-\d{2}$/u.test(terms[0]) && entry.searchText.includes('|"' + terms[0] + ' ')) total += 30;
+    if (containsEdge(entry.searchText, terms[0])) total += 30;
     for (const term of terms) {
       if (title === term) total += 24;
       else if (title.includes(term)) total += 12;
@@ -67,4 +67,24 @@ export function bookmarkIds(serialized: string | null, known: ReadonlyMap<string
     }
   }
   return new Set();
+}
+
+export function guideSteps(index: string) {
+  const firstRead = index.split("## 第一次读 Wakeflow")[1]?.split("\n## ")[0] ?? "";
+  return [...firstRead.matchAll(/^\|\s*\[([^\]]+)\]\((?:\.\/)?([\w/-]+)\.md\)\s*\|\s*([^|]+)\|/gmu)]
+    .map(([, label, id, question]) => ({label, id, question: question.trim()}));
+}
+
+/** A diagram label defines the edge. References in the ledger and tables do not. */
+export function containsEdge(body: string, query: string): boolean {
+  const token = query.trim().toLowerCase();
+  if (!/^e-[a-z0-9]+-\d{2}$/u.test(token)) return false;
+  const text = body.toLowerCase();
+  return text.includes('|"' + token + " ") || text.includes(": " + token + " ");
+}
+
+/** Grow the page with the graph. Only the explicit overview fits both axes at any scale. */
+export function readingFrame(width: number, height: number, viewportWidth: number) {
+  const scale = Math.min(1.08, Math.max(.82, (viewportWidth - 32) / Math.max(1, width)));
+  return {scale, height: Math.max(208, Math.ceil(height * scale + 40))};
 }

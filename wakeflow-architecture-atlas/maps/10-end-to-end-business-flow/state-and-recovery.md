@@ -33,7 +33,7 @@ stateDiagram-v2
   state "已完成" as T
   state "续接待规划" as U
   state "已取消" as V
-  S --> T: E-1005-01 满足完成守卫
+  S --> T: E-1005-01 完成条件满足
   T --> U: E-1005-02 续接
   U --> S: E-1005-03 重新规划
   S --> V: E-1005-04 取消
@@ -54,9 +54,9 @@ lifecycle 只有 active、completed、cancelled。续接待规划是 active 上�
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-1005-01` | S → T | 满足完成守卫 | 追加 demand-completed，规划要求必须已经解除 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#COMPLETE_DEMAND_CONTRACT`，场景覆盖完成归档和继续 |
+| `E-1005-01` | S → T | 完成条件满足 | 追加 demand-completed，规划要求必须已经解除 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#COMPLETE_DEMAND_CONTRACT`，场景覆盖完成归档和继续 |
 | `E-1005-02` | T → U | 续接 | demand-continued 携带归档摘要和前次修订，回到 active | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#COMPLETE_DEMAND_CONTRACT`，场景覆盖完成归档和继续 |
-| `E-1005-03` | U → S | 重新规划 | 新实现规划消费 planningRequired | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#COMPLETE_DEMAND_CONTRACT`，场景覆盖完成归档和继续 |
+| `E-1005-03` | U → S | 重新规划 | 新实现规划解除 planningRequired | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#COMPLETE_DEMAND_CONTRACT`，场景覆盖完成归档和继续 |
 | `E-1005-04` | S → V | 取消 | 活动状态可以按取消事件终止 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#CANCEL_DEMAND_CONTRACT`，场景覆盖续接后取消 |
 
 ## 合同定位

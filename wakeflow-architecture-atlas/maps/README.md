@@ -1,32 +1,47 @@
 # Wakeflow 图谱入口
 
-插件 **1.4.12** · 基线 `095d1466` · 2026-12-12。17 个专题，90 份 Markdown，94 张图。图谱以仓库中的生产代码、Schema 与测试为准。图中描述的是可复核的代码路径，测试列说明断言，根测试本轮未运行。
+> Wakeflow 协调多个智能体窗口。跟着一条需求，看看谁来执行、谁能验收、记录留在哪里。
 
-先读[跨角色接力](10-end-to-end-business-flow/README.md)看一项工作怎样推进。查具体调用用[公共工具与成对合同](01-overall-architecture/review-evidence.md)。查代码从[逐文件索引](02-file-review-index.md)进入。
+插件 **1.4.12** · 基线 `095d1466` · 2026-12-12。17 个专题，93 份 Markdown，102 张图。
+
+## 第一次读 Wakeflow
+
+| 阅读顺序 | 读完能回答什么 |
+| --- | --- |
+| [项目总览](00-project-overview.md) | 四类窗口如何分工 |
+| [业务主线](10-end-to-end-business-flow/README.md) | 跟一条需求走到归档 |
+| [核心对象](00-core-objects.md) | 从结果反查原始要求 |
+| [设计原则](00-design-principles.md) | 为什么送达不等于验收 |
+
+## 再进入实现
+
+1. **架构**　从[九层职责](01-overall-architecture/README.md)和[公共工具合同](01-overall-architecture/review-evidence.md)确定要读哪个模块。
+2. **代码**　每个专题都有文件依赖页和调用页。[逐文件索引](02-file-review-index.md)可以从路径反查专题。
+3. **证据**　图下的术语解释保留在正文，展开源码与证据可核实具体符号和测试断言。测试只按代码阅读，本轮未运行根测试。
 
 ## 按问题查找
 
 | 专题 | 要回答的问题 | 页数 | 图数 |
 | --- | --- | ---: | ---: |
 | [01 九层与组合根](01-overall-architecture/README.md) | 十个顶层目录为什么是九层，入口怎样登记工具 | 4 | 5 |
-| [02 基础原语](02-foundation/README.md) | 工作区读写怎样排队，原子写和目录发布怎样恢复 | 6 | 7 |
-| [03 配置与工作区](03-configuration-workspace/README.md) | 配置、受管正文与维护意图如何共同约束重试 | 4 | 4 |
-| [04 事件与权威](04-governance-event-sourcing/README.md) | 首次发布、命令追加、快照、事件升级各有什么依据 | 4 | 5 |
-| [05 任务规划](05-tasking-slice/README.md) | 任务怎样引用需求，依赖顺序和未锚条目怎样进入路线 | 4 | 4 |
-| [06 投递与落地](06-implementation-delivery-review/README.md) | 谁给发送许可，如何证明落地，什么时候可以换代 | 4 | 5 |
-| [07 评审与生命周期](07-review-rework-completion/README.md) | 结果、回调、完成观察、控制者判断与归档怎样衔接 | 5 | 6 |
-| [08 测试合同](08-real-environment-testing/README.md) | 哪些通过可以沿用，失败、漏报和缺少完成记录怎样再跑 | 4 | 5 |
-| [09 公共入口与宿主](09-public-mcp-host-seams/README.md) | 两个宿主怎样接入，谁执行每条路线的动作 | 6 | 6 |
-| [10 业务接力](10-end-to-end-business-flow/README.md) | 各角色如何交接，复合调用中断时保留哪几步 | 6 | 6 |
-| [11 内核与命令](11-kernel/README.md) | 命令怎样准入，私有值、错误原因和观察记录如何处理 | 6 | 6 |
-| [12 执行端点](12-endpoint/README.md) | 工作目录与绑定如何复核，什么时候恢复、换绑或请用户处理 | 5 | 5 |
-| [13 需求与看板](13-requirement/README.md) | 确认页展示什么，谁可以认领、撤回或接续补充包 | 4 | 5 |
-| [14 受管证据](14-evidence/README.md) | 文件和引用如何封存，记录缺失时怎样恢复 | 4 | 4 |
-| [15 Pod 隔离](15-pod/README.md) | 谁占用检出，关闭中的 Pod 如何结清 | 3 | 3 |
-| [16 观察与投影](16-observation/README.md) | 状态怎么选下一步，核验与刷新怎样分责 | 5 | 5 |
-| [17 合同、制品与维护](17-artifacts-and-contracts/README.md) | 合同和制品如何产生，验证、实验、现场和度量分别说明什么 | 12 | 12 |
+| [02 基础原语](02-foundation/README.md) | 为什么维护要用两把锁，遇到中断怎样恢复 | 6 | 8 |
+| [03 配置与工作区](03-configuration-workspace/README.md) | 改配置时断了，怎样知道原来做到了哪一步 | 4 | 4 |
+| [04 事件与权威](04-governance-event-sourcing/README.md) | 认领、追加和恢复分别依据哪份记录 | 4 | 5 |
+| [05 任务规划](05-tasking-slice/README.md) | 把需求拆给多个仓库，怎样发现漏项和依赖 | 4 | 4 |
+| [06 投递与落地](06-implementation-delivery-review/README.md) | 谁实际发送，怎样确认送达，何时能再发 | 4 | 6 |
+| [07 评审与生命周期](07-review-rework-completion/README.md) | 报告提交后，谁能接受或要求返工 | 5 | 6 |
+| [08 测试合同](08-real-environment-testing/README.md) | 哪些通过可以沿用，哪些步骤必须再跑 | 4 | 5 |
+| [09 公共入口与宿主](09-public-mcp-host-seams/README.md) | 两个宿主通过哪三条路线送达同一项任务 | 6 | 6 |
+| [10 业务接力](10-end-to-end-business-flow/README.md) | 从用户确认到验收归档，谁把什么交给谁 | 6 | 8 |
+| [11 内核与命令](11-kernel/README.md) | 如何防止误写或重复提交，失败怎么读 | 6 | 6 |
+| [12 执行端点](12-endpoint/README.md) | 换了位置、换了会话，分别要做什么 | 5 | 6 |
+| [13 需求与看板](13-requirement/README.md) | 用户确认的原文不变，看板如何更新 | 4 | 5 |
+| [14 受管证据](14-evidence/README.md) | 怎样找回当时的证据，中断后要不要重读 | 4 | 4 |
+| [15 Pod 隔离](15-pod/README.md) | 两项工作怎样隔离，关闭时如何清理 | 3 | 3 |
+| [16 观察与投影](16-observation/README.md) | 谁有下一步工作，哪些事实还不能确认 | 5 | 5 |
+| [17 合同、制品与维护](17-artifacts-and-contracts/README.md) | 两份插件如何构建，各类验证能证明什么 | 12 | 12 |
 
-专题之外另有本页、标准、逐图台账和逐文件索引四页，标准含一张方法图。
+业务主线同时是第 10 专题的首页。专题之外有三篇入门文档和四份导航与标准。
 
 ## 跨专题阅读
 

@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import {deepEqual, equal} from "node:assert/strict";
-import {bookmarkIds, directoryTopics, rankedMatches} from "../src/reader-state.ts";
+import {bookmarkIds, directoryTopics, rankedMatches, guideSteps, containsEdge, readingFrame} from "../src/reader-state.ts";
 
 test("阅读器从专题行读取名称、位置和计数，忽略普通 Markdown 链接", () => {
   const index = [
@@ -27,4 +27,32 @@ test("收藏只保留当前可打开的文档，忽略重复条目和损坏的�
   const known = new Map([["READ", true],["DOC", true]]);
   deepEqual([...bookmarkIds('["DOC","DOC",false,"gone","READ"]', known)], ["DOC","READ"]);
   for (const value of [null, "{}", "broken"]) equal(bookmarkIds(value, known).size, 0);
+});
+
+test("入门路线保留目录给出的顺序，跨专题入口与普通索引分开", () => {
+  const index = [
+    "## 第一次读 Wakeflow",
+    "| [起点](00-start.md) | 如何开始 |",
+    "| [接力](10-business/README.md) | 谁执行 |",
+    "## 查证",
+    "| [证据](other.md) | 在哪里 |",
+  ].join("\n");
+  deepEqual(guideSteps(index).map(row => row.id), ["00-start", "10-business/README"]);
+  deepEqual(guideSteps(""), []);
+});
+
+test("时序图、状态图的证据能直达源页，优先于索引与表格", () => {
+  for (const text of ["A->>B: E-TEST-01 导入", "A --> B: E-TEST-01 提交"]) {
+    const source = {id:"example", group:"10", title:"业务", searchText:text.toLowerCase()};
+    const index = {...source, id:"ledger", searchText:"| `e-test-01` |"};
+    equal(containsEdge(text,"e-test-01"),true);
+    equal(containsEdge(index.searchText,"E-TEST-01"),false);
+    deepEqual(rankedMatches([index,source],"E-TEST-01"),[source,index]);
+  }
+});
+
+test("阅读画布随长图向下展开，窄屏保留字号下限", () => {
+  const frame = readingFrame(800,1200,905);
+  equal(frame.height >= 1200*frame.scale + 32, true);
+  equal(readingFrame(900,600,360).scale,.82);
 });

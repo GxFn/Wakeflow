@@ -72,7 +72,7 @@ flowchart TB
 | `E-1501-04` | D → E | 刷新读取 | 结果通过 currentViews 重读配置及窗口事实 | 间接覆盖：`tests/capabilities/pod/service.test.ts#POD_TOOL`，驱动计划、幂等应用、工作树握手及跨宿主关闭 |
 | `E-1501-05` | E → F | 计算 | 全部已绑定且每个工作树检出在场、代际吻合才为 ready | `tests/capabilities/pod/decide.test.ts#derivePodState`，比较回执代际、检出及关闭状态 |
 
-创建 Demand 的 `src/capabilities/demand/service.ts#requestedPod` 依次取显式指定的 Pod、已识别 Controller 所属的 Pod、主 Pod。调用者须仍在配置中。见 `tests/entrypoints/wakeflow-caller-pod.test.ts#connectCaller` 对比换调用者引起的计划漂移。
+创建 Demand 的 `src/capabilities/demand/service.ts#requestedPod` 依次取显式指定的 Pod、已识别 Controller 所属的 Pod、主 Pod。采用调用者的 Pod 时，该 Pod 必须仍在配置中。见 `tests/entrypoints/wakeflow-caller-pod.test.ts#connectCaller` 对比换调用者引起的计划漂移。
 
 ## 合同定位
 

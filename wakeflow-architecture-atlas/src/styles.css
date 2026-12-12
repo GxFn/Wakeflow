@@ -1589,3 +1589,143 @@ body:not(.home) .article > p:last-child:has(a) { margin-top:42px; padding-top:20
   html { scroll-behavior:auto; }
   *,*::before,*::after { transition-duration:0s !important; animation-duration:.01ms !important; }
 }
+
+/* The directory supplies both the order and the questions for the first reading. */
+#project-intro { max-width:26em; text-wrap:pretty; }
+.reading-path {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:8px;
+  margin:2px 0 20px;
+  line-height:1.45;
+}
+.reading-path a {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  gap:4px 10px;
+  align-items:baseline;
+  text-decoration:none !important;
+  color:var(--muted);
+  font-size:13px;
+  border:1px solid var(--border);
+  border-radius:9px;
+  padding:9px 12px;
+}
+.reading-path a:hover,.reading-path a[aria-current] {
+  background:var(--primary-soft);
+  color:var(--primary);
+  border-color:color-mix(in srgb,var(--primary) 46%,var(--border));
+}
+.reading-path span { font:12px var(--mono); color:var(--primary); }
+.reading-path strong { font-weight:560; }
+.reading-path small { grid-column:2; font-size:13px; color:var(--muted); text-wrap:pretty; }
+.home .reading-path { margin:0; padding:14px 0; gap:0; border-bottom:1px solid var(--border); }
+.home .reading-path a { font-size:16px; border:none; padding:12px clamp(10px,1.6vw,24px); color:var(--heading); }
+.home .reading-path a:hover { color:var(--primary); }
+.home .reading-path a+a { box-shadow:-1px 0 var(--border); }
+.home .reading-path span { font-size:13px; }
+.sources {
+  border:1px solid var(--border);
+  border-radius:10px;
+  margin:1rem 0 1.8rem;
+  background:var(--surface);
+  overflow:hidden;
+}
+.sources summary {
+  cursor:pointer;
+  display:flex;
+  align-items:center;
+  gap:9px;
+  padding:12px 16px;
+  font-weight:550;
+  font-size:14px;
+  color:var(--primary);
+  list-style:none;
+}
+.sources summary:focus-visible { outline-offset:-3px; }
+.sources summary::-webkit-details-marker {display:none;}
+.sources summary small { margin-left:auto; font-size:12px; color:var(--muted); font-weight:400; }
+.sources[open] summary,.sources summary:hover { background:var(--surface-subtle); }
+.sources[open] summary svg:last-of-type { transform:rotate(90deg); }
+.sources .table-scroll { border:0; margin:0; border-radius:0; }
+body:not(.home) .article .sources h3 { font-size:14px; padding:14px 16px; margin:0; border-top:1px solid var(--border); }
+body:not(.home) .article > h1+p { text-wrap:pretty; color:color-mix(in srgb,var(--foreground) 80%,var(--muted)); }
+body:not(.home) .article > h3:has(+ p + .sources) {
+  font-size:13px;
+  font-weight:550;
+  color:var(--primary);
+  margin-top:14px;
+}
+.article .diagram-shell { margin-bottom:14px; }
+.diagram-shell:not(:fullscreen) .diagram-viewport[style] { min-height:0; }
+.diagram-canvas [data-participant]:is(:hover,:focus-visible,.selected) rect { stroke:var(--primary) !important; }
+.diagram-canvas text.messageText:is(:hover,:focus-visible,.selected) { fill:var(--primary) !important; text-decoration:underline; }
+@media (max-width:940px) {
+  .home .reading-path { grid-template-columns:1fr 1fr; gap:4px; }
+  .home .reading-path a+a { box-shadow:none; }
+}
+@media (max-width:560px) {
+  .reading-path { grid-template-columns:1fr 1fr; gap:5px; margin-bottom:15px; }
+  .reading-path a { padding:7px 10px; gap:4px 8px; }
+  .home .reading-path a { padding:9px; font-size:14px; }
+  .home .reading-path small { font-size:12px; grid-column:1/-1; }
+  .sources summary { padding:10px; font-size:13px; gap:6px; }
+  .sources summary small { font-size:11px; }
+  #project-intro { max-width:23em; text-wrap:balance; }
+}
+
+/* The compact view preserves the meaning of each edge at a phone's reading width. */
+.view-alternative {
+  color:var(--primary);
+  font-size:12px;
+  font-weight:530;
+  background:var(--primary-soft);
+  padding:6px 9px;
+  border-radius:7px;
+  white-space:nowrap;
+}
+.view-alternative:hover { color:var(--foreground); }
+.diagram-toolbar:has(.view-alternative) .figure-label { margin-right:auto; }
+.diagram-shell:fullscreen .view-alternative { display:none; }
+.diagram-shell.compact .figure-label { display:flex; margin-left:auto; margin-right:0; }
+.article .figure-relations { padding:0; margin:0; list-style:none; counter-reset:step; }
+.figure-relations li { margin:0; }
+.figure-relations li+li { border-top:1px solid var(--border); }
+.figure-relations button {
+  width:100%;
+  min-height:64px;
+  text-align:left;
+  padding:12px 16px;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:2px 10px;
+  line-height:1.6;
+}
+.figure-relations button:focus-visible { outline-offset:-3px; }
+.figure-relations button:hover { background:var(--surface-subtle); }
+.figure-relations span { font-size:13px; color:var(--muted); }
+.figure-relations strong { grid-column:1; font-size:14px; font-weight:570; }
+.figure-relations small { grid-area:1/2/3/3; align-self:center; font:11px var(--mono); color:var(--primary); }
+.diagram-kind-sequence .figure-relations button { grid-template-columns:21px minmax(0,1fr) auto; }
+.diagram-kind-sequence .figure-relations button::before {
+  counter-increment:step;
+  content:counter(step,decimal-leading-zero);
+  grid-row:1/3;
+  color:var(--subtle);
+  align-self:center;
+  font:12px var(--mono);
+}
+.diagram-kind-sequence .figure-relations strong { grid-column:2; }
+.diagram-kind-sequence .figure-relations small { grid-area:1/3/3/4; }
+@container (max-width:600px) {
+  .diagram-toolbar:has(.view-alternative) { flex-wrap:wrap; gap:6px; justify-content:space-between; }
+  .diagram-shell:not(.compact) .diagram-toolbar:has(.view-alternative) .figure-label { display:none; }
+  .diagram-toolbar:has(.view-alternative) .diagram-controls { width:auto; flex:1; }
+  .diagram-controls button { padding:0 5px; }
+}
+@container (max-width:385px) {
+  .diagram-controls button { padding:0 4px; font-size:11px; }
+  .diagram-toolbar:has(.view-alternative) .diagram-controls { flex:1 1 235px; }
+  .diagram-toolbar .view-alternative { padding-inline:6px; }
+  .figure-relations button { padding-inline:11px; column-gap:6px; }
+}

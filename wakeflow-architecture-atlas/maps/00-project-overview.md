@@ -9,11 +9,11 @@ audience: ["reader", "maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "manual-review"
 testEvidence: "anchored"
-sourcePaths: ["assets/agent-text/skills/wakeflow-controller/SKILL.md", "assets/agent-text/skills/wakeflow-design/SKILL.md", "assets/agent-text/skills/wakeflow-target/SKILL.md", "assets/agent-text/skills/wakeflow-test/SKILL.md", "src/capabilities/delivery/decide.ts", "src/capabilities/observation/service.ts", "src/capabilities/requirement/service.ts", "src/capabilities/result-review/service.ts", "src/contracts/vocabulary/wakeflow-role-tool-access.ts", "src/contracts/vocabulary/wakeflow-tool-names.ts", "src/entrypoints/wakeflow-hook-observer.ts", "src/entrypoints/wakeflow-public-mcp-server.ts", "src/governance/pod/pod-state.ts", "src/workspace/host/wakeflow-window-route.ts", "tooling/lab/synthetic-host.ts", "tooling/lab/workflow-context.ts", "tooling/lab/workflow-demand.ts", "tooling/lab/workflow-target.ts", "tooling/lab/workflow-test.ts", "tooling/lab/workflow.ts"]
-schemaPaths: ["src/contracts/schemas/configuration/wakeflow-config.schema.json", "src/contracts/schemas/governance/demand/demand-identity.schema.json", "src/contracts/schemas/governance/ledger/requirement-record.schema.json", "src/contracts/schemas/governance/result/target-result-v2.schema.json", "src/contracts/schemas/workspace/window-host-binding.schema.json"]
-testPaths: ["tests/capabilities/delivery/service.test.ts", "tests/capabilities/requirement/service.test.ts", "tests/entrypoints/wakeflow-hook-observer.test.ts", "tests/entrypoints/wakeflow-public-mcp-lifecycle.test.ts", "tests/tooling/lab/workflow-matrix.fixture.ts", "tests/tooling/lab/workflow-matrix.manual.ts"]
+sourcePaths: ["assets/agent-text/skills/wakeflow-controller/SKILL.md", "assets/agent-text/skills/wakeflow-design/SKILL.md", "assets/agent-text/skills/wakeflow-target/SKILL.md", "assets/agent-text/skills/wakeflow-test/SKILL.md", "src/application/command/demand-append-tool.ts", "src/capabilities/delivery/decide.ts", "src/capabilities/observation/service.ts", "src/capabilities/requirement/service.ts", "src/capabilities/result-review/service.ts", "src/contracts/vocabulary/wakeflow-role-tool-access.ts", "src/contracts/vocabulary/wakeflow-tool-names.ts", "src/entrypoints/wakeflow-hook-observer.ts", "src/entrypoints/wakeflow-public-mcp-server.ts", "src/governance/demand/demand-append.ts", "src/governance/pod/pod-state.ts", "src/workspace/host/wakeflow-window-route.ts", "tooling/lab/synthetic-host.ts", "tooling/lab/workflow-context.ts", "tooling/lab/workflow-demand.ts", "tooling/lab/workflow-target.ts", "tooling/lab/workflow-test.ts", "tooling/lab/workflow.ts"]
+schemaPaths: ["src/contracts/schemas/configuration/wakeflow-config.schema.json", "src/contracts/schemas/governance/demand/demand-event-stream-commit.schema.json", "src/contracts/schemas/governance/demand/demand-identity.schema.json", "src/contracts/schemas/governance/ledger/requirement-record.schema.json", "src/contracts/schemas/governance/result/target-result-v2.schema.json", "src/contracts/schemas/workspace/window-host-binding.schema.json"]
+testPaths: ["tests/artifacts/agent-text-honesty.test.ts", "tests/capabilities/delivery/service.test.ts", "tests/capabilities/requirement/service.test.ts", "tests/capabilities/result-review/service-import-and-callback.test.ts", "tests/entrypoints/wakeflow-hook-observer.test.ts", "tests/entrypoints/wakeflow-public-mcp-lifecycle.test.ts", "tests/governance/demand/demand-append.test.ts", "tests/tooling/lab/workflow-matrix.fixture.ts", "tests/tooling/lab/workflow-matrix.manual.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:ce2bdb2d621f037a2db33be0e37ee2b1f075fb8610dde997a161ff0d37d87b06"
+sourceFingerprint: "sha256:9eb33122503599328e30730edd8b4c8a851a5af783b07f8262d06a7f11e49a39"
 ---
 
 # Wakeflow 怎样组织多个智能体一起工作
@@ -39,13 +39,16 @@ Wakeflow 是一个本地工作流插件。多个窗口共同完成一项需求�
 flowchart TB
   accTitle: 从用户的要求到可追溯的工作
   accDescr: 用户和四类窗口分工协作。运行时保存可复核的事实，智能体通过宿主执行动作。
-  subgraph WHO1["① 谁决定需求和工作"]
+  subgraph WHO1["① 用户与四类窗口"]
   U["[人工]用户"]
   D["[智能体]设计"]
   C["[智能体]控制"]
+  P["[智能体]产品"]
+  T["[智能体]测试"]
   end
   subgraph WHO2["② 谁保存与核对事实"]
   W["[代码]工具服务"]
+  A["[权威]工作历史"]
   end
   subgraph WHO3["③ 谁让消息到达"]
   H["[外部效果]宿主"]
@@ -57,11 +60,14 @@ flowchart TB
   C -->|"E-WHO-04 按许可发送"| H
   H -->|"E-WHO-05 报告会话事件"| O
   O -->|"E-WHO-06 供工具核对"| W
+  P -->|"E-WHO-07 导入实现报告"| W
+  T -->|"E-WHO-08 记录测试证据与报告"| W
+  W -->|"E-WHO-09 追加业务事实"| A
 ```
 
 ### 本图术语说明
 
-图中按职责读箭头。**窗口**指宿主里持续工作的会话或线程。**宿主**是 Claude Code 或 Codex。**钩子**（hook）把宿主发生的事报告给观察器。产品和测试窗口的工作见上表与下一页。
+图中按职责读箭头。**窗口**指宿主里持续工作的会话或线程。**宿主**是 Claude Code 或 Codex。**钩子**（hook）把宿主发生的事报告给观察器。图只画主要职责，含测试的任务由控制窗口发往测试窗口。窗口之间的发送次序见下一页。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
@@ -71,6 +77,9 @@ flowchart TB
 | W | `src/entrypoints/wakeflow-public-mcp-server.ts#createWakeflowMcpServer` | [代码]工具服务 | 按角色登记可见工具，接受本地调用 |
 | H | `src/workspace/host/wakeflow-window-route.ts#resolveWakeflowWindowRoute` | [外部效果]宿主 | 由智能体按当前绑定操作窗口，路线给出到达方式 |
 | O | `src/entrypoints/wakeflow-hook-observer.ts#runWakeflowHookObserver` | [观察]会话记录 | 按事件与绑定记录本地观察 |
+| P | `assets/agent-text/skills/wakeflow-target/SKILL.md` | 产品窗口 | 读取任务包，执行工作并提交报告 |
+| T | `assets/agent-text/skills/wakeflow-test/SKILL.md` | 测试窗口 | 执行测试合同，提供每一步的证据 |
+| A | `src/governance/demand/demand-append.ts#appendDemandCommand` | 工作历史 | 用命令产生事件，按提交追加 |
 
 ### 逐边证据
 
@@ -82,6 +91,9 @@ flowchart TB
 | `E-WHO-04` | C → H | 按许可发送 | 许可给出目标与消息，实际发送是控制窗口的宿主动作 | 未覆盖：原生发送在服务之外，场景只合成宿主观察 |
 | `E-WHO-05` | H → O | 报告会话事件 | 宿主钩子提供会话开始、提示提交等事实 | 间接覆盖：`tests/entrypoints/wakeflow-hook-observer.test.ts#runWakeflowHookObserver`，驱动观察入口验证写入与绑定筛选 |
 | `E-WHO-06` | O → W | 供工具核对 | 记录结局时查目标会话，投递和控制者评审各有判据 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，对比证据缺失与收到匹配记录的结果 |
+| `E-WHO-07` | P → W | 导入实现报告 | 以本次投递身份调结果导入工具 | 间接覆盖：`tests/capabilities/result-review/service-import-and-callback.test.ts#importFixtureImplementationResult`，核对原报告的重放和一次更正 |
+| `E-WHO-08` | T → W | 记录测试证据与报告 | Test 能调用记录证据和结果导入工具 | 间接覆盖：`tests/artifacts/agent-text-honesty.test.ts#WAKEFLOW_ROLE_TOOL_ACCESS`，对照技能列出的工具与角色归属 |
+| `E-WHO-09` | W → A | 追加业务事实 | 任务、投递、评审等追加类操作进入同一条历史 | `tests/governance/demand/demand-append.test.ts#appendDemandCommand`，比较新提交和同键重放 |
 
 ## 换一个窗口还能读到什么
 

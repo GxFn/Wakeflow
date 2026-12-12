@@ -16,7 +16,7 @@ refreshTriggers: ["src/hosts/claude-code/wakeflow-workspace-host-resource-profil
 sourceFingerprint: "sha256:1fe0ff41de2199376a9f8afb5cbb172753c5ebf688eaf564136301d4714a9095"
 ---
 
-# 同一条任务，三个宿主路线怎样送达
+# 同一项任务通过哪三条路线送达
 
 控制窗口需要知道消息要送到哪里、怎样发送、用什么判断目标已经收到。三个问题分别由**当前绑定、宿主动作、落地证据**回答。工作区选择传输方式，投递工具使用这条路线提供的事实。
 
@@ -32,7 +32,7 @@ Claude Code 的配置键是 `hosts.claude-code.windowTransport`。未指定时�
 
 ```mermaid
 flowchart TB
-  accTitle: 同一条任务，三个宿主路线怎样送达
+  accTitle: 同一项任务通过哪三条路线送达
   accDescr: 端点从当前配置解析一个传输视图，之后只使用这份视图里的端口。
   subgraph G0["① 读取配置"]
     A["读取端点配置"]

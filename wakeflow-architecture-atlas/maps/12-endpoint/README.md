@@ -22,7 +22,7 @@ sourceFingerprint: "sha256:2976b72f73fff6fbb0b734dc60308715b0e2f1100839f3bacc923
 
 例如 tmux 恢复了原会话，只有窗格坐标变了。此时移位保留原绑定。如果换成新会话，就要换绑，旧投递不能拿新会话的记录证明已经落地。
 
-## 一把工具的六个入口
+## 一个工具的六种操作
 
 窗口工具 `wakeflow_register_window_binding` 用 operation 选择动作。查看返回观察与判断，变更动作各有自己的前提。
 

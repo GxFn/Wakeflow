@@ -10,7 +10,7 @@ documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/workspace/maintenance/wakeflow-maintenance-execution-intent-store.ts", "src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts"]
-schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-maintenance-public-request.schema.json", "src/contracts/schemas/workspace/maintenance-execution-intent.schema.json", "src/contracts/schemas/configuration/wakeflow-config.schema.json"]
+schemaPaths: ["src/contracts/schemas/configuration/wakeflow-config.schema.json", "src/contracts/schemas/entrypoints/wakeflow-maintenance-public-request.schema.json", "src/contracts/schemas/workspace/maintenance-execution-intent.schema.json"]
 testPaths: ["tests/workspace/maintenance/wakeflow-maintenance-execution-transaction.test.ts"]
 refreshTriggers: []
 sourceFingerprint: "sha256:edafc66aa204475c26e61002e7029b9cb324cecd4f039ec9090b1b76820f6122"
@@ -19,6 +19,14 @@ sourceFingerprint: "sha256:edafc66aa204475c26e61002e7029b9cb324cecd4f039ec9090b1
 # 应用中断后的第一步
 
 正常执行和恢复共用推进循环。只有恢复的第一个未记账步骤带受影响重放标志。
+
+## 如何判断下次从哪一步开始
+
+| 中断点 | 已有事实 | 继续执行的依据 |
+| --- | --- | --- |
+| 预览之后、任何步骤之前 | 只有摘要 | 重新预览可观察到变化，旧摘要不能强行通过 |
+| 第一步产生效果，检查点未写入 | 原意图还在，计数为零 | 恢复从第一步核对该效果 |
+| 最后一个检查点之后 | 步数已满 | 复验终态，再移除意图 |
 
 ```mermaid
 flowchart TB

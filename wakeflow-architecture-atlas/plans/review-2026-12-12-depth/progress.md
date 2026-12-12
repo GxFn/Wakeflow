@@ -17,4 +17,5 @@
 | 11 | [11-kernel](../../maps/11-kernel/file-dependencies.md) | 6 | 对照发布事务各模式、输入摘要和失败清理顺序 | ef94bb89 |
 | 12 | [12-endpoint](../../maps/12-endpoint/file-dependencies.md) | 5 | 纠正绑定回调调用方向，补充锁内句柄冲突复核 | 5e251c80 |
 | 13 | [13-requirement](../../maps/13-requirement/file-dependencies.md) | 4 | 核实成员重读、内容比较及发布中断后的上板条件 | f4fc5e6b |
-| 14 | [14-evidence](../../maps/14-evidence/file-dependencies.md) | 3 | 区分证据暂存完整性、配置关系与事件前后的恢复 | 本批 |
+| 14 | [14-evidence](../../maps/14-evidence/file-dependencies.md) | 3 | 区分证据暂存完整性、配置关系与事件前后的恢复 | b12e12d0 |
+| 15 | [15-pod](../../maps/15-pod/file-dependencies.md) | 4 | 对照两段关闭、检查回执和孤立目录的计数口径 | 本批 |

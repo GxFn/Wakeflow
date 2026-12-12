@@ -15,4 +15,5 @@
 | 09 | [09-public-mcp-host-seams](../../maps/09-public-mcp-host-seams/file-dependencies.md) | 6 | 分清纯类型端口、目录收窄、逐次授权和调用窗口 | 26a3d6ab |
 | 10 | [10-end-to-end-business-flow](../../maps/10-end-to-end-business-flow/file-dependencies.md) | 4 | 还原快速需求的两份摘要、四步回执和失败停点 | a246ec54 |
 | 11 | [11-kernel](../../maps/11-kernel/file-dependencies.md) | 6 | 对照发布事务各模式、输入摘要和失败清理顺序 | ef94bb89 |
-| 12 | [12-endpoint](../../maps/12-endpoint/file-dependencies.md) | 5 | 纠正绑定回调调用方向，补充锁内句柄冲突复核 | 本批 |
+| 12 | [12-endpoint](../../maps/12-endpoint/file-dependencies.md) | 5 | 纠正绑定回调调用方向，补充锁内句柄冲突复核 | 5e251c80 |
+| 13 | [13-requirement](../../maps/13-requirement/file-dependencies.md) | 4 | 核实成员重读、内容比较及发布中断后的上板条件 | 本批 |

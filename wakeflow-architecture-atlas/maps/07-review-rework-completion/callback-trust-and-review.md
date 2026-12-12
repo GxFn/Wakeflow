@@ -108,6 +108,20 @@ flowchart TB
 | `E-0754-07` | F → W | 绑定标识相同 | 没有落地会话且标识仍相符才取当前会话 | `tests/application/observation/target-completion-sessions.test.ts#targetCompletionSessions`，核对回退时的唯一会话 |
 | `E-0754-08` | F → N | 已换绑或没有绑定 | 这两种情况都不从新会话借证据 | `tests/application/observation/target-completion-sessions.test.ts#targetCompletionSessions`，无绑定时替换标记为假，新标识时为真 |
 
+## 新会话停下了，能为旧报告作证吗
+
+Alpha 已经提交报告。控制窗口看到了新会话的结束记录，时间晚于报告。下面只改变一项事实，比较哪些会话能给这份报告作证。
+
+| 对照情境 | 已知事实 | 可以确定什么 | 继续查证 |
+| --- | --- | --- | --- |
+| 清空后接着做 | 目标投递有落地记录，从新会话沿清空链能回到落地会话，新会话有合格的结束记录。 | **可以确认完成。** 链上的会话都在取证范围内。最早一条不早于报告的合格记录决定完成时刻。 | [读取接替链](callback-trust-and-review.md#E-0754-05) · [取结束记录](callback-trust-and-review.md#E-0704-02) |
+| 新会话在链外 | 已证实两边无接替关系，只有新会话结束。 | **旧报告仍缺完成证据。** 只读原会话，状态是 `session-replaced`。控制窗口不能接受这份实现报告。 | [只查原会话](callback-trust-and-review.md#E-0754-06) |
+| 接替链读不全 | 两端会话已知，但无法判定接替关系。只有新会话结束。 | **仍是 `pending`。** 同样只读原会话，但 `unknown` 没有证明会话被替换。 | [比较链外与未知](callback-trust-and-review.md#E-0754-06) |
+| 原会话也已结束 | 新会话在链外，原会话有不早于报告的 `stop`。 | **原会话的记录有效。** 结果是 `confirmed`，即使此时窗口已经换绑。控制窗口仍要评审实现。 | [确认完成](callback-trust-and-review.md#E-0704-02) |
+| 没有落地记录 | 目标在投递不确定时导入报告，随后更换绑定标识。 | **没有可取证的会话。** 新绑定的结束记录不能证明这次工作结束，状态为 `session-replaced`。 | [无落地记录时的选择](callback-trust-and-review.md#E-0754-08) |
+
+对照 `tests/capabilities/result-review/completion-after-replace.test.ts#inspectFixtureReview` 第 93–130 行。第一例取到旧会话的记录，第二例只让新会话结束，接受请求返回 `target-completion-pending`。这两个用例把「谁结束了」和「结束时间是否足够晚」分开核对。
+
 ## 最终状态如何判定
 
 1. **先看结束记录。** `src/capabilities/result-review/service.ts#targetCompletionSources` 汇集选中会话的记录。`deriveTargetCompletion` 在不早于报告时刻的 `stop`、`turn-complete` 和 `session-end` 中取最早一条。只要找到就返回 `confirmed`，即使窗口随后已经换绑。

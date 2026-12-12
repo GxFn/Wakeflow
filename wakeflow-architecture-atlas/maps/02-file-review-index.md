@@ -9,7 +9,7 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-reviewSnapshot: "plans/review-2026-12-12-guide"
+reviewSnapshot: "plans/review-2026-12-12-depth"
 sourcePaths: ["src/**/*.mjs", "src/**/*.ts", "tooling/**/*.cjs", "tooling/**/*.mjs", "tooling/**/*.ts"]
 schemaPaths: ["src/contracts/schemas/**/*.json"]
 testPaths: ["tests/**/*"]
@@ -21,7 +21,7 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 
 `095d1466` · 1.4.12 · 2026-12-12。下表按仓库路径列出 471 份运行时手写 TS/MJS 和 101 份工具 TS/MJS/CJS，包含声明。源码库存按 Git 跟踪的文件计，表内的「引用页」只计在入门页或专题页的来源、合同、测试及触发清单中明确点名该文件的页面。“—”表示没有页面单独点名该文件。下表的引用页对应本轮内容，基线库存中的 pages 保留首次源码重审时的列表。
 
-[图谱入口](README.md) · [逐图台账](01-diagram-review-ledger.md) · [基线文件库存](../plans/review-2026-12-12-1.4.12/source-inventory.json) · [TS 静态邻接表](../plans/review-2026-12-12-1.4.12/import-graph.json) · [逐页依据](../plans/review-2026-12-12-guide/validation-provenance.md)
+[图谱入口](README.md) · [逐图台账](01-diagram-review-ledger.md) · [基线文件库存](../plans/review-2026-12-12-1.4.12/source-inventory.json) · [TS 静态邻接表](../plans/review-2026-12-12-1.4.12/import-graph.json) · [逐页依据](../plans/review-2026-12-12-depth/validation-provenance.md)
 
 ## 如何查
 
@@ -163,11 +163,11 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | 源文件 | 入 / 出 | 引用页 | SHA-256 前缀 |
 | --- | ---: | --- | --- |
 | `src/kernel/active-layout.ts` | 5 / 10 | — | `257eff075e5a` |
-| `src/kernel/command-shell.ts` | 21 / 15 | [01·依赖](01-overall-architecture/file-dependencies.md)、[02·总览](02-foundation/README.md)、[02·维护在等谁，后来者又在等谁](02-foundation/read-write-admission.md)、[11·总览](11-kernel/README.md)、[11·依赖](11-kernel/file-dependencies.md)、[11·调用](11-kernel/runtime-call-flow.md) | `78ca3176d686` |
+| `src/kernel/command-shell.ts` | 21 / 15 | [01·依赖](01-overall-architecture/file-dependencies.md)、[01·调用](01-overall-architecture/runtime-call-flow.md)、[02·总览](02-foundation/README.md)、[02·维护在等谁，后来者又在等谁](02-foundation/read-write-admission.md)、[11·总览](11-kernel/README.md)、[11·依赖](11-kernel/file-dependencies.md)、[11·调用](11-kernel/runtime-call-flow.md) | `78ca3176d686` |
 | `src/kernel/error.ts` | 72 / 4 | [01·依赖](01-overall-architecture/file-dependencies.md)、[11·总览](11-kernel/README.md)、[11·调用](11-kernel/runtime-call-flow.md) | `85c97716f42d` |
 | `src/kernel/helper-observation-file.ts` | 4 / 13 | — | `3863d6ebb209` |
 | `src/kernel/hook-observation-directory.ts` | 1 / 9 | — | `7799ce818d7a` |
-| `src/kernel/hook-observations.ts` | 19 / 26 | [09·会话观察写入哪个工作区](09-public-mcp-host-seams/host-effect-handshake.md)、[11·观察历史如何写入和读取](11-kernel/hook-history.md) | `3ab36a29630f` |
+| `src/kernel/hook-observations.ts` | 19 / 26 | [06·调用](06-implementation-delivery-review/runtime-call-flow.md)、[09·会话观察写入哪个工作区](09-public-mcp-host-seams/host-effect-handshake.md)、[11·观察历史如何写入和读取](11-kernel/hook-history.md) | `3ab36a29630f` |
 | `src/kernel/ids.ts` | 12 / 3 | — | `c06bf20268f9` |
 | `src/kernel/incident.ts` | 3 / 17 | [11·调用](11-kernel/runtime-call-flow.md) | `4c3941728865` |
 | `src/kernel/layout.ts` | 47 / 5 | — | `0502d72893c2` |
@@ -208,14 +208,14 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | 源文件 | 入 / 出 | 引用页 | SHA-256 前缀 |
 | --- | ---: | --- | --- |
 | `src/governance/controller/demand-controller-route.ts` | 4 / 14 | [05·依赖](05-tasking-slice/file-dependencies.md)、[05·缺口怎样进入下一步](05-tasking-slice/planning-frontier.md) | `4e8d4c6c6eaa` |
-| `src/governance/delivery/delivery-envelope.ts` | 14 / 29 | [核心对象](00-core-objects.md) | `9ecabbc68458` |
+| `src/governance/delivery/delivery-envelope.ts` | 14 / 29 | [核心对象](00-core-objects.md)、[06·调用](06-implementation-delivery-review/runtime-call-flow.md) | `9ecabbc68458` |
 | `src/governance/delivery/delivery-outcome.ts` | 9 / 14 | [06·调用](06-implementation-delivery-review/runtime-call-flow.md)、[06·状态与恢复](06-implementation-delivery-review/state-and-recovery.md) | `aacf467f2af5` |
 | `src/governance/delivery/delivery-prompt-capacity.ts` | 3 / 4 | — | `5296752e3822` |
 | `src/governance/delivery/delivery-rearm.ts` | 8 / 15 | [06·状态与恢复](06-implementation-delivery-review/state-and-recovery.md) | `6d5c42b0d024` |
 | `src/governance/delivery/work-claims.ts` | 14 / 23 | [06·总览](06-implementation-delivery-review/README.md)、[06·依赖](06-implementation-delivery-review/file-dependencies.md) | `471a784f92e2` |
 | `src/governance/demand/delivery-permit-prompt-file.ts` | 2 / 14 | — | `75a1682c5ecf` |
 | `src/governance/demand/demand-acceptance-coverage.ts` | 5 / 13 | [核心对象](00-core-objects.md)、[05·总览](05-tasking-slice/README.md)、[10·总览](10-end-to-end-business-flow/README.md)、[13·总览](13-requirement/README.md) | `1128944c979e` |
-| `src/governance/demand/demand-append.ts` | 5 / 17 | [设计原则](00-design-principles.md)、[项目总览](00-project-overview.md)、[01·依赖](01-overall-architecture/file-dependencies.md)、[04·依赖](04-governance-event-sourcing/file-dependencies.md)、[04·调用](04-governance-event-sourcing/runtime-call-flow.md)、[04·状态与恢复](04-governance-event-sourcing/state-and-recovery.md)、[11·总览](11-kernel/README.md) | `e973f1efa2d1` |
+| `src/governance/demand/demand-append.ts` | 5 / 17 | [项目总览](00-project-overview.md)、[设计原则](00-design-principles.md)、[01·依赖](01-overall-architecture/file-dependencies.md)、[04·依赖](04-governance-event-sourcing/file-dependencies.md)、[04·调用](04-governance-event-sourcing/runtime-call-flow.md)、[04·状态与恢复](04-governance-event-sourcing/state-and-recovery.md)、[11·总览](11-kernel/README.md) | `e973f1efa2d1` |
 | `src/governance/demand/demand-archive-locator.ts` | 8 / 17 | — | `730e1a9d473d` |
 | `src/governance/demand/demand-archive-measures.ts` | 4 / 0 | — | `a2176d56fcd3` |
 | `src/governance/demand/demand-interruption.ts` | 3 / 22 | [04·状态与恢复](04-governance-event-sourcing/state-and-recovery.md) | `e0e0f77c993a` |
@@ -236,7 +236,7 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | `src/governance/demand/event-sourcing/demand-event-sourcing-event.ts` | 7 / 36 | [04·调用](04-governance-event-sourcing/runtime-call-flow.md) | `8ba188485619` |
 | `src/governance/demand/event-sourcing/demand-event-sourcing-paths.ts` | 12 / 5 | — | `9c3e97c79e9b` |
 | `src/governance/demand/event-sourcing/demand-event-sourcing-persisted-event-envelope.ts` | 6 / 12 | — | `0348383ff127` |
-| `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts` | 20 / 22 | [设计原则](00-design-principles.md)、[04·依赖](04-governance-event-sourcing/file-dependencies.md)、[04·调用](04-governance-event-sourcing/runtime-call-flow.md)、[04·状态与恢复](04-governance-event-sourcing/state-and-recovery.md) | `af24538cb88d` |
+| `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts` | 20 / 22 | [设计原则](00-design-principles.md)、[04·依赖](04-governance-event-sourcing/file-dependencies.md)、[04·调用](04-governance-event-sourcing/runtime-call-flow.md)、[04·状态与恢复](04-governance-event-sourcing/state-and-recovery.md)、[05·调用](05-tasking-slice/runtime-call-flow.md) | `af24538cb88d` |
 | `src/governance/demand/event-sourcing/demand-event-sourcing-root-authority.ts` | 18 / 21 | — | `4c72afd2ab05` |
 | `src/governance/demand/event-sourcing/demand-event-sourcing-root-inventory.ts` | 2 / 12 | — | `4329b494577b` |
 | `src/governance/demand/event-sourcing/demand-event-sourcing-snapshot.ts` | 2 / 21 | [04·状态与恢复](04-governance-event-sourcing/state-and-recovery.md) | `8030eaa49be7` |
@@ -270,7 +270,7 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | `src/governance/demand/publication/demand-event-sourcing-publication-storage.ts` | 3 / 26 | — | `ef19aec3832d` |
 | `src/governance/demand/publication/demand-event-sourcing-publication-transaction.ts` | 6 / 24 | — | `8953bb62e801` |
 | `src/governance/demand/publication/demand-publication-paths.ts` | 7 / 3 | — | `4291c1e2b7d7` |
-| `src/governance/demand/task-package-projection-store.ts` | 1 / 19 | [05·总览](05-tasking-slice/README.md)、[05·依赖](05-tasking-slice/file-dependencies.md) | `f7c8d7686fe1` |
+| `src/governance/demand/task-package-projection-store.ts` | 1 / 19 | [05·总览](05-tasking-slice/README.md)、[05·依赖](05-tasking-slice/file-dependencies.md)、[05·调用](05-tasking-slice/runtime-call-flow.md) | `f7c8d7686fe1` |
 | `src/governance/evidence-publication/managed-evidence-capture-planning-service.ts` | 2 / 28 | [11·凭证扫描怎样保留原文位置](11-kernel/privacy-boundary.md)、[14·总览](14-evidence/README.md)、[14·依赖](14-evidence/file-dependencies.md)、[14·确认能解除哪些内容阻塞](14-evidence/privacy-and-source-consistency.md) | `f18d520f5bfc` |
 | `src/governance/evidence-publication/managed-evidence-commit-recording.ts` | 1 / 8 | [14·确认能解除哪些内容阻塞](14-evidence/privacy-and-source-consistency.md) | `9aea8ecf1746` |
 | `src/governance/evidence-publication/managed-evidence-publication-application-service.ts` | 2 / 20 | [14·总览](14-evidence/README.md)、[14·依赖](14-evidence/file-dependencies.md)、[14·调用](14-evidence/runtime-call-flow.md) | `2af1da659195` |
@@ -324,7 +324,7 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | `src/governance/result/target-session-prompts.ts` | 5 / 2 | — | `8f8cedfa42c2` |
 | `src/governance/result/test-step-view.ts` | 7 / 4 | [08·总览](08-real-environment-testing/README.md)、[08·依赖](08-real-environment-testing/file-dependencies.md)、[08·调用](08-real-environment-testing/runtime-call-flow.md)、[08·有效通过、失败和未决的来源](08-real-environment-testing/step-working-set.md) | `dce3e4c96b57` |
 | `src/governance/result/test-target-result-report.ts` | 4 / 17 | [08·调用](08-real-environment-testing/runtime-call-flow.md) | `d116e3b95ae3` |
-| `src/governance/result/test-target-result.ts` | 1 / 10 | [08·总览](08-real-environment-testing/README.md)、[08·依赖](08-real-environment-testing/file-dependencies.md) | `1d482814633d` |
+| `src/governance/result/test-target-result.ts` | 1 / 10 | [08·总览](08-real-environment-testing/README.md)、[08·依赖](08-real-environment-testing/file-dependencies.md)、[08·有效通过、失败和未决的来源](08-real-environment-testing/step-working-set.md) | `1d482814633d` |
 | `src/governance/review/controller-implementation-review-decision.ts` | 7 / 19 | [核心对象](00-core-objects.md) | `87fbd22b65d5` |
 | `src/governance/review/controller-product-defect-remediation-authorization.ts` | 5 / 17 | — | `9a14d696996b` |
 | `src/governance/review/controller-review-decision-contract.ts` | 5 / 9 | — | `65275cdfab93` |
@@ -348,7 +348,7 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | `src/workspace/host-runtime/wakeflow-window-locator-store.ts` | 2 / 19 | [12·调用](12-endpoint/runtime-call-flow.md) | `d06a45694a4e` |
 | `src/workspace/host-runtime/wakeflow-window-transport-port.ts` | 8 / 5 | [01·总览](01-overall-architecture/README.md)、[09·依赖](09-public-mcp-host-seams/file-dependencies.md) | `0587c64ef6e2` |
 | `src/workspace/host/wakeflow-host.ts` | 22 / 10 | [01·总览](01-overall-architecture/README.md)、[01·依赖](01-overall-architecture/file-dependencies.md)、[09·总览](09-public-mcp-host-seams/README.md) | `d7bccceb783f` |
-| `src/workspace/host/wakeflow-window-route.ts` | 3 / 21 | [项目总览](00-project-overview.md)、[01·依赖](01-overall-architecture/file-dependencies.md)、[09·项目线程与执行目录](09-public-mcp-host-seams/project-chats-and-execution-roots.md)、[11·观察历史如何写入和读取](11-kernel/hook-history.md)、[12·总览](12-endpoint/README.md) | `d8389be6824a` |
+| `src/workspace/host/wakeflow-window-route.ts` | 3 / 21 | [项目总览](00-project-overview.md)、[01·依赖](01-overall-architecture/file-dependencies.md)、[06·调用](06-implementation-delivery-review/runtime-call-flow.md)、[09·项目线程与执行目录](09-public-mcp-host-seams/project-chats-and-execution-roots.md)、[11·观察历史如何写入和读取](11-kernel/hook-history.md)、[12·总览](12-endpoint/README.md) | `d8389be6824a` |
 | `src/workspace/maintenance/wakeflow-detach-step-authority.ts` | 2 / 3 | — | `5376b27fa21e` |
 | `src/workspace/maintenance/wakeflow-file-lock-residue.ts` | 1 / 6 | — | `da98a0dec9c0` |
 | `src/workspace/maintenance/wakeflow-host-maintenance-capability.ts` | 8 / 9 | — | `b7e7b46c8f00` |
@@ -421,19 +421,19 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 
 | 源文件 | 入 / 出 | 引用页 | SHA-256 前缀 |
 | --- | ---: | --- | --- |
-| `src/application/command/demand-append-tool.ts` | 6 / 11 | [项目总览](00-project-overview.md)、[01·依赖](01-overall-architecture/file-dependencies.md)、[02·维护在等谁，后来者又在等谁](02-foundation/read-write-admission.md)、[05·总览](05-tasking-slice/README.md) | `69728190a8b7` |
+| `src/application/command/demand-append-tool.ts` | 6 / 11 | [项目总览](00-project-overview.md)、[设计原则](00-design-principles.md)、[01·依赖](01-overall-architecture/file-dependencies.md)、[01·调用](01-overall-architecture/runtime-call-flow.md)、[02·维护在等谁，后来者又在等谁](02-foundation/read-write-admission.md)、[04·调用](04-governance-event-sourcing/runtime-call-flow.md)、[05·总览](05-tasking-slice/README.md)、[06·总览](06-implementation-delivery-review/README.md) | `69728190a8b7` |
 | `src/application/command/publication-tool.ts` | 11 / 8 | [11·总览](11-kernel/README.md)、[11·依赖](11-kernel/file-dependencies.md) | `bd6585322672` |
 | `src/application/command/tool-definition.ts` | 15 / 6 | [16·总览](16-observation/README.md)、[16·状态读取与变更后刷新](16-observation/projection-recovery.md) | `8e1fd6e62cde` |
 | `src/application/observation/active-projection-facts.ts` | 2 / 9 | [16·总览](16-observation/README.md)、[16·依赖](16-observation/file-dependencies.md)、[16·状态读取与变更后刷新](16-observation/projection-recovery.md) | `34a1ac6b79d7` |
 | `src/application/observation/active-projection-refresh.ts` | 5 / 10 | [设计原则](00-design-principles.md)、[16·状态读取与变更后刷新](16-observation/projection-recovery.md) | `98919a83741e` |
-| `src/application/observation/cleared-session-chain-read.ts` | 2 / 5 | — | `f3b8fc80f57e` |
-| `src/application/observation/cleared-session-link.ts` | 5 / 2 | [12·先识别窗口状态，再决定能否继续](12-endpoint/window-judgment.md) | `7d6804404986` |
+| `src/application/observation/cleared-session-chain-read.ts` | 2 / 5 | [设计原则](00-design-principles.md)、[07·工作会话和控制会话证明不同事实](07-review-rework-completion/callback-trust-and-review.md) | `f3b8fc80f57e` |
+| `src/application/observation/cleared-session-link.ts` | 5 / 2 | [07·工作会话和控制会话证明不同事实](07-review-rework-completion/callback-trust-and-review.md)、[12·先识别窗口状态，再决定能否继续](12-endpoint/window-judgment.md) | `7d6804404986` |
 | `src/application/observation/observation-policy.ts` | 1 / 5 | — | `d208792fef07` |
 | `src/application/observation/repository-pointer-observation.ts` | 4 / 8 | — | `9ead98c5f6a3` |
-| `src/application/observation/target-completion-sessions.ts` | 1 / 1 | [07·工作会话和控制会话证明不同事实](07-review-rework-completion/callback-trust-and-review.md) | `bfede1216b2a` |
+| `src/application/observation/target-completion-sessions.ts` | 1 / 1 | [设计原则](00-design-principles.md)、[07·总览](07-review-rework-completion/README.md)、[07·工作会话和控制会话证明不同事实](07-review-rework-completion/callback-trust-and-review.md) | `bfede1216b2a` |
 | `src/application/observation/window-delivery-facts.ts` | 4 / 17 | [12·先识别窗口状态，再决定能否继续](12-endpoint/window-judgment.md) | `7470ff6c48d5` |
 | `src/application/observation/window-facts.ts` | 3 / 7 | [12·依赖](12-endpoint/file-dependencies.md)、[12·先识别窗口状态，再决定能否继续](12-endpoint/window-judgment.md) | `e6a979b207cf` |
-| `src/application/observation/window-judgment.ts` | 6 / 2 | [12·总览](12-endpoint/README.md)、[12·依赖](12-endpoint/file-dependencies.md)、[12·先识别窗口状态，再决定能否继续](12-endpoint/window-judgment.md) | `d741f9af982e` |
+| `src/application/observation/window-judgment.ts` | 6 / 2 | [08·调用](08-real-environment-testing/runtime-call-flow.md)、[12·总览](12-endpoint/README.md)、[12·依赖](12-endpoint/file-dependencies.md)、[12·先识别窗口状态，再决定能否继续](12-endpoint/window-judgment.md) | `d741f9af982e` |
 | `src/application/observation/window-runtime.ts` | 2 / 2 | [16·依赖](16-observation/file-dependencies.md)、[16·哪个进程的版本过旧](16-observation/runtime-evidence.md) | `03a90594cbf0` |
 | `src/application/observation/window-session-choices.ts` | 1 / 4 | — | `7b4456e34215` |
 | `src/application/observation/window-session-facts.ts` | 6 / 3 | — | `49360ede7cf1` |
@@ -445,7 +445,7 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | 源文件 | 入 / 出 | 引用页 | SHA-256 前缀 |
 | --- | ---: | --- | --- |
 | `src/capabilities/delivery/contract.ts` | 3 / 7 | [01·核验依据](01-overall-architecture/review-evidence.md) | `279936179898` |
-| `src/capabilities/delivery/decide.ts` | 2 / 6 | [设计原则](00-design-principles.md)、[项目总览](00-project-overview.md)、[06·总览](06-implementation-delivery-review/README.md)、[06·依赖](06-implementation-delivery-review/file-dependencies.md)、[06·调用](06-implementation-delivery-review/runtime-call-flow.md)、[06·状态与恢复](06-implementation-delivery-review/state-and-recovery.md)、[09·总览](09-public-mcp-host-seams/README.md)、[10·总览](10-end-to-end-business-flow/README.md) | `4053fd268681` |
+| `src/capabilities/delivery/decide.ts` | 2 / 6 | [项目总览](00-project-overview.md)、[设计原则](00-design-principles.md)、[06·总览](06-implementation-delivery-review/README.md)、[06·依赖](06-implementation-delivery-review/file-dependencies.md)、[06·调用](06-implementation-delivery-review/runtime-call-flow.md)、[06·状态与恢复](06-implementation-delivery-review/state-and-recovery.md)、[09·总览](09-public-mcp-host-seams/README.md)、[10·总览](10-end-to-end-business-flow/README.md) | `4053fd268681` |
 | `src/capabilities/delivery/prompt.ts` | 1 / 10 | [06·总览](06-implementation-delivery-review/README.md) | `df5c8edde2d4` |
 | `src/capabilities/delivery/service.ts` | 1 / 49 | [01·依赖](01-overall-architecture/file-dependencies.md)、[06·总览](06-implementation-delivery-review/README.md)、[06·依赖](06-implementation-delivery-review/file-dependencies.md)、[06·调用](06-implementation-delivery-review/runtime-call-flow.md)、[06·状态与恢复](06-implementation-delivery-review/state-and-recovery.md)、[08·总览](08-real-environment-testing/README.md)、[08·依赖](08-real-environment-testing/file-dependencies.md)、[10·总览](10-end-to-end-business-flow/README.md) | `61cdd3714493` |
 | `src/capabilities/delivery/tool.ts` | 2 / 3 | [01·依赖](01-overall-architecture/file-dependencies.md)、[10·总览](10-end-to-end-business-flow/README.md)、[10·依赖](10-end-to-end-business-flow/file-dependencies.md)、[10·核验依据](10-end-to-end-business-flow/review-evidence.md)、[10·调用](10-end-to-end-business-flow/runtime-call-flow.md) | `37aa1a1c095b` |
@@ -454,17 +454,17 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | `src/capabilities/demand/contract.ts` | 4 / 9 | [01·核验依据](01-overall-architecture/review-evidence.md) | `9a6c1a309379` |
 | `src/capabilities/demand/decide.ts` | 3 / 15 | — | `6492d31a6d52` |
 | `src/capabilities/demand/lifecycle-journal.ts` | 1 / 13 | [07·依赖](07-review-rework-completion/file-dependencies.md)、[07·状态与恢复](07-review-rework-completion/state-and-recovery.md) | `55ed306459d3` |
-| `src/capabilities/demand/lifecycle.ts` | 1 / 45 | [01·核验依据](01-overall-architecture/review-evidence.md)、[07·依赖](07-review-rework-completion/file-dependencies.md)、[07·状态与恢复](07-review-rework-completion/state-and-recovery.md)、[10·总览](10-end-to-end-business-flow/README.md)、[10·状态与恢复](10-end-to-end-business-flow/state-and-recovery.md)、[13·总览](13-requirement/README.md) | `b2990f6d60ce` |
-| `src/capabilities/demand/service.ts` | 2 / 33 | [01·核验依据](01-overall-architecture/review-evidence.md)、[04·总览](04-governance-event-sourcing/README.md)、[10·总览](10-end-to-end-business-flow/README.md)、[15·总览](15-pod/README.md) | `03aa9f382e33` |
+| `src/capabilities/demand/lifecycle.ts` | 1 / 45 | [01·核验依据](01-overall-architecture/review-evidence.md)、[07·依赖](07-review-rework-completion/file-dependencies.md)、[07·状态与恢复](07-review-rework-completion/state-and-recovery.md)、[10·总览](10-end-to-end-business-flow/README.md)、[10·状态与恢复](10-end-to-end-business-flow/state-and-recovery.md)、[11·总览](11-kernel/README.md)、[13·总览](13-requirement/README.md) | `b2990f6d60ce` |
+| `src/capabilities/demand/service.ts` | 2 / 33 | [01·核验依据](01-overall-architecture/review-evidence.md)、[04·总览](04-governance-event-sourcing/README.md)、[10·总览](10-end-to-end-business-flow/README.md)、[11·总览](11-kernel/README.md)、[15·总览](15-pod/README.md) | `03aa9f382e33` |
 | `src/capabilities/demand/tool.ts` | 2 / 4 | [10·总览](10-end-to-end-business-flow/README.md)、[10·依赖](10-end-to-end-business-flow/file-dependencies.md) | `1feb3b37ff91` |
 | `src/capabilities/endpoint/contract.ts` | 2 / 3 | [01·核验依据](01-overall-architecture/review-evidence.md) | `c810717d0781` |
-| `src/capabilities/endpoint/decide.ts` | 1 / 2 | [12·总览](12-endpoint/README.md)、[12·会话开始与检出准入分两步](12-endpoint/execution-roots.md)、[12·依赖](12-endpoint/file-dependencies.md) | `4c110bf93023` |
+| `src/capabilities/endpoint/decide.ts` | 1 / 2 | [12·总览](12-endpoint/README.md)、[12·会话开始与检出准入分两步](12-endpoint/execution-roots.md)、[12·依赖](12-endpoint/file-dependencies.md)、[12·调用](12-endpoint/runtime-call-flow.md) | `4c110bf93023` |
 | `src/capabilities/endpoint/projection.ts` | 1 / 6 | [12·先识别窗口状态，再决定能否继续](12-endpoint/window-judgment.md) | `ab9c985c2d3d` |
 | `src/capabilities/endpoint/service.ts` | 1 / 55 | [01·核验依据](01-overall-architecture/review-evidence.md)、[09·总览](09-public-mcp-host-seams/README.md)、[09·依赖](09-public-mcp-host-seams/file-dependencies.md)、[11·总览](11-kernel/README.md)、[12·总览](12-endpoint/README.md)、[12·会话开始与检出准入分两步](12-endpoint/execution-roots.md)、[12·依赖](12-endpoint/file-dependencies.md)、[12·调用](12-endpoint/runtime-call-flow.md)、[12·先识别窗口状态，再决定能否继续](12-endpoint/window-judgment.md)、[15·总览](15-pod/README.md) | `894e1dafff34` |
 | `src/capabilities/endpoint/tool.ts` | 1 / 3 | — | `2cb4f5b7fc68` |
 | `src/capabilities/evidence/contract.ts` | 2 / 3 | [01·核验依据](01-overall-architecture/review-evidence.md) | `049d1ac3c3fa` |
 | `src/capabilities/evidence/decide.ts` | 1 / 6 | — | `6a30bd319ce4` |
-| `src/capabilities/evidence/service.ts` | 1 / 31 | [01·核验依据](01-overall-architecture/review-evidence.md)、[14·总览](14-evidence/README.md)、[14·依赖](14-evidence/file-dependencies.md) | `3c32e7ea2dcf` |
+| `src/capabilities/evidence/service.ts` | 1 / 31 | [01·核验依据](01-overall-architecture/review-evidence.md)、[11·总览](11-kernel/README.md)、[14·总览](14-evidence/README.md)、[14·依赖](14-evidence/file-dependencies.md) | `3c32e7ea2dcf` |
 | `src/capabilities/evidence/tool.ts` | 1 / 3 | — | `a6f8cb862156` |
 | `src/capabilities/observation/contract.ts` | 2 / 5 | [01·核验依据](01-overall-architecture/review-evidence.md) | `56fd6a05ee78` |
 | `src/capabilities/observation/decide.ts` | 1 / 9 | [13·总览](13-requirement/README.md)、[16·总览](16-observation/README.md)、[16·依赖](16-observation/file-dependencies.md)、[16·调用](16-observation/runtime-call-flow.md)、[16·哪个进程的版本过旧](16-observation/runtime-evidence.md) | `db97412e1013` |
@@ -482,7 +482,7 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | `src/capabilities/result-review/contract.ts` | 4 / 9 | [01·核验依据](01-overall-architecture/review-evidence.md) | `583bbaa7e628` |
 | `src/capabilities/result-review/decide.ts` | 1 / 16 | [设计原则](00-design-principles.md)、[07·总览](07-review-rework-completion/README.md)、[07·工作会话和控制会话证明不同事实](07-review-rework-completion/callback-trust-and-review.md)、[07·依赖](07-review-rework-completion/file-dependencies.md)、[07·状态与恢复](07-review-rework-completion/state-and-recovery.md)、[08·总览](08-real-environment-testing/README.md)、[08·调用](08-real-environment-testing/runtime-call-flow.md)、[10·总览](10-end-to-end-business-flow/README.md)、[11·凭证扫描怎样保留原文位置](11-kernel/privacy-boundary.md) | `d96718f723d3` |
 | `src/capabilities/result-review/prompt.ts` | 1 / 6 | [07·依赖](07-review-rework-completion/file-dependencies.md)、[07·调用](07-review-rework-completion/runtime-call-flow.md) | `58737929a6c3` |
-| `src/capabilities/result-review/service.ts` | 1 / 66 | [项目总览](00-project-overview.md)、[06·总览](06-implementation-delivery-review/README.md)、[07·总览](07-review-rework-completion/README.md)、[07·工作会话和控制会话证明不同事实](07-review-rework-completion/callback-trust-and-review.md)、[07·依赖](07-review-rework-completion/file-dependencies.md)、[07·调用](07-review-rework-completion/runtime-call-flow.md)、[08·依赖](08-real-environment-testing/file-dependencies.md)、[08·有效通过、失败和未决的来源](08-real-environment-testing/step-working-set.md)、[10·总览](10-end-to-end-business-flow/README.md)、[14·总览](14-evidence/README.md) | `4835333ab0c1` |
+| `src/capabilities/result-review/service.ts` | 1 / 66 | [项目总览](00-project-overview.md)、[06·总览](06-implementation-delivery-review/README.md)、[06·状态与恢复](06-implementation-delivery-review/state-and-recovery.md)、[07·总览](07-review-rework-completion/README.md)、[07·工作会话和控制会话证明不同事实](07-review-rework-completion/callback-trust-and-review.md)、[07·依赖](07-review-rework-completion/file-dependencies.md)、[07·调用](07-review-rework-completion/runtime-call-flow.md)、[08·依赖](08-real-environment-testing/file-dependencies.md)、[08·调用](08-real-environment-testing/runtime-call-flow.md)、[08·有效通过、失败和未决的来源](08-real-environment-testing/step-working-set.md)、[10·总览](10-end-to-end-business-flow/README.md)、[14·总览](14-evidence/README.md) | `4835333ab0c1` |
 | `src/capabilities/result-review/tool.ts` | 1 / 4 | [10·总览](10-end-to-end-business-flow/README.md)、[10·接受之后可以紧接哪一步](10-end-to-end-business-flow/quick-and-follow-up.md)、[10·核验依据](10-end-to-end-business-flow/review-evidence.md) | `d6b1d8c9a264` |
 | `src/capabilities/tasking/contract.ts` | 3 / 3 | [01·总览](01-overall-architecture/README.md)、[01·核验依据](01-overall-architecture/review-evidence.md) | `4c0c321f6a48` |
 | `src/capabilities/tasking/decide.ts` | 1 / 8 | [01·总览](01-overall-architecture/README.md)、[05·总览](05-tasking-slice/README.md)、[05·依赖](05-tasking-slice/file-dependencies.md)、[05·调用](05-tasking-slice/runtime-call-flow.md) | `67a0995fb44a` |
@@ -559,7 +559,7 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | `src/entrypoints/wakeflow-artifact-identity.ts` | 3 / 6 | [17·相同版本目录是否可复用](17-artifacts-and-contracts/installation-and-runtime-identity.md) | `09d117204da9` |
 | `src/entrypoints/wakeflow-caller-role-gate.ts` | 2 / 6 | [01·调用](01-overall-architecture/runtime-call-flow.md)、[09·调用](09-public-mcp-host-seams/runtime-call-flow.md) | `1c1c99b9eb4a` |
 | `src/entrypoints/wakeflow-caller-window.ts` | 2 / 7 | [09·调用](09-public-mcp-host-seams/runtime-call-flow.md) | `b72083aa7937` |
-| `src/entrypoints/wakeflow-hook-observer.ts` | 0 / 11 | [项目总览](00-project-overview.md)、[09·会话观察写入哪个工作区](09-public-mcp-host-seams/host-effect-handshake.md)、[10·总览](10-end-to-end-business-flow/README.md) | `9be9c20776c1` |
+| `src/entrypoints/wakeflow-hook-observer.ts` | 0 / 11 | [项目总览](00-project-overview.md)、[06·调用](06-implementation-delivery-review/runtime-call-flow.md)、[09·会话观察写入哪个工作区](09-public-mcp-host-seams/host-effect-handshake.md)、[10·总览](10-end-to-end-business-flow/README.md) | `9be9c20776c1` |
 | `src/entrypoints/wakeflow-hook-workspaces.ts` | 4 / 4 | [09·会话观察写入哪个工作区](09-public-mcp-host-seams/host-effect-handshake.md) | `8ed4ccf927b5` |
 | `src/entrypoints/wakeflow-hook-write-guard.ts` | 1 / 3 | [09·会话观察写入哪个工作区](09-public-mcp-host-seams/host-effect-handshake.md) | `c2a87aeaebc1` |
 | `src/entrypoints/wakeflow-mcp-stdio.ts` | 1 / 0 | — | `413124083833` |
@@ -579,7 +579,7 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | `tooling/architecture/layer-map.cjs` | — | [01·总览](01-overall-architecture/README.md)、[01·依赖](01-overall-architecture/file-dependencies.md)、[01·核验依据](01-overall-architecture/review-evidence.md)、[01·调用](01-overall-architecture/runtime-call-flow.md) | `dc91a7a06870` |
 | `tooling/artifacts/build-plugin-artifacts.ts` | 1 / 3 | [17·总览](17-artifacts-and-contracts/README.md)、[17·依赖](17-artifacts-and-contracts/file-dependencies.md)、[17·调用](17-artifacts-and-contracts/runtime-call-flow.md) | `a70b4d197bd0` |
 | `tooling/artifacts/check-plugin-artifacts.ts` | 9 / 3 | [17·依赖](17-artifacts-and-contracts/file-dependencies.md)、[17·相同版本目录是否可复用](17-artifacts-and-contracts/installation-and-runtime-identity.md)、[17·调用](17-artifacts-and-contracts/runtime-call-flow.md) | `b4dccf0a8ffb` |
-| `tooling/artifacts/inspect-local-installation.ts` | 0 / 2 | [17·依赖](17-artifacts-and-contracts/file-dependencies.md)、[17·相同版本目录是否可复用](17-artifacts-and-contracts/installation-and-runtime-identity.md) | `b9fdefadc6d5` |
+| `tooling/artifacts/inspect-local-installation.ts` | 0 / 2 | [17·依赖](17-artifacts-and-contracts/file-dependencies.md)、[17·相同版本目录是否可复用](17-artifacts-and-contracts/installation-and-runtime-identity.md)、[17·调用](17-artifacts-and-contracts/runtime-call-flow.md) | `b9fdefadc6d5` |
 | `tooling/artifacts/plugin-dependency-closure.ts` | 1 / 0 | [17·总览](17-artifacts-and-contracts/README.md)、[17·依赖](17-artifacts-and-contracts/file-dependencies.md) | `ebbc072cdaa5` |
 | `tooling/artifacts/plugin-metadata.ts` | 7 / 0 | [17·总览](17-artifacts-and-contracts/README.md)、[17·依赖](17-artifacts-and-contracts/file-dependencies.md) | `4b5aa77fdb3e` |
 | `tooling/artifacts/smoke-plugin-artifacts.ts` | 0 / 2 | [17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `72a0e73e6110` |
@@ -607,14 +607,14 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | `tooling/lab/lab.ts` | 1 / 7 | [17·实验、原生尝试与导入回执](17-artifacts-and-contracts/lab-and-live-tools.md)、[17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `37be0f597055` |
 | `tooling/lab/mcp-session.ts` | 4 / 2 | — | `d92b1e0af066` |
 | `tooling/lab/scenarios.ts` | 2 / 2 | — | `564e57f012d1` |
-| `tooling/lab/synthetic-host.ts` | 5 / 2 | [核心对象](00-core-objects.md)、[项目总览](00-project-overview.md)、[10·总览](10-end-to-end-business-flow/README.md)、[17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `a08fb144f8c0` |
-| `tooling/lab/workflow-context.ts` | 9 / 2 | [核心对象](00-core-objects.md)、[项目总览](00-project-overview.md)、[10·总览](10-end-to-end-business-flow/README.md)、[17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `88b804bd4744` |
-| `tooling/lab/workflow-demand.ts` | 3 / 2 | [核心对象](00-core-objects.md)、[项目总览](00-project-overview.md)、[10·总览](10-end-to-end-business-flow/README.md)、[17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `23ea0af51052` |
+| `tooling/lab/synthetic-host.ts` | 5 / 2 | [项目总览](00-project-overview.md)、[核心对象](00-core-objects.md)、[10·总览](10-end-to-end-business-flow/README.md)、[17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `a08fb144f8c0` |
+| `tooling/lab/workflow-context.ts` | 9 / 2 | [项目总览](00-project-overview.md)、[核心对象](00-core-objects.md)、[10·总览](10-end-to-end-business-flow/README.md)、[17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `88b804bd4744` |
+| `tooling/lab/workflow-demand.ts` | 3 / 2 | [项目总览](00-project-overview.md)、[核心对象](00-core-objects.md)、[10·总览](10-end-to-end-business-flow/README.md)、[17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `23ea0af51052` |
 | `tooling/lab/workflow-judgment.ts` | 1 / 5 | [17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `7ab50b3da508` |
 | `tooling/lab/workflow-pod.ts` | 1 / 4 | [17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `98d8f95d6746` |
-| `tooling/lab/workflow-target.ts` | 4 / 4 | [核心对象](00-core-objects.md)、[项目总览](00-project-overview.md)、[10·总览](10-end-to-end-business-flow/README.md)、[17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `a915124b3f19` |
-| `tooling/lab/workflow-test.ts` | 1 / 5 | [核心对象](00-core-objects.md)、[项目总览](00-project-overview.md)、[10·总览](10-end-to-end-business-flow/README.md)、[17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `0f30d88c39c9` |
-| `tooling/lab/workflow.ts` | 1 / 8 | [核心对象](00-core-objects.md)、[项目总览](00-project-overview.md)、[10·总览](10-end-to-end-business-flow/README.md)、[17·总览](17-artifacts-and-contracts/README.md)、[17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `463b466ebf35` |
+| `tooling/lab/workflow-target.ts` | 4 / 4 | [项目总览](00-project-overview.md)、[核心对象](00-core-objects.md)、[10·总览](10-end-to-end-business-flow/README.md)、[17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `a915124b3f19` |
+| `tooling/lab/workflow-test.ts` | 1 / 5 | [项目总览](00-project-overview.md)、[核心对象](00-core-objects.md)、[10·总览](10-end-to-end-business-flow/README.md)、[17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `0f30d88c39c9` |
+| `tooling/lab/workflow.ts` | 1 / 8 | [项目总览](00-project-overview.md)、[核心对象](00-core-objects.md)、[10·总览](10-end-to-end-business-flow/README.md)、[17·总览](17-artifacts-and-contracts/README.md)、[17·固定业务实验核对到哪里](17-artifacts-and-contracts/lab-business-scenarios.md) | `463b466ebf35` |
 | `tooling/live/attempts.ts` | 2 / 3 | [17·实验、原生尝试与导入回执](17-artifacts-and-contracts/lab-and-live-tools.md) | `db8047b3ea0f` |
 | `tooling/live/contracts.ts` | 7 / 1 | — | `5109468770ab` |
 | `tooling/live/evidence.ts` | 1 / 4 | [17·实验、原生尝试与导入回执](17-artifacts-and-contracts/lab-and-live-tools.md) | `e5c8ddfd0e61` |

@@ -2,7 +2,7 @@
 
 > Wakeflow 协调多个智能体窗口。跟着一条需求，看看谁来执行、谁能验收、记录留在哪里。
 
-插件 **1.4.12** · 基线 `095d1466` · 2026-12-12。17 个专题，93 份 Markdown，102 张图。
+插件 **1.4.12** · 基线 `095d1466` · 2026-12-12。17 个专题，93 份 Markdown，104 张图。
 
 ## 第一次读 Wakeflow
 
@@ -40,8 +40,8 @@
 | [03 配置与工作区](03-configuration-workspace/README.md) | 改配置时断了，怎样知道原来做到了哪一步 | 4 | 4 |
 | [04 事件与权威](04-governance-event-sourcing/README.md) | 认领、追加和恢复分别依据哪份记录 | 4 | 5 |
 | [05 任务规划](05-tasking-slice/README.md) | 把需求拆给多个仓库，怎样发现漏项和依赖 | 4 | 4 |
-| [06 投递与落地](06-implementation-delivery-review/README.md) | 谁实际发送，怎样确认送达，何时能再发 | 4 | 6 |
-| [07 评审与生命周期](07-review-rework-completion/README.md) | 报告提交后，谁能接受或要求返工 | 5 | 6 |
+| [06 投递与落地](06-implementation-delivery-review/README.md) | 谁实际发送，怎样确认送达，何时能再发 | 4 | 7 |
+| [07 评审与生命周期](07-review-rework-completion/README.md) | 报告提交后，谁能接受或要求返工 | 5 | 7 |
 | [08 测试合同](08-real-environment-testing/README.md) | 哪些通过可以沿用，哪些步骤必须再跑 | 4 | 5 |
 | [09 公共入口与宿主](09-public-mcp-host-seams/README.md) | 两个宿主通过哪三条路线送达同一项任务 | 6 | 6 |
 | [10 业务接力](10-end-to-end-business-flow/README.md) | 从用户确认到验收归档，谁把什么交给谁 | 6 | 8 |
@@ -55,6 +55,17 @@
 
 业务主线同时是第 10 专题的首页。专题之外有三篇入门文档和四份导航与标准。
 
+## 沿技术细节查证
+
+| 要弄清的问题 | 先看这个边界 | 再看它的消费者 |
+| --- | --- | --- |
+| 列出工具就已执行了校验吗 | [九层中的文件依赖](01-overall-architecture/file-dependencies.md) | [注册与调用时的两道检查](01-overall-architecture/runtime-call-flow.md#请求-schema-到底由谁执行) |
+| 为什么报错后还能拿到原来的提交 | [规划事件与任务文件](05-tasking-slice/runtime-call-flow.md#提交成功以后任务文件从哪里来) | [原回执与当前下一步](04-governance-event-sourcing/runtime-call-flow.md#重放回执里的时间差) |
+| 能读出状态就能证明历史完整吗 | [同一个需求，两种读法](04-governance-event-sourcing/state-and-recovery.md#同一个需求两种读法) | [工作区检查和单项报告](16-observation/runtime-call-flow.md#为什么看到-current-却没有检查结果) |
+| 换代后，第一代的提示还有用吗 | [记录结局的时间下界](06-implementation-delivery-review/runtime-call-flow.md#三个时间字段各管一件事) | [两处摘要校验](06-implementation-delivery-review/state-and-recovery.md#同一份提示为什么两个入口接受不同的摘要) |
+| 工作会话换了，为什么测试还没结束 | [哪些记录有效](07-review-rework-completion/callback-trust-and-review.md#换绑后哪些会话的结束记录算数) | [通过后再做一次的条件](08-real-environment-testing/runtime-call-flow.md#通过了为什么还会再做一次) |
+| 文件已经存在，为什么还要恢复 | [创建、替换与同步](02-foundation/runtime-call-flow.md#已有同名文件到底能证明什么) | [证据发布后的日志](14-evidence/runtime-call-flow.md#恢复时重读哪些事实) |
+
 ## 跨专题阅读
 
 - **任务停在计划阶段**　[验收缺口与依赖](05-tasking-slice/planning-frontier.md) → [测试工作集](08-real-environment-testing/step-working-set.md) → [下一步和核验](16-observation/README.md)。
@@ -66,4 +77,4 @@
 
 文件图只表示相对模块的静态引用。调用图标明直接调用或经由哪一个回调。状态图只表达守卫允许的转换。工作声明、许可、宿主观察、结果报告与 Controller 决定各有生产者。运行记录和页面只能证明其自身展示的观察。FigJam 仍为旧快照。
 
-[绘图标准](00-agentic-diagram-standard.md) · [逐图台账](01-diagram-review-ledger.md) · [逐页依据](../plans/review-2026-12-12-guide/validation-provenance.md) · [审阅计划](../plans/review-2026-12-12-guide/plan.md) · [进度](../plans/review-2026-12-12-guide/ledger.md) · [回执](../plans/evidence/current-mermaid-render.json)
+[绘图标准](00-agentic-diagram-standard.md) · [逐图台账](01-diagram-review-ledger.md) · [逐页依据](../plans/review-2026-12-12-depth/validation-provenance.md) · [审阅计划](../plans/review-2026-12-12-depth/plan.md) · [进度](../plans/review-2026-12-12-depth/ledger.md) · [回执](../plans/evidence/current-mermaid-render.json)

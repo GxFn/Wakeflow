@@ -21,15 +21,21 @@
 
 [两锁时序](maps/02-foundation/read-write-admission.md)和[业务主线](maps/10-end-to-end-business-flow/README.md)的四张时序图共 31 步。选择“分步讲解”或直接点消息，可查看交接双方、当前动作和依据。点上一步、下一步或用左右方向键切换。窄屏默认显示步骤列表。
 
+## 沿技术细节查证
+
+从[文件依赖](maps/01-overall-architecture/file-dependencies.md)读代码时，先区分值与类型。18 张依赖图中的 92 条直接引用含 42 条纯值导入、47 条混合导入和 3 条纯类型导入。运行时谁调用谁，另看同专题的调用页。
+
+[按技术问题进入](maps/README.md#沿技术细节查证)可以追到快照与完整审计、投递换代与早期摘要、会话清空接替、测试重做条件及证据恢复。各页在图后列出对应的生产代码和正反例断言。
+
 ## 当前范围
 
 | 阅读入口 | 这份基线的范围 |
 | --- | --- |
-| [逐图台账](maps/01-diagram-review-ledger.md) | 17 个专题，93 份 Markdown。102 张图含 4 张时序图、4 张状态图和 94 张流程或关系图 |
+| [逐图台账](maps/01-diagram-review-ledger.md) | 17 个专题，93 份 Markdown。104 张图含 4 张时序图、4 张状态图和 96 张流程或关系图 |
 | [逐文件索引](maps/02-file-review-index.md) | 471 份运行时手写 TS/MJS，101 份工具 TS/MJS/CJS。100 份 Schema、103 份派生 TS、622 份测试相关 TS 另列 |
 | [静态引用](plans/review-2026-12-12-1.4.12/import-graph.json) | 657 个 TS 模块的 4,945 条直接内部引用，18 张文件依赖图中精选 92 条 |
-| [逐页来源](plans/review-2026-12-12-guide/validation-provenance.md) | 90 份来源指纹。485 条实现关系中，190 条直接覆盖，292 条间接覆盖，3 条外部动作标为未覆盖。另有 7 条绘图方法示例 |
-| [本地浏览器回执](plans/evidence/current-mermaid-render.json) | 以锁定的 Mermaid 11.17.2 渲染全部 102 张图 |
+| [逐页来源](plans/review-2026-12-12-depth/validation-provenance.md) | 90 份来源指纹。499 条实现关系中，197 条直接给出测试锚点，299 条标明间接覆盖，3 条外部动作标为未覆盖。另有 7 条绘图方法示例 |
+| [本地浏览器回执](plans/evidence/current-mermaid-render.json) | 以锁定的 Mermaid 11.17.2 渲染全部 104 张图 |
 
 ## 常用下钻
 
@@ -41,7 +47,7 @@
 
 `maps/` 是图谱内容正典，Wakeflow 行为以生产源码、Schema 与测试为准。每张实现图的节点表定位文件与符号，边表区分直接、间接与未覆盖。库存只记录文件及字节身份。本轮阅读了相关测试，未执行仓库根测试、构建或宿主实验。
 
-[情境阅读计划](plans/review-2026-12-12-guide/plan.md) · [逐文档台账](plans/review-2026-12-12-guide/ledger.md) · [交付说明](plans/review-2026-12-12-guide/handoff.md) · [首次重审与源码问题表](plans/review-2026-12-12-1.4.12/handoff.md) · [局部规则](AGENTS.md) · [绘图标准](maps/00-agentic-diagram-standard.md)
+[技术复核计划](plans/review-2026-12-12-depth/plan.md) · [逐文档台账](plans/review-2026-12-12-depth/ledger.md) · [交付说明](plans/review-2026-12-12-depth/handoff.md) · [首次重审与源码问题表](plans/review-2026-12-12-1.4.12/handoff.md) · [局部规则](AGENTS.md) · [绘图标准](maps/00-agentic-diagram-standard.md)
 
 **FigJam 未同步，仍为旧快照。** [旧派生清单](plans/review-2026-10-03-rc4/figjam-derivation.json)和已有审阅目录保留原基线。
 

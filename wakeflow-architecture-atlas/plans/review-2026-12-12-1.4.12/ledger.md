@@ -1,6 +1,6 @@
 # 逐文档进度台账
 
-基线 `095d1466`。下一份从 `maps/11-kernel/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
+基线 `095d1466`。下一份从 `maps/12-endpoint/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
 
 | maps 下路径 | 范围 | 状态 | 源文件 | 提交 |
 | --- | --- | --- | --- | --- |
@@ -49,18 +49,18 @@
 | `09-public-mcp-host-seams/project-chats-and-execution-roots.md` | 原页 | 已重审 | `src/hosts/codex/codex-host.ts`、`src/hosts/codex/codex-window-launch-instructions.ts`、`src/hosts/codex/codex-window-transport-port.ts` | fe5bc554 |
 | `09-public-mcp-host-seams/runtime-call-flow.md` | 原页 | 已重审 | `src/entrypoints/wakeflow-public-mcp-server.ts`、`src/entrypoints/wakeflow-caller-role-gate.ts` | fe5bc554 |
 | `09-public-mcp-host-seams/window-transports.md` | 新增 | 已重审 | `src/hosts/claude-code/claude-code-host.ts`、`src/hosts/claude-code/claude-code-window-transport-ports.ts`、`src/hosts/claude-code/claude-code-window-steps.ts` | fe5bc554 |
-| `10-end-to-end-business-flow/README.md` | 原页 | 已重审 | `src/capabilities/requirement/tool.ts`、`src/capabilities/demand/tool.ts`、`src/capabilities/tasking/tool.ts` | 本次 |
-| `10-end-to-end-business-flow/file-dependencies.md` | 新增 | 已重审 | `src/entrypoints/wakeflow-public-mcp-quick-demand.ts`、`src/capabilities/requirement/tool.ts`、`src/capabilities/demand/tool.ts` | 本次 |
-| `10-end-to-end-business-flow/quick-and-follow-up.md` | 新增 | 已重审 | `src/entrypoints/wakeflow-public-mcp-follow-up.ts`、`src/capabilities/result-review/tool.ts` | 本次 |
-| `10-end-to-end-business-flow/review-evidence.md` | 原页 | 已重审 | `src/capabilities/delivery/tool.ts`、`src/capabilities/result-review/tool.ts` | 本次 |
-| `10-end-to-end-business-flow/runtime-call-flow.md` | 新增 | 已重审 | `src/entrypoints/wakeflow-public-mcp-quick-demand.ts`、`src/capabilities/tasking/tool.ts`、`src/capabilities/delivery/tool.ts` | 本次 |
-| `10-end-to-end-business-flow/state-and-recovery.md` | 原页 | 已重审 | `src/governance/demand/model/demand-aggregate-state-lifecycle.ts` | 本次 |
-| `11-kernel/README.md` | 原页 | 待审 | `src/kernel/command-shell.ts` | — |
-| `11-kernel/file-dependencies.md` | 原页 | 待审 | `src/kernel/command-shell.ts` | — |
-| `11-kernel/hook-history.md` | 原页 | 待审 | `src/kernel/command-shell.ts` | — |
-| `11-kernel/privacy-boundary.md` | 原页 | 待审 | `src/kernel/command-shell.ts` | — |
-| `11-kernel/runtime-call-flow.md` | 原页 | 待审 | `src/kernel/command-shell.ts` | — |
-| `11-kernel/workspace-operation-scope.md` | 原页 | 待审 | `src/kernel/command-shell.ts` | — |
+| `10-end-to-end-business-flow/README.md` | 原页 | 已重审 | `src/capabilities/requirement/tool.ts`、`src/capabilities/demand/tool.ts`、`src/capabilities/tasking/tool.ts` | 86d892e5 |
+| `10-end-to-end-business-flow/file-dependencies.md` | 新增 | 已重审 | `src/entrypoints/wakeflow-public-mcp-quick-demand.ts`、`src/capabilities/requirement/tool.ts`、`src/capabilities/demand/tool.ts` | 86d892e5 |
+| `10-end-to-end-business-flow/quick-and-follow-up.md` | 新增 | 已重审 | `src/entrypoints/wakeflow-public-mcp-follow-up.ts`、`src/capabilities/result-review/tool.ts` | 86d892e5 |
+| `10-end-to-end-business-flow/review-evidence.md` | 原页 | 已重审 | `src/capabilities/delivery/tool.ts`、`src/capabilities/result-review/tool.ts` | 86d892e5 |
+| `10-end-to-end-business-flow/runtime-call-flow.md` | 新增 | 已重审 | `src/entrypoints/wakeflow-public-mcp-quick-demand.ts`、`src/capabilities/tasking/tool.ts`、`src/capabilities/delivery/tool.ts` | 86d892e5 |
+| `10-end-to-end-business-flow/state-and-recovery.md` | 原页 | 已重审 | `src/governance/demand/model/demand-aggregate-state-lifecycle.ts` | 86d892e5 |
+| `11-kernel/README.md` | 原页 | 已重审 | `src/application/command/publication-tool.ts`、`src/kernel/publication-transaction.ts`、`src/kernel/command-shell.ts` | 本次 |
+| `11-kernel/file-dependencies.md` | 原页 | 已重审 | `src/application/command/publication-tool.ts`、`src/kernel/publication-transaction.ts`、`src/kernel/command-shell.ts` | 本次 |
+| `11-kernel/hook-history.md` | 原页 | 已重审 | `src/kernel/hook-observations.ts`、`src/workspace/host/wakeflow-window-route.ts` | 本次 |
+| `11-kernel/privacy-boundary.md` | 原页 | 已重审 | `src/kernel/privacy-scan.ts` | 本次 |
+| `11-kernel/runtime-call-flow.md` | 原页 | 已重审 | `src/kernel/command-shell.ts`、`src/kernel/error.ts` | 本次 |
+| `11-kernel/workspace-operation-scope.md` | 原页 | 已重审 | `src/kernel/workspace-operation-scope.ts`、`src/foundation/filesystem/rooted-read-write-scope.ts` | 本次 |
 | `12-endpoint/README.md` | 原页 | 待审 | `src/capabilities/endpoint/service.ts` | — |
 | `12-endpoint/execution-roots.md` | 原页 | 待审 | `src/capabilities/endpoint/service.ts` | — |
 | `12-endpoint/file-dependencies.md` | 原页 | 待审 | `src/capabilities/endpoint/service.ts` | — |

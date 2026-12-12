@@ -18,26 +18,32 @@ sourceFingerprint: "sha256:cf83d634b3d9ad125e67f061b274dff4d7064b89991a4d8f82279
 
 # 签发和判定所用的直接依赖
 
-服务接入工作声明，纯决策从内核取得提示匹配器。
+哪部分代码决定“已经送达”？投递服务 A 读取当前绑定和会话记录，再把普通数据传给 J。J 只依赖提示匹配规则 M 来找证据。占用和释放窗口使用另一组文件 W。
 
 ```mermaid
 flowchart TB
   accTitle: 签发和判定所用的直接依赖
-  accDescr: 服务接入工作声明，纯决策从内核取得提示匹配器。
-  subgraph G0["共享源码"]
+  accDescr: 服务负责读取和写入，纯决定只接收已经筛选的候选记录。
+  subgraph ROOTS["读写事实"]
     A["[源码] A 准备命令 · service.ts"]
+  end
+  subgraph DOMAIN["工作声明与投递规则"]
     W["[源码] W 窗口占用 · work-claims.ts"]
     J["[源码] J 派生处置 · decide.ts"]
+  end
+  subgraph SHARED["提示匹配"]
     M["[源码] M 匹配许可 · prompt-digest.ts"]
   end
-  A -->|"E-0602-01 导入"| W
-  A -->|"E-0602-02 导入"| J
-  J -->|"E-0602-03 导入"| M
+  A -->|"E-0602-01 导入值与类型"| W
+  A -->|"E-0602-02 导入值与类型"| J
+  J -->|"E-0602-03 导入值"| M
 ```
 
 ### 本图术语说明
 
-箭头只表示直接模块引用，含类型。节点编号区分同名文件。按本题折叠未展开的公共模块与生成文件，[完整 TS 邻接表](../../plans/review-2026-12-12-1.4.12/import-graph.json)保留其余内部边。测试列说明所用行为入口，导入本身由 SWC 解析。
+服务负责读取和写入，纯决定只接收已经筛选的候选记录。J 的输入同时包含传输能力、尝试状态与当前阶段。M 只比对提示摘要和许可标识，不能自行选择目标会话或时间下界。
+
+图中只保留这条路径涉及的直接引用。图上的**值**包括函数、类和常量，**类型**只参与编译检查。文件箭头不表示调用次序。表中列出导入成员，测试列标明相邻行为的断言。 [完整静态引用](../../plans/review-2026-12-12-1.4.12/import-graph.json)
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
@@ -50,9 +56,9 @@ flowchart TB
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-0602-01` | A → W | 导入 | 直接引用 `createWorkClaim, deriveWorkClaimId, inspectWorkClaim, MAXIMUM_WORK_CLAIM_GENERATION, releaseWorkClaim, releaseWorkClaimIfHeld, takeWorkClaim, type WorkClaim` | 间接覆盖：`tests/capabilities/delivery/claim-after-committed-outcome.test.ts#inspectWorkClaim`，观察提交后取消、遗留声明接管和落地后仍被持有 |
-| `E-0602-02` | A → J | 导入 | 直接引用 `deriveClaimBlocker, deriveDeliveryDisposition, derivePrepareBlockers, deriveRearmBlockers, type HookLandingRecord, landingSilenceExceeded` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，经记录工具验证围栏、首次准备下界、变形提示和发送返回 |
-| `E-0602-03` | J → M | 导入 | 直接引用 `findPromptLanding` | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，比较摘要、许可身份、发送前失败与显式解决 |
+| `E-0602-01` | A → W | 导入值与类型 | 服务检查窗口上是谁的声明，区分申请、精确释放与仅在仍持有时释放。值　`createWorkClaim`、`deriveWorkClaimId`、`inspectWorkClaim`、`MAXIMUM_WORK_CLAIM_GENERATION`、`releaseWorkClaim`、`releaseWorkClaimIfHeld`、`takeWorkClaim`。类型　`WorkClaim` | 间接覆盖：`tests/capabilities/delivery/claim-after-committed-outcome.test.ts#inspectWorkClaim`，观察提交后取消、遗留声明接管和落地后仍被持有 |
+| `E-0602-02` | A → J | 导入值与类型 | 准备、记结局和换代共用决定模块，各自读取不同的规则。值　`deriveClaimBlocker`、`deriveDeliveryDisposition`、`derivePrepareBlockers`、`deriveRearmBlockers`、`landingSilenceExceeded`。类型　`HookLandingRecord` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，经记录工具验证围栏、首次准备下界、变形提示和发送返回 |
+| `E-0602-03` | J → M | 导入值 | 自动匹配先查完整摘要，再查包含本许可标识的记录。值　`findPromptLanding` | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，比较摘要、许可身份、发送前失败与显式解决 |
 
 ## 合同定位
 

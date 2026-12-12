@@ -9,11 +9,11 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/governance/delivery/delivery-outcome.ts", "src/hosts/claude-code/claude-code-host.ts", "src/hosts/codex/codex-host.ts", "src/kernel/prompt-digest.ts"]
-schemaPaths: ["src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/delivery/delivery-rearm.schema.json"]
+sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/governance/delivery/delivery-outcome.ts", "src/hosts/claude-code/claude-code-host.ts", "src/hosts/codex/codex-host.ts", "src/kernel/prompt-digest.ts", "src/workspace/host/wakeflow-window-route.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-record-delivery-outcome-request.schema.json", "src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/delivery/delivery-rearm.schema.json"]
 testPaths: ["tests/capabilities/delivery/decide.test.ts", "tests/capabilities/delivery/outcome-race.test.ts", "tests/capabilities/delivery/service.test.ts"]
 refreshTriggers: ["src/contracts/vocabulary/wakeflow-target-phases.ts"]
-sourceFingerprint: "sha256:27ea67fbd244c99fface2b76babdf2298aa7d2c8895753b4f878673876e971c5"
+sourceFingerprint: "sha256:9962303580f59a3254116b233bce1f7dde71d1a0feb3557c3dd8a0ea6e11be88"
 ---
 
 # 谁证明消息已经落地
@@ -40,13 +40,13 @@ flowchart TB
 
 ### 本图术语说明
 
-这是普通首次尝试的决策顺序，假定观察查询可用。记录缺失与读取失败分开处理。已是 indeterminate 时，再交同样的无证据声明会被拒绝。控制窗口显式解决走下图单独的分支。
+第一张图的箭头表示**判断次序**。它只覆盖首次记录、没有显式解决且会话查询完整的情况。先在全部候选中找摘要一致的记录，没有才查许可标识。即使最先读到的是修改过文字的那条，只要其后有完整匹配，代码就优先选完整匹配。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
 | L | `src/kernel/prompt-digest.ts#findPromptLanding` | 查目标会话记录 | 先比提示摘要，找不到再比许可标识 |
 | F | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 检查发送前失败 | 检查尝试是否在触及会话前失败 |
-| S | `src/capabilities/delivery/service.ts#decideOutcome` | 检查发送返回 | 选定的传输须支持发送返回作为依据 |
+| S | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 检查发送返回 | 选定的传输须支持发送返回作为依据 |
 | A | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 已落地 | accepted，仍待工作报告 |
 | R | `src/governance/delivery/delivery-outcome.ts#deliveryClaimHandling` | 发送前拒绝 | rejected-before-send，提交后允许释放声明 |
 | I | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 仍不确定 | indeterminate，保留声明等待证据 |
@@ -61,6 +61,17 @@ flowchart TB
 | `E-LAND-04` | F → S | 其他尝试 | 只有允许send-return的传输能凭发送返回确认 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，对照同一陈述在两种宿主上的差异 |
 | `E-LAND-05` | S → A | 支持且已发送并有摘要 | Codex的sent还须有返回摘要 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，发送返回得到host-send-return |
 | `E-LAND-06` | S → I | 证据不足 | Claude两种传输只有发送声明时仍未确定 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，无记录时保留声明，补证后重新判断 |
+
+## 没有匹配与没有读全
+
+| 会话读取结果 | 尝试或解决输入 | 服务如何处理 |
+| --- | --- | --- |
+| 已读全，首次没有匹配 | 只有发送陈述，路线不接受发送返回 | 记录 `indeterminate`，保留声明 |
+| 未读全或候选不可读 | 只有发送陈述，或声称发送前失败 | 抛回原查询错误。没有形成可以据此释放声明的结局 |
+| 未读全或候选不可读 | 路线支持返回证明，发送状态为 `sent` 且有摘要 | 空记录集仍能得出 `host-send-return`，可确认落地 |
+| 已在不确定阶段 | 控制窗口明确解决为未发出，并给出理由 | 无需找到提示记录，可记录发送前拒绝。显式接受则必须查到所引用的提示记录 |
+
+代码只对 `observation-query-incomplete` 和 `observation-query-unavailable` 尝试用空记录集再判断。此时只接受能够独立成立的发送返回或控制者解决。读回字段 `readback` 提供旁证，单独的 `confirmed` 不会把结局改成已落地。
 
 ## 代码从哪里取得这些事实
 
@@ -85,7 +96,7 @@ flowchart TB
 
 ### 本图术语说明
 
-Claude 两种传输仅凭 sent 仍为 indeterminate。Codex 的 sent 加 evidenceDigest 可得 host-send-return。明确发送前失败在无匹配且并非已不确定时为 rejected-before-send。
+Claude 两种传输仅凭 sent 仍为 indeterminate。Codex 的 sent 加 evidenceDigest 可得 host-send-return。明确发送前失败在无匹配且并非已不确定时为 `rejected-before-send`。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
@@ -100,13 +111,25 @@ Claude 两种传输仅凭 sent 仍为 indeterminate。Codex 的 sent 加 evidenc
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-0603-01` | O → S | 取证 | 绑定变化则拒绝，不能借新会话给旧信封作证 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，经记录工具验证围栏、首次准备下界、变形提示和发送返回 |
-| `E-0603-02` | S → D | 交给判定 | 查不到完整观察时仅允许能独立成立的发送返回或显式解决 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，经记录工具验证围栏、首次准备下界、变形提示和发送返回 |
-| `E-0603-03` | D → J | 传入证据 | sendReturnProvesLanding 由传输的 landingEvidence 决定 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，经记录工具验证围栏、首次准备下界、变形提示和发送返回 |
+| `E-0603-01` | O → S | 取证 | 先检查投递阶段、当前围栏和绑定标识，换绑时在读记录前拒绝 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，经记录工具验证围栏、首次准备下界、变形提示和发送返回 |
+| `E-0603-02` | S → D | 交给判定 | 查询不完整且没有独立依据时重新抛出原错误 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，分别制造 incomplete、unavailable 和带发送返回的场景 |
+| `E-0603-03` | D → J | 传入证据 | 只保留用户提示提交记录，按传输的 landingEvidence 指定发送返回能否作证 | 间接覆盖：`tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，同样的 sent 和摘要在两类传输上得出不同结局 |
 | `E-0603-04` | J → M | 自动匹配 | 匹配文本用 hook-record，文本不同而标识相符用 hook-record-identity | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，比较摘要、许可身份、发送前失败与显式解决 |
 | `E-0603-05` | J → R | 优先处理 | 有 resolution 就走此分支，指定接受必须查到目标会话中点名的记录 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，比较摘要、许可身份、发送前失败与显式解决 |
 
-进入不确定后再次缺证据会被拒绝。静默超时来自本代首次 indeterminate 事件的 recordedAt，严格超过十分钟才算超时。自动落地查询的下界始终是信封 preparedAt。
+## 三个时间字段各管一件事
+
+- **查哪段记录。** `observedOutcomeDecision` 从信封的 `preparedAt` 开始读。换代沿用原信封，所以首次准备之后、第二代签发之前的提示也可被第二代认领。早于首次准备的提示不入选。
+- **从哪一刻开始算静默。** `silenceExceededFor` 找本代第一条 `indeterminate` 事件的 `recordedAt`，不继承上一代的计时。
+- **与哪个时刻比较。** 重新判定仍缺落地证据时，用本次上报的 `observedAt` 比较。正好十分钟不算超时。严格超过十分钟才在 `landing-evidence-missing` 后增加 `landing-silence-exceeded`。这次请求被拒，不会自动写入发送前拒绝。
+
+`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome` 分别构造跨代提示、两代各自的不确定记录和不完整查询。阈值边界见 `tests/capabilities/delivery/decide.test.ts#landingSilenceExceeded`。
+
+## 哪些信息真的被保留下来
+
+提供 `attempt.sendReturn` 时，`src/capabilities/delivery/service.ts#normalizeOutcomeAttempt` 对规范 JSON 执行大小检查并计算 SHA-256。若同时提供摘要，两者必须相符。只提供 `evidenceDigest` 时，代码沿用传入值。结局保存摘要，无法从该摘要还原宿主返回内容。
+
+观察也可从文件引用读入。首次写入前，服务核对文件、合并请求并重新走合同校验。回放已提交结局时直接读事件，不再依赖那个文件。原结局若允许释放声明，还会尝试补做精确释放。见 `src/capabilities/delivery/service.ts#resolveOutcomeObservation` 和 `src/capabilities/delivery/service.ts#replayOutcome`。
 
 `tests/capabilities/delivery/outcome-race.test.ts#recordFixtureDeliveryOutcome` 验证同键并发的后来者取已存处置。
 

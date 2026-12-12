@@ -9,11 +9,11 @@ audience: ["reader", "maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/prompt.ts", "src/capabilities/delivery/service.ts", "src/capabilities/result-review/service.ts", "src/governance/delivery/work-claims.ts"]
+sourcePaths: ["src/application/command/demand-append-tool.ts", "src/capabilities/delivery/decide.ts", "src/capabilities/delivery/prompt.ts", "src/capabilities/delivery/service.ts", "src/capabilities/result-review/service.ts", "src/governance/delivery/work-claims.ts"]
 schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-prepare-delivery-result.schema.json", "src/contracts/schemas/governance/delivery/delivery-envelope.schema.json"]
-testPaths: ["tests/capabilities/delivery/claim-after-committed-outcome.test.ts", "tests/capabilities/delivery/service.test.ts"]
+testPaths: ["tests/capabilities/delivery/claim-after-committed-outcome.test.ts", "tests/capabilities/delivery/decide.test.ts", "tests/capabilities/delivery/host-assets.test.ts", "tests/capabilities/delivery/prepare-claim-race.test.ts", "tests/capabilities/delivery/service.test.ts"]
 refreshTriggers: ["src/contracts/vocabulary/wakeflow-target-phases.ts"]
-sourceFingerprint: "sha256:51ddba3fc2d5d24de7834428ef37e60376c21a3d6e2a83aa10baa1f05dd10914"
+sourceFingerprint: "sha256:8444485fe4521696b74f00e96cfdb8b4d99ef1c54e1719339a66a053223ec06e"
 ---
 
 # 有了任务包，消息就发出去了吗
@@ -30,53 +30,78 @@ sourceFingerprint: "sha256:51ddba3fc2d5d24de7834428ef37e60376c21a3d6e2a83aa10baa
 
 ## 准备阶段做哪些检查
 
-图中几条线是准备命令调用的检查与构造步骤。检查依赖要早于取得声明，构造信封需要已取得的声明。
+两次准备几乎同时开始，先看到的声明可能正等着提交。Wakeflow 怎样避免把别人的工作当作遗留物清掉？关键是把**算出本次声明**和**替换旧声明**分开。下面跟踪准备命令和提交回调各自调用的函数。
 
 ```mermaid
 flowchart TB
   accTitle: 有了任务包，消息就发出去了吗
-  accDescr: 准备先看目标是否可做，再校验窗口与声明。
-  subgraph G0["① 检查可否开始"]
+  accDescr: 新请求先检查目标并准备声明和信封。只有追加成功才结算延后回收的旧声明，重放另行检查当前路由。
+  subgraph READY["① 准备命令"]
     A["准备命令"]
     B["核对目标阶段"]
+    E["构造投递信封"]
   end
-  subgraph G1["② 占用目标窗口"]
-    C["取得声明"]
-    W["窗口占用"]
+  subgraph CLAIM["② 工作声明"]
+    C["计算或取得声明"]
+    W["写入窗口声明"]
   end
-  subgraph G2["③ 固定发送内容"]
-    E["[计划]投递信封"]
-    P["提交后交出许可"]
+  subgraph AFTER["③ 由追加框架调用的回调"]
+    P["投递规格"]
+    H["处理延后回收"]
+    R["重建原许可"]
+    T["生成提示文件"]
   end
   A -->|"E-0601-01 检查阶段与依赖"| B
-  A -->|"E-0601-02 检查窗口占用"| C
-  C -->|"E-0601-03 申请"| W
-  A -->|"E-0601-04 冻结"| E
-  E -->|"E-0601-05 随事件提交"| P
+  A -->|"E-0601-02 核对占用"| C
+  C -->|"E-0601-03 无延后回收时申请"| W
+  A -->|"E-0601-04 固定提示与路线"| E
+  P -->|"E-0601-05 新提交后结算"| H
+  H -->|"E-0601-06 回收后再申请"| W
+  P -->|"E-0601-07 同键重放"| R
+  P -->|"E-0601-08 两条路径均生成"| T
+  P -->|"E-0601-09 新请求调用"| A
 ```
 
 ### 本图术语说明
 
-声明约束窗口上由谁工作，围栏用于核对导入或结局是否属于本次投递。deliveryId 同时用于匹配落地记录。已落地与业务接受分别由结局和评审事件表达。
+**声明**记录当前谁占用窗口。**围栏**包含声明标识与摘要等字段，用于辨认这次工作。图中 P 是传给追加框架的一组回调，四条出边按条件触发。首次调用先到 A，事件成功提交后才到 H。命中旧提交则从 R 重建许可。最后的 T 在两条路径中都执行。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
 | A | `src/capabilities/delivery/service.ts#decidePrepare` | 准备命令 | 检查任务、绑定、宿主资产与窗口切换 |
 | B | `src/capabilities/delivery/decide.ts#derivePrepareBlockers` | 核对目标阶段 | 先查未接受依赖再按阶段判定 |
-| C | `src/capabilities/delivery/service.ts#takeClaim` | 取得声明 | 按窗口与目标辨认现有持有者 |
-| W | `src/governance/delivery/work-claims.ts#takeWorkClaim` | 窗口占用 | 建立对应代际的工作声明 |
-| E | `src/capabilities/delivery/service.ts#createEnvelope` | 【计划】投递信封 | 冻结任务入口、路线、提示及围栏 |
-| P | `src/capabilities/delivery/service.ts#PREPARE_DELIVERY_SPEC` | 提交后交出许可 | 在 committed 结算声明并生成可交付许可 |
+| C | `src/capabilities/delivery/service.ts#takeClaim` | 计算或取得声明 | 按窗口与目标辨认现有持有者 |
+| W | `src/governance/delivery/work-claims.ts#takeWorkClaim` | 写入窗口声明 | 建立对应代际的工作声明 |
+| E | `src/capabilities/delivery/service.ts#createEnvelope` | 构造投递信封 | 冻结任务入口、路线、提示及围栏 |
+| P | `src/capabilities/delivery/service.ts#PREPARE_DELIVERY_SPEC` | 投递规格 | 登记 decide、committed、replay 和 settle 回调 |
+| H | `src/capabilities/delivery/service.ts#settleClaim` | 处理延后回收 | 若有待回收声明，释放旧声明并取得本次声明 |
+| R | `src/capabilities/delivery/service.ts#replayPermit` | 重建原许可 | 复核现在的路由，围栏取原签发事件 |
+| T | `src/capabilities/delivery/service.ts#materializedPermit` | 生成提示文件 | 以投递标识和已冻结提示准备文件 |
 
 ### 逐边证据
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-0601-01` | A → B | 检查阶段与依赖 | 依赖尚未接受时逐项列出 dependency-pending | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，规划夹具验证许可、重放及换绑后重新准备 |
-| `E-0601-02` | A → C | 检查窗口占用 | 宿主资产和会话切换检查通过后取得声明，新增声明注册失败清理 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，规划夹具验证许可、重放及换绑后重新准备 |
-| `E-0601-03` | C → W | 申请 | 使用工作区根、窗口、目标与围栏核对占用 | 间接覆盖：`tests/capabilities/delivery/claim-after-committed-outcome.test.ts#inspectWorkClaim`，观察提交后取消、遗留声明接管和落地后仍被持有 |
-| `E-0601-04` | A → E | 冻结 | 内容包含 claimDigest、路线与可移植提示 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，规划夹具验证许可、重放及换绑后重新准备 |
-| `E-0601-05` | E → P | 随事件提交 | 新提交先 settleClaim，再签发第一代许可，重放走 replayPermit | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，规划夹具验证许可、重放及换绑后重新准备 |
+| `E-0601-01` | A → B | 检查阶段与依赖 | 有未接受的依赖时优先列出 dependency-pending，之后才看阶段和升级条件 | 间接覆盖：`tests/capabilities/delivery/decide.test.ts#derivePrepareBlockers`，对比阶段、待回答目标和依赖 |
+| `E-0601-02` | A → C | 核对占用 | 宿主资产和会话切换检查在取声明之前。新建声明会登记失败清理动作 | 间接覆盖：`tests/capabilities/delivery/host-assets.test.ts#PREPARE_DELIVERY_TOOL`，资产漂移、会话切换时拒绝交出许可 |
+| `E-0601-03` | C → W | 无延后回收时申请 | 申请后复读绑定摘要，发生变化时仅释放本次新建的声明 | 间接覆盖：`tests/capabilities/delivery/claim-after-committed-outcome.test.ts#inspectWorkClaim`，观察提交后取消、遗留声明接管和落地后仍被持有 |
+| `E-0601-04` | A → E | 固定提示与路线 | 用任务、路线、已计算的声明和提示构造信封，准备时的代际为 1 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，规划夹具验证许可、重放及换绑后重新准备 |
+| `E-0601-05` | E → P | 新提交后结算 | committed 先调用 settleClaim，只有延后回收时才触碰旧声明 | 间接覆盖：`tests/capabilities/delivery/prepare-claim-race.test.ts#gateAppends`，在仓储追加前暂停，分别让两个竞争请求先提交 |
+| `E-0601-06` | H → W | 回收后再申请 | 精确释放旧声明，原持有者已回滚的 claim-absent 可以继续，然后申请本次声明 | 间接覆盖：`tests/capabilities/delivery/prepare-claim-race.test.ts#inspectWorkClaim`，核对提交前仍是旧声明，提交后窗口属于成功的一方 |
+| `E-0601-07` | P → R | 同键重放 | 重读绑定，复核资产与会话切换，沿用原签发时刻及围栏 | 间接覆盖：`tests/capabilities/delivery/host-assets.test.ts#PREPARE_DELIVERY_TOOL`，替换绑定后重放旧准备被拒为 binding-changed |
+| `E-0601-08` | P → T | 两条路径均生成 | settle 调用提示文件生成逻辑，许可返回相对路径 promptRef | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，读取提示文件逐字对比许可内容 |
+| `E-0601-09` | P → A | 新请求调用 | 追加入口未命中旧提交且修订匹配，才执行 decide 回调 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，首次得到第一代，原样重放沿用投递标识和声明摘要 |
+
+## 两个请求同时准备同一目标
+
+假定 A、B 用**不同幂等键**从同一修订开始。A 已在窗口留下声明，但准备事件还没写入历史。B 从自己加载的目标清单找不到 A 的投递。此时 B 只计算新声明，先留着 A 的文件。
+
+| 谁先提交 | 提交之后发生什么 | 最终持有者 |
+| --- | --- | --- |
+| A 先 | B 的预期修订不再匹配。B 没有新建磁盘声明，失败路径不会删除 A 的声明 | A |
+| B 先 | B 的提交确定了新的围栏，随后精确替换 A 的声明。A 的失败清理只针对 A 自己的声明 | B |
+
+这是 `tests/capabilities/delivery/prepare-claim-race.test.ts#gateAppends` 控制的两种交错。普通的跨 Demand 占用会阻塞。同一 Demand 内，已提交结局授权释放且围栏仍相符的遗留声明也能进入延后回收分支。详见 `src/capabilities/delivery/decide.ts#deriveClaimBlocker`。
 
 ## 合同定位
 

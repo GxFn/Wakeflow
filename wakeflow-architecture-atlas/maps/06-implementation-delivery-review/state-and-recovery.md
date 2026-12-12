@@ -9,16 +9,16 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/governance/delivery/delivery-outcome.ts", "src/governance/delivery/delivery-rearm.ts", "src/governance/demand/model/demand-aggregate-state-delivery.ts", "src/governance/demand/model/demand-aggregate-state-result.ts"]
-schemaPaths: ["src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/delivery/delivery-rearm.schema.json", "src/contracts/schemas/governance/demand/delivery-outcome-recorded-event-data-v1.schema.json", "src/contracts/schemas/governance/demand/delivery-rearmed-event-data-v1.schema.json", "src/contracts/schemas/governance/demand/demand-aggregate-state.schema.json", "src/contracts/schemas/governance/demand/target-result-recorded-event-data-v2.schema.json"]
+sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/capabilities/result-review/service.ts", "src/governance/delivery/delivery-outcome.ts", "src/governance/delivery/delivery-rearm.ts", "src/governance/demand/model/demand-aggregate-state-delivery.ts", "src/governance/demand/model/demand-aggregate-state-result.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-target-result-import-request.schema.json", "src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/delivery/delivery-rearm.schema.json", "src/contracts/schemas/governance/demand/delivery-outcome-recorded-event-data-v1.schema.json", "src/contracts/schemas/governance/demand/delivery-rearmed-event-data-v1.schema.json", "src/contracts/schemas/governance/demand/demand-aggregate-state.schema.json", "src/contracts/schemas/governance/demand/target-result-recorded-event-data-v2.schema.json", "src/contracts/schemas/governance/result/target-result-v2.schema.json"]
 testPaths: ["tests/capabilities/delivery/claim-after-committed-outcome.test.ts", "tests/capabilities/delivery/decide.test.ts", "tests/capabilities/delivery/service.test.ts", "tests/capabilities/result-review/completion-after-replace.test.ts", "tests/capabilities/result-review/service-import-and-callback.test.ts", "tests/governance/demand/demand-aggregate-state.test.ts"]
 refreshTriggers: ["src/contracts/vocabulary/wakeflow-target-phases.ts"]
-sourceFingerprint: "sha256:754566d6e65c07e7ca6ce27fa080898e51621c1c277e2176fd146339dd22f1cc"
+sourceFingerprint: "sha256:374b0a64ca7fb5b553ca08699eefdf6ddbfc1c04257138801e8831756f78a732"
 ---
 
 # 发送前拒绝后的两条路径
 
-只有发送前拒绝授权释放，提交后才清理声明。换代保持信封，换绑或耗尽换代后重新准备受阶段表约束。
+投递的三种结局中，只有发送前拒绝授权释放声明。接下来可以沿用信封换代，或在阶段条件满足时重新准备。两种选择对投递标识和声明的处理不同。
 
 **换代**沿用同一封提示，更新代数与工作声明。**换绑**改变窗口所指的实际会话。旧信封与新绑定不符时，换代被拒。重新准备也要重新检查占用，不能仅凭会话变化夺走仍在进行的工作。
 
@@ -62,6 +62,18 @@ flowchart TB
 
 已落地而仍有持有者的声明不能仅凭换绑回收。accepted 与 indeterminate 均为 retain，rejected-before-send 才是 release-authorized。
 
+## 同一份提示，为什么两个入口接受不同的摘要
+
+假定第一代在发送前失败，第二代已经送达。换代保留 `deliveryId` 和提示原文，换掉代数和声明。原文中仍是第一代的声明摘要。
+
+| 消费者 | 拿第一代摘要来做什么 | 判定依据 |
+| --- | --- | --- |
+| 记录本代投递结局 | 拒绝 `fence-mismatch` | `assertOutcomeRecordable` 先比当前围栏，随后才判断阶段 |
+| 导入同一投递的工作报告 | 可以通过围栏检查 | 当前摘要不符时，`assertEarlierGenerationFence` 查**同一投递**的历史结局。陌生摘要仍被拒 |
+| 构造持久结果 | 写入第二代的围栏 | `buildResult` 从当前投递取代数、声明和结局摘要，不会把报告带来的早期摘要写回当前围栏 |
+
+对照 `src/capabilities/delivery/service.ts#assertOutcomeRecordable`、`src/capabilities/result-review/service.ts#assertEarlierGenerationFence` 和 `src/capabilities/result-review/service.ts#buildResult`。测试 `tests/capabilities/result-review/service-import-and-callback.test.ts#importFixtureImplementationResult` 先提交陌生摘要，再提交第一代摘要，核对落账结果使用第二代围栏。
+
 ## 实现目标的投递阶段
 
 不确定之后可以补出确定结局，也可凭有效围栏导入结果。记录结果后才进入评审。
@@ -89,7 +101,7 @@ stateDiagram-v2
 
 ### 本图术语说明
 
-本图只列实现目标。目标投递完成后消费的是报告，工作区内的声明释放是另外一步。
+本图只列实现目标的主要转换。“换代后准备”与“已准备”对应同一个阶段。首次为第 1 代，同一信封至多换代三次。换绑或换代次数耗尽后，新准备会使用新的投递身份并从第 1 代开始。仍有依赖或声明占用时，阶段允许也不能直接签发。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |

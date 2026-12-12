@@ -9,44 +9,54 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/governance/demand/demand-append.ts", "src/governance/demand/demand-interruption.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts", "src/governance/demand/event-sourcing/demand-event-stream-commit.ts", "src/governance/demand/event-sourcing/demand-file-event-store.ts"]
+sourcePaths: ["src/governance/demand/demand-append.ts", "src/governance/demand/demand-interruption.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-snapshot.ts", "src/governance/demand/event-sourcing/demand-event-stream-commit.ts", "src/governance/demand/event-sourcing/demand-file-event-store.ts"]
 schemaPaths: ["src/contracts/schemas/governance/demand/demand-event-sourcing-snapshot.schema.json", "src/contracts/schemas/governance/demand/demand-event-stream-commit.schema.json"]
-testPaths: ["tests/governance/demand/demand-append.test.ts", "tests/governance/demand/demand-file-event-store.test.ts", "tests/governance/demand/demand-interruption.test.ts", "tests/governance/demand/event-sourcing/demand-event-sourcing-golden-replay.test.ts", "tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts"]
+testPaths: ["tests/governance/demand/demand-append.test.ts", "tests/governance/demand/demand-event-sourcing-repository.test.ts", "tests/governance/demand/demand-file-event-store.test.ts", "tests/governance/demand/demand-interruption.test.ts", "tests/governance/demand/event-sourcing/demand-event-sourcing-golden-replay.test.ts", "tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:177d1d94e24ed17b74abdb298819f40f41244f55394d533ace53ec00fec86384"
+sourceFingerprint: "sha256:84d7e665d87142df3d3e415437e229234e6e1926f4ea9440efc2da51a3361008"
 ---
 
-# 从可用快照恢复聚合
+# 快照失效时怎样读回进度
 
-快照需要匹配提交边界。无可用快照时，仓储从头重放完整提交。
+假设只发生了创建和取消两次提交。读到创建后的有效快照，只需重放取消。快照不可用，就从创建读起。两条路径算出的当前状态都应为已取消。若提交链本身损坏，不能靠快照跳过校验。
 
 ```mermaid
 flowchart TB
-  accTitle: 从可用快照恢复聚合
-  accDescr: 快照需要匹配提交边界。
-    M["聚合读取"]
-    Y["批次重放"]
-    Z["应用一批"]
-  M -->|"E-0404-01 读取尾部"| Y
+  accTitle: 读进度时，快照失效会发生什么
+  accDescr: 有可用快照时只重放快照之后的提交。没有可用快照时从第一批重建。
+  M["读取当前进度"]
+  S["从快照恢复"]
+  F["从头读提交"]
+  Y["依次重放"]
+  Z["更新内存中的状态"]
+  M -->|"E-0404-03 找到有效边界"| S
+  M -->|"E-0404-04 无可用快照"| F
+  S -->|"E-0404-01 只取后续提交"| Y
+  F -->|"E-0404-05 从第一批开始"| Y
   Y -->|"E-0404-02 逐批应用"| Z
 ```
 
 ### 本图术语说明
 
-snapshotStatus 可为 used、missing 或 invalid。索引辅助定位，提交链承载历史。
+**快照**保存某个提交边界的状态。返回值 used 表示使用了快照，missing 表示缺少快照，invalid 表示有快照问题且退回完整重放。索引帮助查找提交，快照帮助减少读取量，提交历史才是重建依据。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| M | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts#DemandEventSourcingRepository.load` | 聚合读取 | 优先从可用快照恢复，再重放尾部 |
-| Y | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts#replayCommits` | 批次重放 | 依序归约提交，校验提交链 |
-| Z | `src/governance/demand/event-sourcing/demand-event-stream-commit.ts#applyDemandEventStreamCommit` | 应用一批 | 从提交内事件重建新的聚合 |
+| M | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts#DemandEventSourcingRepository.load` | 读取当前进度 | 先读快照目录，按提交序号从新到旧核对候选 |
+| S | `src/governance/demand/event-sourcing/demand-event-sourcing-snapshot.ts#restoreDemandEventSourcingSnapshot` | 从快照恢复 | 快照必须与锚定的提交匹配 |
+| F | `src/governance/demand/event-sourcing/demand-file-event-store.ts#DemandFileEventStore.readCommits` | 从头读提交 | 读取完整提交链 |
+| Y | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts#replayCommits` | 依次重放 | 起点是已还原的状态或空状态 |
+| Z | `src/governance/demand/event-sourcing/demand-event-stream-commit.ts#applyDemandEventStreamCommit` | 更新内存中的状态 | 校验每一批并归约 |
 
 ### 逐边证据
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-0404-01` | M → Y | 读取尾部 | 快照可用时从锚定提交之后开始，否则退回全流 | 间接覆盖：`tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts#DemandEventSourcingRepository`，逐切点对比快照加尾部与全重放 |
-| `E-0404-02` | Y → Z | 逐批应用 | 依次把上一批的聚合传入下一批，不能以索引代替事件 | `tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts#applyDemandEventStreamCommit`，用五段历史计算期望聚合 |
+| `E-0404-03` | M → S | 找到有效边界 | 校验序号、流修订和上次提交摘要 | 间接覆盖：`tests/governance/demand/demand-event-sourcing-repository.test.ts#DemandEventSourcingRepository`，用第一批快照读取第二批后的进度 |
+| `E-0404-04` | M → F | 无可用快照 | 快照缺失或无法恢复时退回全流 | 间接覆盖：`tests/governance/demand/demand-event-sourcing-repository.test.ts#DemandEventSourcingRepository`，暂存残留使快照不可用，仍可从头重建 |
+| `E-0404-01` | S → Y | 只取后续提交 | 已包含的批次不再执行 | 间接覆盖：`tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts#DemandEventSourcingRepository`，在历史的各切点比较恢复结果 |
+| `E-0404-05` | F → Y | 从第一批开始 | 有提交时按顺序从空状态重建 | 间接覆盖：`tests/governance/demand/demand-event-sourcing-repository.test.ts#DemandEventSourcingRepository`，比较完整重放和使用快照得到的摘要 |
+| `E-0404-02` | Y → Z | 逐批应用 | 前一批的输出成为下一批的起点 | `tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts#applyDemandEventStreamCommit`，对照五段历史的期望聚合 |
 
 ## 追加中断的判定
 

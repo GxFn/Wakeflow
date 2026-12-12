@@ -10,38 +10,44 @@ documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/governance/demand/demand-append.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts", "src/governance/demand/event-sourcing/demand-event-stream-commit.ts", "src/governance/demand/event-sourcing/demand-file-event-store.ts"]
-schemaPaths: ["src/contracts/schemas/governance/demand/demand-event-stream-commit.schema.json", "src/contracts/schemas/governance/demand/demand-event-sourcing-stored-event.schema.json"]
-testPaths: ["tests/capabilities/tasking/service.test.ts", "tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts"]
+schemaPaths: ["src/contracts/schemas/governance/demand/demand-event-sourcing-stored-event.schema.json", "src/contracts/schemas/governance/demand/demand-event-stream-commit.schema.json"]
+testPaths: ["tests/capabilities/tasking/service.test.ts", "tests/governance/demand/demand-event-sourcing-command-handler.test.ts", "tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:bb4527595cab0f82ed5ea0f90ca25f051061464deea3e26db745f4fca7f32885"
+sourceFingerprint: "sha256:e5a4b3b68352b6f2f8817e55be6a636f24ddc4714f9514103b50d2518a50a186"
 ---
 
 # 追加路径的直接依赖
 
-领域命令与文件存储由处理器和仓储分隔。
+读到 H → R 时要看导入成员。处理器使用的仓储对象经参数传入，模块里直接导入的运行时值却是仓储错误类。**依赖了一份实现文件，不能据此断定调用者在这里构造了对象。**
 
 ```mermaid
 flowchart TB
   accTitle: 追加路径的直接依赖
-  accDescr: 领域命令与文件存储由处理器和仓储分隔。
-  subgraph G0["共享源码"]
+  accDescr: 处理器从决策器取得事件，从提交模块取得准备函数，通过仓储对象访问文件存储。
+  subgraph ROOTS["追加入口"]
     D["[源码] D 追加入口 · demand-append.ts"]
     H["[源码] H 命令处理器 · demand-event-sourcing-command-handler.ts"]
+  end
+  subgraph DOMAIN["领域事件与提交"]
     J["[源码] J 决策器 · demand-event-sourcing-decider.ts"]
     K["[源码] K 准备提交 · demand-event-stream-commit.ts"]
+  end
+  subgraph SHARED["仓储与文件"]
     R["[源码] R 仓储提交 · demand-event-sourcing-repository.ts"]
     F["[源码] F [权威]提交槽 · demand-file-event-store.ts"]
   end
-  D -->|"E-0402-01 导入"| H
-  H -->|"E-0402-02 导入"| J
-  H -->|"E-0402-03 导入"| K
-  H -->|"E-0402-04 导入"| R
-  R -->|"E-0402-05 导入"| F
+  D -->|"E-0402-01 导入值与类型"| H
+  H -->|"E-0402-02 导入值与类型"| J
+  H -->|"E-0402-03 导入值与类型"| K
+  H -->|"E-0402-04 导入值与类型"| R
+  R -->|"E-0402-05 导入值"| F
 ```
 
 ### 本图术语说明
 
-箭头只表示直接模块引用，含类型。节点编号区分同名文件。按本题折叠未展开的公共模块与生成文件，[完整 TS 邻接表](../../plans/review-2026-12-12-1.4.12/import-graph.json)保留其余内部边。测试列说明所用行为入口，导入本身由 SWC 解析。
+处理器从决策器取得事件，从提交模块取得准备函数，通过仓储对象访问文件存储。H 引用仓储类的类型与错误类的值。怎样取得仓储实例以及什么时候执行追加，见[实际调用](runtime-call-flow.md)。
+
+图中只保留这条路径涉及的直接引用。图上的**值**包括函数、类和常量，**类型**只参与编译检查。文件箭头不表示调用次序。表中列出导入成员，测试列标明相邻行为的断言。 [完整静态引用](../../plans/review-2026-12-12-1.4.12/import-graph.json)
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
@@ -56,11 +62,11 @@ flowchart TB
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-0402-01` | D → H | 导入 | 直接引用 `DemandEventSourcingCommandHandlerError, type DemandEventSourcingCommandHandlerErrorReason, executeDemandEventSourcingCommand` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，以规划追加核对旧修订拒绝与同键回放 |
-| `E-0402-02` | H → J | 导入 | 直接引用 `assertDemandEventSourcingCommandRelations, computeDemandEventSourcingCommandDigest, type DemandEventSourcingCommand, decideDemandEventSourcingCommand` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，以规划追加核对旧修订拒绝与同键回放 |
-| `E-0402-03` | H → K | 导入 | 直接引用 `type DemandEventStreamCommit, prepareDemandEventStreamCommit` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，以规划追加核对旧修订拒绝与同键回放 |
-| `E-0402-04` | H → R | 导入 | 直接引用 `type DemandEventSourcingRepository, DemandEventSourcingRepositoryError, type LoadedDemandEventSourcingAggregate` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，以规划追加核对旧修订拒绝与同键回放 |
-| `E-0402-05` | R → F | 导入 | 直接引用 `DemandFileEventStore` | 间接覆盖：`tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts#DemandEventSourcingRepository`，逐切点对比快照加尾部与全重放 |
+| `E-0402-01` | D → H | 导入值与类型 | 追加入口把命令交给处理器并映射处理器错误。值　`DemandEventSourcingCommandHandlerError`、`executeDemandEventSourcingCommand`。类型　`DemandEventSourcingCommandHandlerErrorReason` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，以规划追加核对旧修订拒绝与同键回放 |
+| `E-0402-02` | H → J | 导入值与类型 | 命令关系检查和命令摘要计算也来自决策器模块。值　`assertDemandEventSourcingCommandRelations`、`computeDemandEventSourcingCommandDigest`、`decideDemandEventSourcingCommand`。类型　`DemandEventSourcingCommand` | 间接覆盖：`tests/governance/demand/demand-event-sourcing-command-handler.test.ts#executeDemandEventSourcingCommand`，非法取消原因先于读取事件流被拒 |
+| `E-0402-03` | H → K | 导入值与类型 | 准备函数在写入前把事件应用到聚合。值　`prepareDemandEventStreamCommit`。类型　`DemandEventStreamCommit` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，以规划追加核对旧修订拒绝与同键回放 |
+| `E-0402-04` | H → R | 导入值与类型 | 仓储实例作为参数传入，错误分类需要实际的错误类。值　`DemandEventSourcingRepositoryError`。类型　`DemandEventSourcingRepository`、`LoadedDemandEventSourcingAggregate` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，以规划追加核对旧修订拒绝与同键回放 |
+| `E-0402-05` | R → F | 导入值 | 仓储持有文件存储实例，追加与读取共用这个存储。值　`DemandFileEventStore` | 间接覆盖：`tests/governance/demand/demand-event-sourcing-command-handler.test.ts#DemandEventSourcingRepository`，使用真实仓储执行规划，完整审计后核对目标数量 |
 
 ## 合同定位
 

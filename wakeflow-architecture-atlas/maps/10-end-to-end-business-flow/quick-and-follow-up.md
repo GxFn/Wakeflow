@@ -20,6 +20,8 @@ sourceFingerprint: "sha256:80c4fb6eb2451502f0eb9eb0201e2fe6ccdf293a46f7ece27f928
 
 实现评审的复合入口先校验组合，接受落账后再执行一个选定步骤。后一步被拒，前一步仍成立。
 
+如果接受 Alpha 后接着规划 Beta，而 Beta 的锚点写错，调用结果会同时表达两件事。Alpha 的接受已被记录，下一份规划被拒绝。修正的是后一步的输入，前一步保留原有证据。
+
 ```mermaid
 flowchart TB
   accTitle: 接受之后可以紧接哪一步

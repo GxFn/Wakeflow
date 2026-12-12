@@ -29,7 +29,7 @@ sourceFingerprint: "sha256:0daf4c9a514f3f90c4e6f010b5c032c7678ab9c795d9c829ed366
 
 ## 一次进入实际调用了哪些代码
 
-下图追踪函数分工。要看三个操作谁先等、谁先走，直接看[两锁时序](read-write-admission.md)。
+下图追踪函数分工。[两锁时序](read-write-admission.md)用 Alpha 和 Beta 的到达顺序解释维护为什么能先关门再等人退出。
 
 ```mermaid
 flowchart TB
@@ -52,7 +52,7 @@ flowchart TB
 
 ### 本图术语说明
 
-根内路径以斜杠分段，不能直接拿宿主绝对路径作资源名。租约记录的是仍持有的描述符。
+**共享**允许多项普通操作同时在场，**独占**要求其他操作已经退出。锁由打开的文件句柄持有。代码把管理句柄及其释放方法的对象称为租约。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
@@ -85,4 +85,4 @@ flowchart TB
 
 锁控制合作方何时进入。提交点回答写入是否已发生。进程退出会释放内核锁，但留下的暂存文件要靠内容和链接关系另行判定。
 
-[图谱目录](../README.md) · [准入与发布的直接依赖](./file-dependencies.md) · [一次原子文件写入](./runtime-call-flow.md) · [为什么等候中的写者能挡住新读者](./read-write-admission.md) · [硬链接创建与残留分类](./file-publication-and-recovery.md) · [整树发布与精确退休](./tree-publication-and-recovery.md) · [配置与工作区](../03-configuration-workspace/README.md) · [事件与权威](../04-governance-event-sourcing/README.md) · [内核与命令](../11-kernel/README.md)
+[图谱目录](../README.md) · [准入与发布的直接依赖](./file-dependencies.md) · [一次原子文件写入](./runtime-call-flow.md) · [维护在等谁，后来者又在等谁](./read-write-admission.md) · [硬链接创建与残留分类](./file-publication-and-recovery.md) · [整树发布与精确退休](./tree-publication-and-recovery.md) · [配置与工作区](../03-configuration-workspace/README.md) · [事件与权威](../04-governance-event-sourcing/README.md) · [内核与命令](../11-kernel/README.md)

@@ -66,12 +66,52 @@ Alpha 的第一次投递在发送前被拒。接下来能否复用提示，取�
 
 | 对照情境 | 已知事实 | 可以确定什么 | 继续查证 |
 | --- | --- | --- | --- |
-| 原绑定，第 3 代 | 发送前拒绝已提交，窗口仍指向原来的会话，声明可取得。 | **同一信封还可换代一次。** 新许可沿用 `deliveryId` 和提示，使用第 4 代的新声明。换代只签发许可，尚未发送。 | [换代后的状态](state-and-recovery.md#E-0651-08) |
-| 原绑定，第 4 代 | 这份信封的第 4 代也在发送前被拒。 | **换代在上限处停止。** 返回 `rearm-limit:4`。此时阶段检查允许重新准备，通过其余检查后用新投递标识从第 1 代开始。 | [检查代数上限](state-and-recovery.md#E-0604-02) |
-| 目的窗口已换绑 | 第 1 代在发送前被拒后，目的窗口换成了新的绑定。 | **旧信封不能改投新会话。** 复验绑定时报 `binding-changed`，不消耗代数。新准备仍须检查占用。 | [重新取声明前的复验](state-and-recovery.md#E-0604-03) · [新准备的检查](README.md#E-0601-02) |
+| 原绑定，第 3 代 | 发送前拒绝已提交，窗口仍指向原来的会话，声明可取得。 | **同一信封还可换代一次。** 新许可沿用 `deliveryId` 和提示，使用第 4 代的新声明。换代只签发许可，尚未发送。 | [签发下一代](state-and-recovery.md#E-REARM-04) · [换代后的状态](state-and-recovery.md#E-0651-08) |
+| 原绑定，第 4 代 | 这份信封的第 4 代也在发送前被拒。 | **换代在上限处停止。** 返回 `rearm-limit:4`。此时阶段检查允许重新准备，通过其余检查后用新投递标识从第 1 代开始。 | [代数用尽](state-and-recovery.md#E-REARM-01) |
+| 目的窗口已换绑 | 第 1 代在发送前被拒后，目的窗口换成了新的绑定。 | **旧信封不能改投新会话。** 复验绑定时报 `binding-changed`，不消耗代数。新准备仍须检查占用。 | [换绑后拒绝](state-and-recovery.md#E-REARM-03) · [新准备的检查](README.md#E-0601-02) |
 | 只有发送声明 | 首次记录时未找到匹配提示，宿主路线也不接受发送返回，结果是 `indeterminate`。 | **原声明继续保留。** 此时不能按发送前拒绝换代。补到落地记录可确认送达，收到通过围栏检查的结果也能进入评审。 | [证据不足](state-and-recovery.md#E-0651-01) · [导入工作报告](state-and-recovery.md#E-0651-06) |
 
 `src/capabilities/delivery/decide.ts#deriveRearmBlockers` 先判断阶段，再检查代数。`src/capabilities/delivery/service.ts#decideRearm` 随后复验绑定，才计算下一代。对照 `tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery` 第 105–119 行，旧信封换代被拒，新准备返回另一个投递标识，代数为 1。
+
+## 原信封的换代请求停在哪里
+
+以下只看已经记为发送前拒绝的目标，控制窗口提交一次新的换代请求。假定宿主资产可用、会话未切换、声明无冲突，提交也能正常完成。
+
+```mermaid
+flowchart TB
+  accTitle: 原信封的换代请求停在哪里
+  accDescr: 发送前拒绝后先看当前代数。第四代不能继续换代。前三代还要核对窗口绑定，绑定变化时拒绝复用，绑定一致且其余条件满足才签发下一代。
+  AGE["检查当前代数"]
+  CAP["拒绝再换代"]
+  MATCH["核对绑定标识"]
+  CHANGED["拒绝复用旧信封"]
+  NEXT["签发下一代许可"]
+  AGE -->|"E-REARM-01 已到第 4 代"| CAP
+  AGE -->|"E-REARM-02 第 1 至 3 代"| MATCH
+  MATCH -->|"E-REARM-03 绑定已变"| CHANGED
+  MATCH -->|"E-REARM-04 绑定一致"| NEXT
+```
+
+### 本图术语说明
+
+**绑定标识**关联窗口和这次登记的会话。**代数**只在同一投递内递增。图中箭头是换代请求的判定分支。两种拒绝都不会自动创建新信封。另一次准备请求通过检查后才有新的投递标识。
+
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| AGE | `src/capabilities/delivery/decide.ts#deriveRearmBlockers` | 检查当前代数 | 已通过阶段检查，用现有代数与换代次数上限比较 |
+| CAP | `src/capabilities/delivery/decide.ts#deriveRearmBlockers` | 拒绝再换代 | 返回 rearm-limit，本次不取声明 |
+| MATCH | `src/capabilities/delivery/service.ts#decideRearm` | 核对绑定标识 | 读出信封和当前路线，在核对资产后比较绑定 |
+| CHANGED | `src/capabilities/delivery/service.ts#decideRearm` | 拒绝复用旧信封 | 返回 binding-changed，代数不增加 |
+| NEXT | `src/capabilities/delivery/service.ts#REARM_DELIVERY_SPEC` | 签发下一代许可 | 新声明和围栏随新代数生效，仍需另行发送 |
+
+### 逐边证据
+
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-REARM-01` | AGE → CAP | 已到第 4 代 | 当前代数超过三次换代的上限，第 4 代不能再产生第 5 代 | `tests/capabilities/delivery/decide.test.ts#deriveRearmBlockers` 第 377–379 行断言 rearm-limit:4 |
+| `E-REARM-02` | AGE → MATCH | 第 1 至 3 代 | 代数检查通过后读原信封和本次路线，绑定仍须单独核对 | `tests/capabilities/delivery/decide.test.ts#deriveRearmBlockers` 第 375 行断言第三代不受代数限制，绑定另由服务检查 |
+| `E-REARM-03` | MATCH → CHANGED | 绑定已变 | 当前绑定标识不等于信封所记的标识，取声明之前即拒绝 | `tests/capabilities/delivery/service.test.ts#rearm` 第 105–119 行断言换代拒绝，另一次新准备使用新的投递标识 |
+| `E-REARM-04` | MATCH → NEXT | 绑定一致 | 其余检查通过后，新声明携带原投递标识和加一后的代数。提交后返回新许可 | `tests/capabilities/delivery/service.test.ts#rearm` 第 660–686 行逐代核对投递标识和提示不变、声明标识改变 |
 
 ## 同一份提示，为什么两个入口接受不同的摘要
 

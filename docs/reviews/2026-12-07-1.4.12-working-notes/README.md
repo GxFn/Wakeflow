@@ -60,3 +60,8 @@
 | [e2b-codex-differential.md](./e2b-codex-differential.md) | E2b 的同题对照：另一家模型的整批初版对已落地的提交（只读，没有运行） | 72 |
 | [wfcodex-port-review.md](./wfcodex-port-review.md) | `wf codex` 移植的独立评审：固定点与原脚本一致，再改两处落地 | 34 |
 | [cross-host-study.md](./cross-host-study.md) | 一个工作区跨 Claude Code 与 Codex 客户端：两个宿主各有什么对外入口（只读研究，2026-12-11；登记簿 K34） | 113 |
+| [text-sweep-verified-a.md](./text-sweep-verified-a.md) | 发货文字清查的核实（一）：Controller 主流程、规划与投递、评审与完成、证据——31 条里 30 条成立，1 处必须改 | 343 |
+| [text-sweep-verified-b.md](./text-sweep-verified-b.md) | 发货文字清查的核实（二）：窗口与 pod、desktop、维护、首次运行——35 条里 34 条成立，2 处必须改 | 190 |
+| [text-sweep-verified-c.md](./text-sweep-verified-c.md) | 发货文字清查的核实（三）：Design、Target、Test、命令与 README，附第一次读的人的通读 9 条——33 条都成立 | 241 |
+| [text-sweep-second-look.md](./text-sweep-second-look.md) | 发货文字修改之后的复看：108 条全部改到，再改一处落地 | 120 |
+| [w-rounds-review.md](./w-rounds-review.md) | W 批三份现场一轮的行文件的独立评审：1 处必须改、3 处应改，改四处落地 | 123 |

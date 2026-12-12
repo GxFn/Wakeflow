@@ -18,30 +18,38 @@ sourceFingerprint: "sha256:5fba1660eaf7fce70f569252775faea430cff6271f1997d660dbf
 
 # 读工具与共享观察的导入
 
-观察切片组合工作区事实、投影比对、窗口身份与需求核验。
+状态页和核验结果都读取工作区。观察入口 A 取得事实，P 比较派生页，J 比较窗口启动信息，E 评估单个 Demand，G 汇总工作区判断。一个结果里同时出现“通过”和“未验证”，要先看两者分别在说哪个对象。
 
 ```mermaid
 flowchart TB
   accTitle: 读工具与共享观察的导入
-  accDescr: 观察切片组合工作区事实、投影比对、窗口身份与需求核验。
-  subgraph G0["共享源码"]
+  accDescr: 状态与核验共用工作区事实，切片还引用投影、运行身份和需求检查。
+  subgraph ROOTS["观察入口"]
     A["[源码] A 观察上下文 · service.ts"]
+  end
+  subgraph DOMAIN["局部判断和汇总"]
+    G["[源码] G 工作区门 · decide.ts"]
+    E["[源码] E 需求核验 · demand-verify-gates.ts"]
+  end
+  subgraph SHARED["工作区与投影"]
     O["[源码] O 工作区观察 · workspace-observation.ts"]
     P["[源码] P 目标比对 · active-projection-facts.ts"]
-    J["[源码] J 窗口结论 · window-runtime.ts"]
-    E["[源码] E 需求核验 · demand-verify-gates.ts"]
-    G["[源码] G 工作区门 · decide.ts"]
   end
-  A -->|"E-1602-01 导入"| O
-  A -->|"E-1602-02 导入"| P
-  A -->|"E-1602-03 导入"| J
-  A -->|"E-1602-04 导入"| E
-  A -->|"E-1602-05 导入"| G
+  subgraph FACTS["窗口身份"]
+    J["[源码] J 窗口结论 · window-runtime.ts"]
+  end
+  A -->|"E-1602-01 导入值与类型"| O
+  A -->|"E-1602-02 导入值"| P
+  A -->|"E-1602-03 导入值与类型"| J
+  A -->|"E-1602-04 导入值与类型"| E
+  A -->|"E-1602-05 导入值与类型"| G
 ```
 
 ### 本图术语说明
 
-箭头只表示直接模块引用，含类型。节点编号区分同名文件。按本题折叠未展开的公共模块与生成文件，[完整 TS 邻接表](../../plans/review-2026-12-12-1.4.12/import-graph.json)保留其余内部边。测试列说明所用行为入口，导入本身由 SWC 解析。
+状态与核验共用工作区事实，切片还引用投影、运行身份和需求检查。J 只产生窗口身份结论。E 的单需求报告和 G 的工作区检查属于两个范围。
+
+图中只保留这条路径涉及的直接引用。图上的**值**包括函数、类和常量，**类型**只参与编译检查。文件箭头不表示调用次序。表中列出导入成员，测试列标明相邻行为的断言。 [完整静态引用](../../plans/review-2026-12-12-1.4.12/import-graph.json)
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
@@ -56,11 +64,11 @@ flowchart TB
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-1602-01` | A → O | 导入 | 直接引用 `deriveOverallStatus, type ObservationHost, type ObservedDemand, type ObservedDomain, type ObservedPod, observeWorkspace, orphanWorkClaims, releasableOrphanWorkClaims, type WorkspaceObservation, type WorkspaceOverallStatus` | 间接覆盖：`tests/capabilities/observation/service.test.ts#STATUS_TOOL`，经状态工具验证域不可用、摘要档和归档回读 |
-| `E-1602-02` | A → P | 导入 | 直接引用 `observeProjectionTargets, unmergedAcceptedFacts` | 间接覆盖：`tests/capabilities/observation/service.test.ts#STATUS_TOOL`，经状态工具验证域不可用、摘要档和归档回读 |
-| `E-1602-03` | A → J | 导入 | 直接引用 `deriveWindowRuntime, type WindowRuntimeView` | `tests/capabilities/observation/decide.test.ts#deriveWindowRuntime`，验证启动版本先后、跨宿主和相同摘要 |
-| `E-1602-04` | A → E | 导入 | 直接引用 `demandWindowIds, evaluateVerifyGates, type VerifyReport` | 间接覆盖：`tests/capabilities/observation/service.test.ts#VERIFY_TOOL`，通过核验检查 hook 损坏、需求门和 unavailable |
-| `E-1602-05` | A → G | 导入 | 直接引用 `capStatusList, controllerLaunchWindows, controllerRestartWindows, DETACHED_WORKSPACE_NEXT, type DemandRecoveryAction, demandRouteNext, deriveNextActions, deriveServerRuntime, deriveWorkspaceGates, detachedWorkspaceGates, hostAssetsNeedRepair, callerNextFromActions, type NextActionInput, type PodLifecycleStep, projectionFreshness, STATUS_LIST_MAXIMUMS, summarizeGates, type VerifyGateStatus, verifyNext, type WindowRouteInput, withGateRepairs, type WorkspaceGateFacts` | `tests/capabilities/observation/decide.test.ts#deriveWorkspaceGates`，对照十六门名称、排序和故障分类 |
+| `E-1602-01` | A → O | 导入值与类型 | 将配置、绑定和按域观察所得的事实交给切片。值　`deriveOverallStatus`、`observeWorkspace`、`orphanWorkClaims`、`releasableOrphanWorkClaims`。类型　`ObservationHost`、`ObservedDemand`、`ObservedDomain`、`ObservedPod`、`WorkspaceObservation`、`WorkspaceOverallStatus` | 间接覆盖：`tests/capabilities/observation/service.test.ts#STATUS_TOOL`，经状态工具验证域不可用、摘要档和归档回读 |
+| `E-1602-02` | A → P | 导入值 | 比较页面与本轮渲染目标，不在这里写入页面。值　`observeProjectionTargets`、`unmergedAcceptedFacts` | 间接覆盖：`tests/capabilities/observation/service.test.ts#STATUS_TOOL`，经状态工具验证域不可用、摘要档和归档回读 |
+| `E-1602-03` | A → J | 导入值与类型 | 窗口启动版本和可比的摘要用于判定是否落后。值　`deriveWindowRuntime`。类型　`WindowRuntimeView` | `tests/capabilities/observation/decide.test.ts#deriveWindowRuntime`，验证启动版本先后、跨宿主和相同摘要 |
+| `E-1602-04` | A → E | 导入值与类型 | 逐个活动需求核对历史、账本和受管证据。值　`demandWindowIds`、`evaluateVerifyGates`。类型　`VerifyReport` | 间接覆盖：`tests/capabilities/observation/service.test.ts#VERIFY_TOOL`，通过核验检查 hook 损坏、需求门和 unavailable |
+| `E-1602-05` | A → G | 导入值与类型 | 下一步、工作区检查、汇总与修复入口都从所读事实推导。值　`capStatusList`、`controllerLaunchWindows`、`controllerRestartWindows`、`DETACHED_WORKSPACE_NEXT`、`demandRouteNext`、`deriveNextActions`、`deriveServerRuntime`、`deriveWorkspaceGates`、`detachedWorkspaceGates`、`hostAssetsNeedRepair`、`callerNextFromActions`、`projectionFreshness`、`STATUS_LIST_MAXIMUMS`、`summarizeGates`、`verifyNext`、`withGateRepairs`。类型　`DemandRecoveryAction`、`NextActionInput`、`PodLifecycleStep`、`VerifyGateStatus`、`WindowRouteInput`、`WorkspaceGateFacts` | `tests/capabilities/observation/decide.test.ts#deriveWorkspaceGates`，对照十六门名称、排序和故障分类 |
 
 ## 合同定位
 

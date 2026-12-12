@@ -18,4 +18,5 @@
 | 12 | [12-endpoint](../../maps/12-endpoint/file-dependencies.md) | 5 | 纠正绑定回调调用方向，补充锁内句柄冲突复核 | 5e251c80 |
 | 13 | [13-requirement](../../maps/13-requirement/file-dependencies.md) | 4 | 核实成员重读、内容比较及发布中断后的上板条件 | f4fc5e6b |
 | 14 | [14-evidence](../../maps/14-evidence/file-dependencies.md) | 3 | 区分证据暂存完整性、配置关系与事件前后的恢复 | b12e12d0 |
-| 15 | [15-pod](../../maps/15-pod/file-dependencies.md) | 4 | 对照两段关闭、检查回执和孤立目录的计数口径 | 本批 |
+| 15 | [15-pod](../../maps/15-pod/file-dependencies.md) | 4 | 对照两段关闭、检查回执和孤立目录的计数口径 | c672ed38 |
+| 16 | [16-observation](../../maps/16-observation/file-dependencies.md) | 5 | 拆分工作区核验和单需求报告，核对空检查列表的来源 | 本批 |

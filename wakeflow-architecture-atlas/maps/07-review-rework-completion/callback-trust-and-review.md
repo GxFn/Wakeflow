@@ -112,7 +112,7 @@ flowchart TB
 
 1. **先看结束记录。** `src/capabilities/result-review/service.ts#targetCompletionSources` 汇集选中会话的记录。`deriveTargetCompletion` 在不早于报告时刻的 `stop`、`turn-complete` 和 `session-end` 中取最早一条。只要找到就返回 `confirmed`，即使窗口随后已经换绑。
 2. **找不到时才看替换标记。** 有落地会话且已证实新绑定在链外，或没有落地会话而绑定标识改变，返回 `session-replaced`。其余情况是 `pending`。回查清空链的开始或结束记录不完整时，链为 `unknown`，不能据此认定替换。
-3. **决定只保存已确认的结束记录。** 返工时若实时状态是 `session-replaced`，首次回执可以显示它。历史中没有写入一条虚构的结束记录，所以同键重放该决定时可能显示 `pending`。测试 `tests/capabilities/result-review/completion-after-replace.test.ts#IMPLEMENTATION_REVIEW_DECISION_TOOL` 对照了这两个返回值。
+3. **决定只保存已确认的结束记录。** 返工时若实时状态是 `session-replaced`，首次回执显示这个判定。该次决定保存的完成记录为空，同键重放时，`src/capabilities/result-review/service.ts#replayDecision` 按已存记录重建，返回 `pending`。测试 `tests/capabilities/result-review/completion-after-replace.test.ts#IMPLEMENTATION_REVIEW_DECISION_TOOL` 对照了这两个返回值。
 
 ## 控制窗口的提醒走另一条路径
 

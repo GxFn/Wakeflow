@@ -77,19 +77,19 @@ flowchart TB
 | `E-0701-02` | A → E | 追加 | 新结果记录随命令提交，同键可重放，提交后按围栏释放 | 间接覆盖：`tests/capabilities/result-review/service-import-and-callback.test.ts#importFixtureImplementationResult`，通过导入夹具对照旧代围栏、幂等与评审前取代 |
 | `E-0701-03` | E → F | 读取 | 评审从历史构造单元，结果、决定和当前状态共同限定身份 | 间接覆盖：`tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts#inspectFixtureReview`，读取结果与回调后比较允许的决定 |
 | `E-0701-04` | F → G | 取证 | 分别查看完成和回调 | 间接覆盖：`tests/capabilities/result-review/completion-after-replace.test.ts#inspectFixtureReview`，对照旧会话的结束、仅新会话停止及替换后再次报告 |
-| `E-0701-05` | K → G | 经决定入口重读 | 决定命令通过 loadDecisionSources 重读，不能直接复用展示列表 | 间接覆盖：`tests/capabilities/result-review/completion-after-replace.test.ts#inspectFixtureReview`，对照旧会话的结束、仅新会话停止及替换后再次报告 |
+| `E-0701-05` | K → G | 经决定入口重读 | 决定命令通过 loadDecisionSources 重读，不能直接复用展示列表 | 间接覆盖：`tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts#IMPLEMENTATION_REVIEW_DECISION_TOOL`，额外登记证据后评审摘要仍相同，不传旧的流修订可以提交决定 |
 | `E-0701-06` | K → L | 检查 | 复验独立检查与锚点依据，另查委托条目和凭证 | 间接覆盖：`tests/capabilities/result-review/rework-brake.test.ts#decideFixtureImplementation`，经决定入口验证第三次返工受阻与答复后恢复 |
 
 实现返工累计两次后，第三次直接要求返工会被 rework-brake 拦住。Controller 可记升级，用户答复记入历史，再带 decision-recorded 的 resumption 恢复判断。见 `src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts#assertReworkBrakeReleased`。
 
 ## 读到可选决定，为什么提交时还会被拒
 
-`allowedDecisions` 由读取时能看到的事实推导。真正提交要重新打开历史，核对评审对象，并检查这次提交的材料。
+`allowedDecisions` 由读取时能看到的事实推导。真正提交要重新读取历史，核对评审对象，并检查这次提交的材料。
 
 | 变化 | 写入时核对什么 | 后果 |
 | --- | --- | --- |
 | 控制窗口另记一条证据 | `reviewUnitDigest` 仍指向同一份任务、结果与决定历史 | 省略预期流修订时可以按当前修订提交。显式传旧修订仍会被拒 |
-| 目标在决定前更正报告 | 先按目标结果标识查当前结果，再比较评审单元摘要 | 原结果不再是当前对象时可能报 `result-unknown`。结果仍在、摘要不符时报 `review-unit-stale` |
+| 目标在决定前更正报告 | 先按目标结果标识查当前结果，再比较评审单元摘要 | 按原结果标识找不到当前目标时，报 `result-unknown`。结果仍在、摘要不符时报 `review-unit-stale` |
 | 报告是 `needs-review` | 展示时先看是否已有受管证据。提交接受时逐个核对验收锚点与证据标识 | 只要遗漏一个锚点或引用未登记的证据，接受就会被拒。还需确认工作完成 |
 | 报告是 `completed` | 接受时可不另交锚点证据映射。主动提供时仍核对锚点和证据是否存在 | 目标的完成记录与控制窗口自己的检查仍须满足条件 |
 

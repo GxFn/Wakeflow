@@ -112,7 +112,7 @@ flowchart TB
 
 ## 已有同名文件，到底能证明什么
 
-创建路径在两次查重和最终链接撞名时，都可能返回 `target-exists`。有效级别为 `fsync` 时，代码先同步父目录，以免把另一个写入者刚链接、尚未同步的目录项当作已持久化。级别为 `none` 时，只知道名字已存在。两种情况下，是否就是调用方期望的内容仍要另行核对。
+创建路径有三处同名检查。两次查重或最终链接撞名时，均可返回 `target-exists`。有效级别为 `fsync` 时，代码先同步父目录，以免把另一个写入者刚链接、尚未同步的目录项当作已持久化。级别为 `none` 时，只知道名字已存在。两种情况下，是否就是调用方期望的内容仍要另行核对。
 
 同步失败会暴露 `durability-failure`。如果原本要报 `target-exists`，但清理自己创建的暂存失败，调用方收到的是 `stage-cleanup-failure`。具体分支见 `src/foundation/filesystem/durable-atomic-file-write.ts#settleExistingTargetBeforeReport` 和 `tests/foundation/filesystem/durable-atomic-file-write.test.ts#createFileAtomically` 中的同名竞争、同步失败和清理失败断言。
 

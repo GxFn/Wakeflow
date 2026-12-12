@@ -9,11 +9,11 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/governance/delivery/delivery-outcome.ts", "src/hosts/claude-code/claude-code-host.ts", "src/hosts/codex/codex-host.ts", "src/kernel/prompt-digest.ts", "src/workspace/host/wakeflow-window-route.ts"]
+sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/entrypoints/wakeflow-hook-observer.ts", "src/governance/delivery/delivery-envelope.ts", "src/governance/delivery/delivery-outcome.ts", "src/hosts/claude-code/claude-code-host.ts", "src/hosts/codex/codex-host.ts", "src/kernel/hook-observations.ts", "src/kernel/prompt-digest.ts", "src/workspace/host/wakeflow-window-route.ts"]
 schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-record-delivery-outcome-request.schema.json", "src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/delivery/delivery-rearm.schema.json"]
-testPaths: ["tests/capabilities/delivery/decide.test.ts", "tests/capabilities/delivery/outcome-race.test.ts", "tests/capabilities/delivery/service.test.ts"]
+testPaths: ["tests/capabilities/delivery/decide.test.ts", "tests/capabilities/delivery/outcome-race.test.ts", "tests/capabilities/delivery/service.test.ts", "tests/entrypoints/wakeflow-hook-observer.test.ts", "tests/kernel/prompt-digest.test.ts"]
 refreshTriggers: ["src/contracts/vocabulary/wakeflow-target-phases.ts"]
-sourceFingerprint: "sha256:9962303580f59a3254116b233bce1f7dde71d1a0feb3557c3dd8a0ea6e11be88"
+sourceFingerprint: "sha256:51e2ffec3eaee11a6984a5adc3c8f66c5e73c88d9d56876da3a70fa2c8b5e6f5"
 ---
 
 # 谁证明消息已经落地
@@ -57,10 +57,20 @@ flowchart TB
 | --- | --- | --- | --- | --- |
 | `E-LAND-01` | L → A | 摘要或标识匹配 | 会话证据优先于发送者描述 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，比较完整提示与文本更改后的许可身份 |
 | `E-LAND-02` | L → F | 没有匹配记录 | 首次普通处置继续读尝试状态 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，无匹配时按发送事实分流 |
-| `E-LAND-03` | F → R | 确定未发出 | 尝试明确为failed-before-send | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，核对发送前失败与声明释放 |
-| `E-LAND-04` | F → S | 其他尝试 | 只有允许send-return的传输能凭发送返回确认 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，对照同一陈述在两种宿主上的差异 |
-| `E-LAND-05` | S → A | 支持且已发送并有摘要 | Codex的sent还须有返回摘要 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，发送返回得到host-send-return |
+| `E-LAND-03` | F → R | 确定未发出 | 尝试明确为 `failed-before-send` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，核对发送前失败与声明释放 |
+| `E-LAND-04` | F → S | 其他尝试 | 只有允许 `send-return` 的传输能凭发送返回确认 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，对照同一陈述在两种宿主上的差异 |
+| `E-LAND-05` | S → A | 支持且已发送并有摘要 | Codex 的 `sent` 还须有返回摘要 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，发送返回得到 `host-send-return` |
 | `E-LAND-06` | S → I | 证据不足 | Claude两种传输只有发送声明时仍未确定 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，无记录时保留声明，补证后重新判断 |
+
+## 提示被宿主改了，还能认出来吗
+
+| 目标会话实际记录到的内容 | 参与匹配的字段 | 本例会走的分支 |
+| --- | --- | --- |
+| 只多了首尾空白，或半角 `@` 被改为全角 `＠` | 去除首尾空白并折回半角后，对 UTF-8 字节计算 SHA-256 | 摘要仍相等，按 `hook-record` 确认 |
+| 正文改变，但保留完整的许可标识行 | 在没有完整摘要匹配时检查这次投递的标识 | 按 `hook-record-identity` 确认 |
+| 正文已变，标识只嵌在另一行文字中 | 标识抽取按去除两端空白后的整行匹配 | 这条记录不能证明送达，继续检查其他依据 |
+
+宿主先按自己的规则解开外层包装。`src/entrypoints/wakeflow-hook-observer.ts#promptFacts` 分别提取标识、字符数和摘要。文本去除首尾空白后为空或超过 65,536 个 UTF-16 码元时，摘要为空。许可标识独立提取，按出现次序去重，最多保留四个。对应 `src/kernel/prompt-digest.ts#computePromptDigest`、`src/kernel/prompt-digest.ts#extractPromptPermitIds` 和 `tests/kernel/prompt-digest.test.ts#findPromptLanding`。
 
 ## 没有匹配与没有读全
 
@@ -96,7 +106,7 @@ flowchart TB
 
 ### 本图术语说明
 
-Claude 两种传输仅凭 sent 仍为 indeterminate。Codex 的 sent 加 evidenceDigest 可得 host-send-return。明确发送前失败在无匹配且并非已不确定时为 `rejected-before-send`。
+Claude Code 的两种传输仅凭 `sent` 仍为 `indeterminate`。Codex 的 `sent` 加 `evidenceDigest` 可得 `host-send-return`。明确发送前失败在无匹配且并非已不确定时为 `rejected-before-send`。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
@@ -124,6 +134,8 @@ Claude 两种传输仅凭 sent 仍为 indeterminate。Codex 的 sent 加 evidenc
 - **与哪个时刻比较。** 重新判定仍缺落地证据时，用本次上报的 `observedAt` 比较。正好十分钟不算超时。严格超过十分钟才在 `landing-evidence-missing` 后增加 `landing-silence-exceeded`。这次请求被拒，不会自动写入发送前拒绝。
 
 `tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome` 分别构造跨代提示、两代各自的不确定记录和不完整查询。阈值边界见 `tests/capabilities/delivery/decide.test.ts#landingSilenceExceeded`。
+
+**跨代的测试断言。** 在同一份测试里，首次准备在 12:05，12:04:30 的匹配记录被排除。第一代记为发送前拒绝后，同一提示在 12:07 到达。第二代随后签发，12:21 记结局时使用第二代的围栏，返回第二代 `accepted` 和 12:07 那条记录的引用。这些是测试构造的时刻。
 
 ## 哪些信息真的被保留下来
 

@@ -86,7 +86,7 @@ flowchart TB
 
 恢复入口仍核对本轮打开的配置快照是否保持当前。它和上表中“与捕获时的配置是否相同”是两个检查。前者见 `src/governance/evidence-publication/managed-evidence-publication-application-service.ts#ManagedEvidencePublicationApplicationService.recover`，后者见同文件的 `sameConfigRelation`。
 
-**最终目录可见时仍可能留着日志。** `tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService` 模拟最终同步失败，目录可见但事务仍需恢复。再次执行时补同步、验证最终记录，之后才移除日志。另一用例删除来源并改变呈现语言，完整暂存仍可提交。
+**最终目录已经可见，为什么日志还在？** `tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService` 模拟最终同步失败，目录可见但事务仍需恢复。再次执行时补同步、验证最终记录，之后才移除日志。另一用例删除来源并改变呈现语言，完整暂存仍可提交。
 
 ## 合同定位
 

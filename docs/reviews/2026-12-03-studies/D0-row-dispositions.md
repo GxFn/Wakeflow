@@ -45,8 +45,8 @@
 | 行 | 核实结论 | 去处 | 依据 |
 | --- | --- | --- | --- |
 | L03 D1（V2） | 成立（= L02 D1）：持有工作的窗口在过期行里吞掉“停住”与“等使用者” | 1.4.11 已修 | 同 L02 D1：`window-judgment.ts:213-219`、`:251-257` |
-| L03 D2（V2） | 成立：`resume` 与重定位加标记之间再查看，一个对话上两个进程、过早释放认领 | 1.4.12 E3 | 路线图第 223 行（L03 D2） |
-| L03 E1（V2） | 成立：worktree pod 的窗口恢复时 SessionStart 超过 20 秒，重定位不了，出路没人被告知 | 1.4.12 E3 | 路线图第 223 行（L03 E1） |
+| L03 D2（V2） | 成立：`resume` 与重定位加标记之间再查看，一个对话上两个进程、过早释放认领 | 1.4.12 E3 | 路线图第 223 行（L03 D2）；2026-12-11：E3c 交付（门日志 §13.376） |
+| L03 E1（V2） | 成立：worktree pod 的窗口恢复时 SessionStart 超过 20 秒，重定位不了，出路没人被告知 | 1.4.12 E3 | 路线图第 223 行（L03 E1）；2026-12-11：E3c 交付（门日志 §13.376） |
 | L03 E2（V2） | 范围更窄：tmux 服务不在时新的观察给出误导的 `ask-user` | 1.4.11 已修 | B7a：`src/hosts/claude-code/assets/tmux.mjs:556-565`，测试 `tests/hosts/claude-code/claude-code-tmux-asset.test.ts:1501` |
 | L03 E3（V2） | 成立：检出被移走、窗口仍在跑并持有认领 | 1.4.12 E3 | 路线图第 223 行（L03 E3） |
 | L03 C1（V2） | 成立：一份查看结果同时说“恢复并继续”和“释放认领”，可能过早释放 | 1.4.12 E3 | 路线图第 223 行（L03 C1）；HEAD 上仍在：`src/capabilities/endpoint/projection.ts:63-70`（认领过期即 `work-claim-recovery`） |
@@ -64,14 +64,14 @@
 | 行 | 核实结论 | 去处 | 依据 |
 | --- | --- | --- | --- |
 | L04 D1（V3） | 成立：持有会话一结束就能放掉认领，`next` 误导、活着的认领可被释放 | 1.4.11 已修 | B7a：`src/application/observation/window-facts.ts:169-176`（读 `sessionEndMeansGone`），释放的判定 `src/capabilities/endpoint/decide.ts:280`，`holderGone` 在 `src/capabilities/endpoint/service.ts:798-805`；登记簿 H27 |
-| L04 A1（本次核实） | 范围更窄：desktop 的行丢掉宿主的 `needs_input`，会话读作 busy 时“等使用者”的 hook 记录被打折，窗口在等、判断却是正常；落到 busy 还是 idle 取决于宿主与映射哪个字段 | 1.4.12 E3 | 规则①（有出路没人被告知；一次性提问或不在 auto 模式的窗口就会撞到）；`src/application/observation/window-judgment.ts:194-196`、`src/hosts/claude-code/claude-code-window-transport-ports.ts:272-277`、`claude-code-desktop-session-classification.ts:40-48`、`references/desktop-transport.md:34`；没有登记条目；维护者 2026-12-07 定：宿主那一半在 W 的 desktop 一轮核对；不在先砍名单上 |
-| L04 C1（V3） | 成立：desktop 上开出同名的第二个会话，旧的没人管 | 1.4.12 E3 | 路线图第 223 行（L04 C1） |
+| L04 A1（本次核实） | 范围更窄：desktop 的行丢掉宿主的 `needs_input`，会话读作 busy 时“等使用者”的 hook 记录被打折，窗口在等、判断却是正常；落到 busy 还是 idle 取决于宿主与映射哪个字段 | 1.4.12 E3 | 规则①（有出路没人被告知；一次性提问或不在 auto 模式的窗口就会撞到）；`src/application/observation/window-judgment.ts:194-196`、`src/hosts/claude-code/claude-code-window-transport-ports.ts:272-277`、`claude-code-desktop-session-classification.ts:40-48`、`references/desktop-transport.md:34`；没有登记条目；维护者 2026-12-07 定：宿主那一半在 W 的 desktop 一轮核对；不在先砍名单上；2026-12-11：E3c 交付（门日志 §13.376） |
+| L04 C1（V3） | 成立：desktop 上开出同名的第二个会话，旧的没人管 | 1.4.12 E3 | 路线图第 223 行（L04 C1）；2026-12-11：E3c 交付（门日志 §13.376） |
 | L04 C2（V3） | 成立：被 `/clear` 的持有工作窗口在 status 里属主是 Controller、工具为空 | 1.4.11 已修 | B7a：`src/capabilities/observation/decide.ts:275-291`，测试 `tests/capabilities/observation/status-cleared-window.test.ts:348` |
 | L04 C3（V3） | 成立（低）：开着的 worktree pod 的过期产品窗口撞上两条相反的文字规则 | 登记：1.4.14 | 规则④；HEAD 上仍在：`references/desktop-flow.md:213` 对 `:294-305`；X33 相关、不是同一条；边界上的一行，见末节“说明” |
-| L04 G1（V3） | 范围更窄：“已删除”全靠 Controller 读一次工具调用，可能错放认领、开出第二个会话 | 1.4.12 E3 | 登记簿 X37 部分覆盖（§13.337）；维护者 2026-12-07 定：与 L04 C1 是同一处 desktop 重开的流程，后果是错放认领、开出第二个会话；E3 设计 L04 C1 时一并看，先看工具的结果能不能带出来，不能再加句子。登记簿 X37 记一条指向 |
+| L04 G1（V3） | 范围更窄：“已删除”全靠 Controller 读一次工具调用，可能错放认领、开出第二个会话 | 1.4.12 E3 | 登记簿 X37 部分覆盖（§13.337）；维护者 2026-12-07 定：与 L04 C1 是同一处 desktop 重开的流程，后果是错放认领、开出第二个会话；E3 设计 L04 C1 时一并看，先看工具的结果能不能带出来，不能再加句子。登记簿 X37 记一条指向；2026-12-11：E3c 交付（门日志 §13.376） |
 | L04 G2（V3） | 成立：设置权限模式被拒或卡片被拒之后，文字里没有做法了 | 1.4.11 已修 | B7a：`references/desktop-flow.md:54-56` |
 | L04 G3（V3） | 成立：`send_message` 可能返回 `unconfirmed`，文字只认三种，可能送第二次 | 1.4.11 已修 | B7a：`references/desktop-flow.md:92-95`（记作已发送，不再发） |
-| L04 G4（V3） | 成立（低）：`claude --bg` 之后某些启动失败把后台会话留着 | 1.4.12 E3 | 后果不属规则①、也不只是说法；没有登记条目；维护者 2026-12-07 定：留下没人管的后台会话，与 L04 C1 同一类；助手里约 6 行。E3 做不完时先砍 |
+| L04 G4（V3） | 成立（低）：`claude --bg` 之后某些启动失败把后台会话留着 | 1.4.12 E3 | 后果不属规则①、也不只是说法；没有登记条目；维护者 2026-12-07 定：留下没人管的后台会话，与 L04 C1 同一类；助手里约 6 行。E3 做不完时先砍；2026-12-11：E3c 交付（门日志 §13.376） |
 
 ## L05 需求的写作（V4）
 
@@ -203,7 +203,7 @@
 | L11 C1（V1） | 成立：Claude Code 上关闭中 pod 的处置说明不对 | 1.4.11 已修 | B7a：`src/governance/pod/worktree-disposal.ts:101-102`；登记簿 J7 |
 | L11 C2（V1） | 成立（低）：“认出快进”的说法与同段“列表什么都不证明”矛盾（外观） | 登记：1.4.14 | 规则④；HEAD 上仍在：`references/windows-and-pods.md:326`；没有登记条目 |
 | L11 C3（V1） | 成立：共用的关闭文字里写着 Claude 的分支名与拒绝名，Codex 制品也照发 | 登记：1.4.14 | 规则④；HEAD 上仍在：`references/windows-and-pods.md:335-339`；E4 同一类，这一处没有写进 E4 |
-| L11 A1（V1） | 范围更窄：desktop 重开已绑定窗口没有关闭那一步，多走一步 | 1.4.12 E3 | 拒绝的提示与参考表给出出路；没有登记条目（Y26 相邻）；维护者 2026-12-07 定：与 L04 C1 同一处 desktop 启动步骤；修正之后多走的那一步若还在，再登记 |
+| L11 A1（V1） | 范围更窄：desktop 重开已绑定窗口没有关闭那一步，多走一步 | 1.4.12 E3 | 拒绝的提示与参考表给出出路；没有登记条目（Y26 相邻）；维护者 2026-12-07 定：与 L04 C1 同一处 desktop 启动步骤；修正之后多走的那一步若还在，再登记；2026-12-11：E3c 交付（门日志 §13.376） |
 | L11 G1（V1） | 成立（抽查）：pod 正在建或关时 status 不点名 pod 的步骤 | 1.4.12 E3 | 路线图第 223 行（L11 G1） |
 | L11 G2（V1） | 成立（文字）、效果未定：pod 的 Controller 照第 5 步可能把工作送到主 pod | 1.4.12 E3 | 路线图第 223 行（L11 G2，连同 H14）；2026-12-08：E3a 对认得出的 Controller 交付，认不出的调用者（Codex、会话中途重连之后）仍落到主 pod（登记簿 H50） |
 | L11 G3（本次核实） | 范围更窄：分支的处置只在关闭途中存在于配置里，关闭完成就删掉，预览也不显示分支名；分支名在 status 里有 | 登记：1.4.14 | 规则④；`src/capabilities/pod/service.ts:536-550`、`:568`，`references/windows-and-pods.md:323-324`；没有登记条目；维护者 2026-12-07 定 |

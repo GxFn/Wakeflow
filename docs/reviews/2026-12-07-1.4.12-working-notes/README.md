@@ -50,3 +50,7 @@
 | [e3b-second-look.md](./e3b-second-look.md) | E3b 修改之后的复看：可以落地 | 59 |
 | [e3a-review.md](./e3a-review.md) | E3a 的独立评审：调用者的 pod | 178 |
 | [e3a-second-look.md](./e3a-second-look.md) | E3a 修改之后的复看：再改两处才落地 | 59 |
+| [e3c-review.md](./e3c-review.md) | E3c 的独立评审：两个助手、desktop 的步骤与 H40 | 170 |
+| [e3c-second-look.md](./e3c-second-look.md) | E3c 修改之后的复看：再改两处才落地 | 68 |
+| [e3c-review-codex.md](./e3c-review-codex.md) | E3c 的第二份评审（另一家模型，同一份初版补丁）：定级偏高，取了一处行为与四个测试 | 157 |
+| [e3c-step3-second-look-codex.md](./e3c-step3-second-look-codex.md) | E3c 最后一轮的复看（另一家模型）：可以落地 | 30 |

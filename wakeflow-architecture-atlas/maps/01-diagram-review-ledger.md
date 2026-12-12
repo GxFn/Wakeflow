@@ -4,7 +4,7 @@
 
 图名可打开原页。图号按页从 1 开始，证据范围按编号排序。需要核对某条关系时，可在搜索框输入完整编号，如 `E-SEND-06`。尺寸为浏览器回执中的 SVG 宽 × 高，阅读时随画布缩放。
 
-[目录](README.md) · [逐文件索引](02-file-review-index.md) · [逐页进度](../plans/review-2026-12-12-reader/ledger.md) · [渲染回执](../plans/evidence/current-mermaid-render.json)
+[目录](README.md) · [逐文件索引](02-file-review-index.md) · [逐页进度](../plans/review-2026-12-12-guide/ledger.md) · [渲染回执](../plans/evidence/current-mermaid-render.json)
 
 | 组 | 图名与所在页 | 图号 | 类型 | 证据编号 | 渲染 | 尺寸 |
 | --- | --- | ---: | --- | --- | --- | ---: |
@@ -19,7 +19,7 @@
 | 02 | [多个窗口同时工作，维护怎么安全进入](02-foundation/README.md) | 1 | 关系 | `E-0201-01` 至 `E-0201-03` | 通过 | 248 × 655 |
 | 02 | [准入与发布的直接依赖](02-foundation/file-dependencies.md) | 1 | 文件依赖 | `E-0202-01` 至 `E-0202-06` | 通过 | 1332 × 549 |
 | 02 | [硬链接创建与残留分类](02-foundation/file-publication-and-recovery.md) | 1 | 关系 | `E-0205-01` 至 `E-0205-03` | 通过 | 355 × 327 |
-| 02 | [维护怎样挡住后来者](02-foundation/read-write-admission.md) | 1 | 时序 | `E-LOCK-01` 至 `E-LOCK-11` | 通过 | 1030 × 787 |
+| 02 | [Alpha、维护与 Beta 的两锁时序](02-foundation/read-write-admission.md) | 1 | 时序 | `E-LOCK-01` 至 `E-LOCK-11` | 通过 | 1030 × 787 |
 | 02 | [从门锁和范围锁的申请到节点复核](02-foundation/read-write-admission.md) | 2 | 关系 | `E-0204-01` 至 `E-0204-03` | 通过 | 191 × 458 |
 | 02 | [一次原子文件写入](02-foundation/runtime-call-flow.md) | 1 | 关系 | `E-0203-01` 至 `E-0203-05` | 通过 | 468 × 327 |
 | 02 | [并发替换时稳定读如何判定](02-foundation/runtime-call-flow.md) | 2 | 关系 | `E-0251-01` 至 `E-0251-04` | 通过 | 339 × 458 |

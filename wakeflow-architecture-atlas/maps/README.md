@@ -13,6 +13,18 @@
 | [核心对象](00-core-objects.md) | 从结果反查原始要求 |
 | [设计原则](00-design-principles.md) | 为什么送达不等于验收 |
 
+## 带着问题查
+
+| 读到的现象 | 可以对照什么 |
+| --- | --- |
+| [两处都写着 accepted](00-core-objects.md#两次-accepted-分别接受了什么) | 送达、报告、实现和测试各自证明了什么 |
+| [发送成功却没有送达记录](00-design-principles.md#1-同样说发送成功为什么结论不同) | Claude Code 和 Codex 分别接受什么证据 |
+| [提交成功却没有拿到答复](00-design-principles.md#3-规划已经提交答复却没回来) | 同键重试、同键改内容、新键带旧修订 |
+| [同样是任务请求被拒](01-overall-architecture/README.md#从一个现象找到负责的代码) | 角色、请求 Schema、业务检查和宿主实现 |
+| [维护在等，新任务也在等](02-foundation/read-write-admission.md#换一个条件谁能继续) | 关门前后谁能进入、谁要等待、超时后谁会继续 |
+
+首页的“情境对照”可以直接按条件或字段搜索。时序图点“分步讲解”后，按左右方向键前后查看。手机的步骤列表逐条显示交接双方和依据。
+
 ## 再进入实现
 
 1. **架构**　从[九层职责](01-overall-architecture/README.md)和[公共工具合同](01-overall-architecture/review-evidence.md)确定要读哪个模块。
@@ -54,4 +66,4 @@
 
 文件图只表示相对模块的静态引用。调用图标明直接调用或经由哪一个回调。状态图只表达守卫允许的转换。工作声明、许可、宿主观察、结果报告与 Controller 决定各有生产者。运行记录和页面只能证明其自身展示的观察。FigJam 仍为旧快照。
 
-[绘图标准](00-agentic-diagram-standard.md) · [逐图台账](01-diagram-review-ledger.md) · [逐页依据](../plans/review-2026-12-12-reader/validation-provenance.md) · [审阅计划](../plans/review-2026-12-12-reader/plan.md) · [进度](../plans/review-2026-12-12-reader/ledger.md) · [回执](../plans/evidence/current-mermaid-render.json)
+[绘图标准](00-agentic-diagram-standard.md) · [逐图台账](01-diagram-review-ledger.md) · [逐页依据](../plans/review-2026-12-12-guide/validation-provenance.md) · [审阅计划](../plans/review-2026-12-12-guide/plan.md) · [进度](../plans/review-2026-12-12-guide/ledger.md) · [回执](../plans/evidence/current-mermaid-render.json)

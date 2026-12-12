@@ -5,4 +5,5 @@
 | 组 | 文件依赖页 | 边数 | 关注点 | 提交 |
 | --- | --- | ---: | --- | --- |
 | 01 | [01-overall-architecture](../../maps/01-overall-architecture/file-dependencies.md) | 18 | 区分类型依赖、工具登记与实际请求，纠正成功路径测试依据 | 194b5c54 |
-| 02 | [02-foundation](../../maps/02-foundation/file-dependencies.md) | 6 | 拆开创建和替换的提交点、同步顺序与同名冲突 | 本批 |
+| 02 | [02-foundation](../../maps/02-foundation/file-dependencies.md) | 6 | 拆开创建和替换的提交点、同步顺序与同名冲突 | 22aceb58 |
+| 03 | [03-configuration-workspace](../../maps/03-configuration-workspace/file-dependencies.md) | 6 | 核对两次预览、门内重读和首个未记账步骤 | 本批 |

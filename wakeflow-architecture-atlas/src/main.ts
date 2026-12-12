@@ -3,11 +3,10 @@ import {marked} from "marked";
 import mermaid from "mermaid";
 import {parse as parseYaml} from "yaml";
 
-import type {
-  DependencyExplorerHandle,
-  DependencyExplorerSelection,
-} from "./dependency-explorer";
+import type {DependencyExplorerHandle} from "./dependency-explorer";
 import "./styles.css";
+import {icon, layerIllustration, topicIcons, type IconName} from "./atlas-visuals";
+import {directoryTopics, topicSections, rankedMatches, bookmarkIds} from "./reader-state";
 import {statusLabel, statusClass, fileNodePaths, reviewPresentation, GROUP_LABELS, type TruthKind} from "./document-state";
 
 interface FlowFrontmatter {
@@ -68,6 +67,7 @@ interface DiagramShell {
   readonly controls: HTMLElement;
   readonly evidenceCount: number;
   readonly signal: AbortSignal;
+  readonly focusElement: (node: SVGElement) => void;
   readonly fit: (mode: DiagramFitMode) => void;
   readonly destroy: () => void;
 }
@@ -91,20 +91,26 @@ const searchInput = requiredElement<HTMLInputElement>("doc-search");
 const searchResults = requiredElement<HTMLElement>("search-results");
 const metadataPanel = requiredElement<HTMLElement>("metadata-panel");
 const tableOfContents = requiredElement<HTMLElement>("table-of-contents");
-const selectionKind = requiredElement<HTMLElement>("selection-kind");
-const selectionText = requiredElement<HTMLElement>("selection-text");
-const locateEvidenceButton = requiredElement<HTMLButtonElement>("locate-evidence");
+const docBar = requiredElement<HTMLElement>("doc-bar");
+const context = requiredElement<HTMLElement>("context-panel");
+const finder = requiredElement<HTMLDialogElement>("finder");
+const scrim = requiredElement<HTMLElement>("nav-scrim");
 
+const topics = directoryTopics(parseDocument(rawModules["../maps/README.md"] ?? "").body);
 const documents = Object.entries(rawModules)
   .map(([modulePath, raw]) => createDocument(modulePath, raw))
   .sort(compareDocuments);
 const documentById = new Map(documents.map((document) => [document.id, document]));
 
 let currentDocument: FlowDocument | null = null;
-let selectedEvidenceToken: string | null = null;
+const maps = documents.filter(item => !item.id.startsWith("plans/"));
+const favorites = bookmarkIds(storageRead("flow-atlas-stars"),documentById);
+let activeFilter = 0;
+let displayMode = storageRead("flow-atlas-view") === "list" ? "list" : "grid";
+let noticeTimeout = 0;
 let renderGeneration = 0;
 let articleLinksBound = false;
-let activeDependencyExplorer: DependencyExplorerHandle | null = null;
+const activeDependencyExplorers = new Set<DependencyExplorerHandle>();
 const activeDiagramShells = new Set<DiagramShell>();
 
 marked.setOptions({gfm: true, breaks: false});
@@ -139,6 +145,7 @@ function createDocument(modulePath: string, raw: string): FlowDocument {
   const parsed = parseDocument(raw);
   const title = parsed.body.match(/^#\s+(.+)$/mu)?.[1]?.trim() ?? id;
   const presentation = reviewPresentation(id, parsed.frontmatter.truthKind, currentReviewSnapshot);
+  const topic = topics.find(t => t.id === presentation.group + "/README");
   return {
     id,
     relativePath,
@@ -146,7 +153,7 @@ function createDocument(modulePath: string, raw: string): FlowDocument {
     body: parsed.body,
     frontmatter: {...parsed.frontmatter, truthKind: presentation.truthKind},
     group: presentation.group,
-    searchText: `${title}\n${parsed.body}`.toLocaleLowerCase("zh-CN"),
+    searchText: `${topic?.title ?? ""} ${GROUP_LABELS[presentation.group] ?? ""}\n${title}\n${parsed.body}`.toLocaleLowerCase("zh-CN"),
   };
 }
 
@@ -165,38 +172,32 @@ function documentRoute(id: string): string {
 }
 
 function renderNavigation(): void {
-  navigation.replaceChildren();
-  const home = document.createElement("a");
-  home.href = "#/home";
-  home.className = "navigation-home";
-  home.textContent = "阅读入口";
-  navigation.append(home);
-
   const groups = new Map<string, FlowDocument[]>();
   for (const item of documents) {
     const group = groups.get(item.group) ?? [];
     group.push(item);
     groups.set(item.group, group);
   }
-
-  const groupRank = (name: string) => name === "review-records" ? 1 : name === "review-history" ? 2 : name === "plans" ? 3 : 0;
-  for (const [groupName, groupDocuments] of [...groups].sort(([left], [right]) => groupRank(left) - groupRank(right))) {
-    const section = document.createElement("section");
+  const groupRank = (name: string) => name === "根目录" ? -1 : name === "review-records" ? 1 : name === "review-history" ? 2 : name === "plans" ? 3 : 0;
+  for (const [key, items] of [...groups].sort(([a],[b]) => groupRank(a) - groupRank(b))) {
+    const topic = topics.find(t => t.id === key + "/README");
+    const section = document.createElement("details");
     section.className = "navigation-group";
-    const heading = document.createElement("h2");
-    heading.textContent = GROUP_LABELS[groupName] ?? groupName;
-    section.append(heading);
-    for (const item of groupDocuments) {
+    section.name = "topics";
+    const summary = document.createElement("summary");
+    summary.innerHTML = topic ? `<span>${topic.number}</span>` : icon(key === "根目录" ? "book" : "files", 16);
+    summary.append(document.createTextNode(topic?.title ?? GROUP_LABELS[key] ?? key));
+    summary.insertAdjacentHTML("beforeend", icon("right", 15));
+    section.append(summary);
+    for (const item of items.sort((a,b) => Number(b.id.endsWith("/README")) - Number(a.id.endsWith("/README")))) {
       const link = document.createElement("a");
       link.href = documentRoute(item.id);
       link.dataset.documentId = item.id;
       link.className = "navigation-item";
-      const title = document.createElement("span");
-      title.textContent = item.title;
-      const status = document.createElement("span");
-      status.className = `status-mark ${statusClass(item.frontmatter.truthKind)}`;
-      status.textContent = statusLabel(item.frontmatter.truthKind);
-      link.append(title, status);
+      link.textContent = item.title;
+      if (item.frontmatter.truthKind === "stale" || item.frontmatter.truthKind === "in-progress-worktree") {
+        link.append(" · " + statusLabel(item.frontmatter.truthKind));
+      }
       section.append(link);
     }
     navigation.append(section);
@@ -204,27 +205,79 @@ function renderNavigation(): void {
 }
 
 function setActiveNavigation(id: string | null): void {
-  for (const link of navigation.querySelectorAll<HTMLElement>("[data-document-id]")) {
-    link.classList.toggle("active", link.dataset.documentId === id);
+  document.body.classList.toggle("home", id === null);
+  for (const anchor of document.querySelectorAll<HTMLAnchorElement>(".primary-nav a")) {
+    if (anchor.hash === (id ? documentRoute(id) : "#/home")) anchor.setAttribute("aria-current", "page");
+    else anchor.removeAttribute("aria-current");
+  }
+  docBar.hidden = id === null;
+  for (const link of navigation.querySelectorAll<HTMLAnchorElement>("[data-document-id]")) {
+    const active = link.dataset.documentId === id;
+    link.classList.toggle("active", active);
+    if (!active) {
+      link.removeAttribute("aria-current");
+      continue;
+    }
+    link.setAttribute("aria-current", "page");
+    const section = link.closest("details");
+    if (section && !section.open) section.open = true;
+    requestAnimationFrame(() => {
+      if (link.offsetTop < sidebar.scrollTop + 55 || link.offsetTop > sidebar.scrollTop + sidebar.clientHeight - 50) {
+        sidebar.scrollTop = link.offsetTop - sidebar.clientHeight * 0.35;
+      }
+    });
   }
 }
 
+function storageRead(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function storageWrite(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch { /* Keep settings for this tab. */ }
+}
+
+function notifyReader(message: string): void {
+  const notice = requiredElement("notice");
+  notice.textContent = message;
+  notice.classList.add("visible");
+  window.clearTimeout(noticeTimeout);
+  noticeTimeout = window.setTimeout(() => notice.classList.remove("visible"), 2000);
+}
+
+function buttonGlyph(button: HTMLButtonElement, glyph: IconName, label: string): void {
+  button.innerHTML = icon(glyph);
+  button.setAttribute("aria-label", label);
+  button.title = label;
+}
+
 function initializeTheme(): void {
-  const saved = localStorage.getItem("flow-atlas-theme");
+  const saved = storageRead("flow-atlas-theme");
   const preferred = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   setTheme(saved === "dark" || saved === "light" ? saved : preferred, false);
 }
 
 function setTheme(theme: "light" | "dark", rerender = true): void {
   document.documentElement.dataset.theme = theme;
-  localStorage.setItem("flow-atlas-theme", theme);
-  themeToggle.textContent = theme === "dark" ? "☀" : "◐";
-  themeToggle.setAttribute("aria-label", theme === "dark" ? "切换到浅色主题" : "切换到深色主题");
+  if (rerender) storageWrite("flow-atlas-theme",theme);
+  const dark = theme === "dark";
+  buttonGlyph(themeToggle,dark ? "sun" : "moon",dark ? "切换到浅色主题" : "切换到深色主题");
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
-    theme: theme === "dark" ? "neo-dark" : "neo",
-    look: "neo",
+    theme: "base",
+    look: "classic",
+    themeVariables: {
+      darkMode: dark,
+      fontFamily: '-apple-system, "PingFang SC", "Microsoft Yahei", sans-serif',
+      fontSize: "16px",
+      primaryTextColor: dark ? "#e5e7f6" : "#222437",
+      primaryColor: dark ? "#24253c" : "#f4f3ff",
+      primaryBorderColor: dark ? "#8586c6" : "#9e96e3",
+      clusterBkg: dark ? "#181a27" : "#f5f7fc",
+      clusterBorder: dark ? "#35394d" : "#dadeee",
+      lineColor: dark ? "#9e9fc7" : "#797ca2",
+      edgeLabelBackground: dark ? "#181a27" : "#f5f7fc",
+    },
     htmlLabels: false,
     maxTextSize: 100000,
     elk: {
@@ -239,9 +292,9 @@ function setTheme(theme: "light" | "dark", rerender = true): void {
       curve: "linear",
       defaultRenderer: "elk",
       inheritDir: false,
-      nodeSpacing: 64,
-      rankSpacing: 96,
-      padding: 20,
+      nodeSpacing: 44,
+      rankSpacing: 54,
+      padding: 14,
       wrappingWidth: 260,
     },
     sequence: {
@@ -260,85 +313,191 @@ function setTheme(theme: "light" | "dark", rerender = true): void {
       wrapPadding: 12,
     },
   });
-  if (rerender) void renderRoute();
+  if (rerender && currentDocument) void renderDocument(currentDocument);
 }
 
 function renderHome(): void {
   renderGeneration += 1;
   destroyDiagramViews();
   currentDocument = null;
+  document.title = "Wakeflow 架构图谱";
   setActiveNavigation(null);
+  closeMobileSidebar();
+  closeContext();
   metadataPanel.replaceChildren();
   tableOfContents.replaceChildren();
-  resetSelection();
-  article.innerHTML = DOMPurify.sanitize(`
-    <section class="home-intro">
-      <p class="eyebrow">本地可重建阅读层</p>
-      <h1>Wakeflow 架构与代码图谱</h1>
-      <p class="home-lead">从总体架构下钻到文件、符号、状态与证据。Markdown和Mermaid是唯一文档正典；本页面只负责导航、缩放与阅读。</p>
-      <div class="home-notice" role="note">核验基线 ${documentById.get("02-file-review-index")?.frontmatter.baselineCommit?.slice(0, 8) ?? "未记录"}。源码审阅、测试运行、图形渲染与真实宿主会话分别记录；页面标签不代表需求已验收或版本已发布。</div>
+  const reference = documentById.get("02-file-review-index")?.frontmatter;
+  const version = documentById.get("README")?.body.match(/插件\s+\*\*([\d.a-z-]+)\*\*/iu)?.[1];
+  const blocks = maps.reduce((total,item) => total + (item.body.match(/^```mermaid\s*$/gmu)?.length ?? 0), 0);
+  const review = currentReviewSnapshot ? documentRoute(currentReviewSnapshot + "/handoff") : "#/doc/README";
+  // This template contains only reader constants and numeric counters. Repository text uses textContent.
+  article.innerHTML = `
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="hero-edition"><span class="edition-line"></span>ARCHITECTURE ATLAS<span id="edition-version"></span></div>
+        <h1>架构与代码图谱</h1>
+        <p>从九层架构到具体调用，沿图追溯源码与测试证据。</p>
+        <div class="hero-stats">
+          <span><strong>${topics.length}</strong> 专题</span>
+          <a href="#/doc/README"><strong>${maps.length}</strong> 文档</a>
+          <a href="#/doc/01-diagram-review-ledger"><strong>${blocks}</strong> 图表</a>
+        </div>
+        <div class="hero-links">
+          <a class="action-primary" href="#/doc/01-overall-architecture/README">总体架构 ${icon("arrow",17)}</a>
+          <a class="action-secondary" href="#/doc/10-end-to-end-business-flow/README">${icon("route",17)} 业务主线</a>
+        </div>
+      </div>
+      <div class="hero-art">${layerIllustration(documentRoute("02-file-review-index"))}</div>
     </section>
-    <section class="home-grid" aria-label="流程图入口">
-      ${homeCard("业务主线", "从需求包到归档、继续与 Pod 关闭。", "10-end-to-end-business-flow/README")}
-      ${homeCard("总体架构", "九层依赖、十个能力切片与宿主边界。", "01-overall-architecture/README")}
-      ${homeCard("逐文件索引", "文件库存、直接导入和专题证据入口。", "02-file-review-index")}
-      ${homeCard("场景证据", "场景驱动、合成观察与未运行的验证。", "10-end-to-end-business-flow/review-evidence")}
-      ${homeCard("公共 MCP 调用", "目录、角色门与公共调用回调。", "01-overall-architecture/runtime-call-flow")}
-      ${homeCard("核验快照", "代码、场景、图谱和未运行验证各有范围。", currentReviewSnapshot ? `${currentReviewSnapshot}/validation-provenance` : "01-overall-architecture/review-evidence")}
-      ${homeCard("维护验证", "输入指纹、受管进程、原生测试事件与回执结算。", "17-artifacts-and-contracts/maintainer-verification")}
-      ${homeCard("实验与原生辅助", "合成资源清理、单次尝试与导入观察的证据边界。", "17-artifacts-and-contracts/lab-and-live-tools")}
-      ${homeCard("CI与模型证据", "模型测试参数、报告导出与字节核验。", "17-artifacts-and-contracts/ci-and-model-evidence")}
-      ${homeCard("需求包与看板", "确认摘要、不可变记录、认领状态与恢复。", "13-requirement/README")}
-      ${homeCard("配置与工作区", "Config、资源矩阵与维护事务。", "03-configuration-workspace/README")}
-      ${homeCard("执行端点", "宿主观察、绑定代际和 worktree 回执。", "12-endpoint/README")}
-      ${homeCard("任务规划", "锚点、谱系、用户审阅门和测试合同。", "05-tasking-slice/README")}
-      ${homeCard("投递与回调", "许可、围栏、落地证据和固定 Controller 回调。", "06-implementation-delivery-review/README")}
-      ${homeCard("评审与归档", "独立检查、升级、完成即归档和继续。", "07-review-rework-completion/README")}
-      ${homeCard("测试合同", "逐步记录、失败分类和基线对比。", "08-real-environment-testing/README")}
-      ${homeCard("受管证据", "文件、观察、链接、提交和不可变发布。", "14-evidence/README")}
-      ${homeCard("Pod 执行环境", "完整窗口组、worktree 准入和两段关闭。", "15-pod/README")}
-      ${homeCard("只读观察与核验", "状态、核验和投影刷新各自的读取边界。", "16-observation/README")}
-      ${homeCard("宿主接缝", "MCP、hook、Codex线程与Claude会话的真实边界。", "09-public-mcp-host-seams/README")}
-      ${homeCard("合同与制品", "Schema、编译闭包、双宿主制品及分层验证。", "17-artifacts-and-contracts/README")}
-      ${homeCard("应用内核", "调用形状、操作范围、观察与错误边界。", "11-kernel/README")}
-      ${homeCard("事件流", "提交批、快照加尾部和首次发布。", "04-governance-event-sourcing/README")}
-      ${homeCard("基础原语", "根约束、稳定读取、原子写入和恢复。", "02-foundation/README")}
-      ${homeCard("文件依赖", "完整路径区分同名文件；导入不等于运行调用。", "01-overall-architecture/file-dependencies")}
+    <section class="topic-section" aria-labelledby="browse-heading">
+      <div class="browse-header">
+        <h2 id="browse-heading">浏览专题</h2>
+        <div class="category-tabs" role="group" aria-label="主题筛选">
+          ${["全部", ...topicSections.map(entry => entry.name)].map((name,i) => `<button type="button" data-filter="${i}">${name}</button>`).join("")}
+        </div>
+        <div class="view-switch" role="group" aria-label="展示方式">
+          <button type="button" aria-label="网格视图" title="网格视图" data-view="grid">${icon("grid",16)}</button>
+          <button type="button" aria-label="列表视图" title="列表视图" data-view="list">${icon("list",17)}</button>
+        </div>
+      </div>
+      <div id="topic-grid"></div>
     </section>
-    <section class="home-steps">
-      <h2>阅读方式</h2>
-      <ol>
-        <li>先看总体架构，确认边界与当前停止点。</li>
-        <li>进入文件依赖图，核对静态导入和折叠闭包。</li>
-        <li>切换到符号调用时序，确认真实调用和副作用边界。</li>
-        <li>最后查看边级证据、测试与待复核状态。</li>
-      </ol>
-    </section>
-  `, {USE_PROFILES: {html: true}});
-  article.querySelectorAll<HTMLElement>("[data-home-document]").forEach((card) => {
-    card.addEventListener("click", () => {
-      const id = card.dataset.homeDocument;
-      if (id !== undefined) location.hash = documentRoute(id);
+    <footer class="atlas-footer">
+      <a href="#/doc/00-agentic-diagram-standard">绘图标准</a>
+      <a href="#/doc/01-diagram-review-ledger">逐图台账</a>
+      <a id="review-link">${icon("git",16)}<span></span></a>
+    </footer>`;
+  const reviewLink = requiredElement<HTMLAnchorElement>("review-link");
+  reviewLink.href = review;
+  reviewLink.querySelector("span")!.textContent = "核验基线 " + (reference?.baselineCommit?.slice(0,8) ?? "未记录");
+  requiredElement("edition-version").textContent = version ? "v" + version : "";
+  const grid = requiredElement("topic-grid");
+  for (const topic of topics) {
+    const anchor = document.createElement("a");
+    anchor.href = documentRoute(topic.id);
+    anchor.className = "topic-card";
+    anchor.dataset.number = topic.number;
+    anchor.dataset.color = String((Number(topic.number)-1) % 6);
+    anchor.innerHTML = `
+      <span class="topic-icon">${icon(topicIcons[Number(topic.number)-1] ?? "book",22)}</span>
+      <span class="topic-number">${topic.number}</span>
+      <h3></h3>
+      <p></p>
+      <span class="topic-counts">${icon("page",14)} ${topic.pages} 篇 ${icon("tree",14)} ${topic.diagrams} 图</span>
+      <span class="topic-go">${icon("northeast",17)}</span>`;
+    anchor.querySelector("h3")!.textContent = topic.title;
+    anchor.querySelector("p")!.textContent = topic.question + "？";
+    grid.append(anchor);
+  }
+  function updateTopics() {
+    const filter = topicSections[activeFilter-1];
+    for (const card of grid.querySelectorAll<HTMLElement>(".topic-card")) {
+      card.hidden = filter !== undefined && !filter.numbers.includes(card.dataset.number ?? "");
+    }
+    for (const button of article.querySelectorAll<HTMLElement>("[data-filter]")) {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.filter) === activeFilter));
+    }
+    for (const button of article.querySelectorAll<HTMLElement>("[data-view]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.view === displayMode));
+    }
+    grid.dataset.layout = displayMode;
+  }
+  for (const button of article.querySelectorAll<HTMLButtonElement>("[data-filter], [data-view]")) {
+    button.addEventListener("click", () => {
+      if (button.dataset.view) {
+        displayMode = button.dataset.view;
+        storageWrite("flow-atlas-view",displayMode);
+      } else activeFilter = Number(button.dataset.filter);
+      updateTopics();
     });
-    card.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      card.click();
-    });
-  });
-  mainContent.focus({preventScroll: true});
-  window.scrollTo({top: 0, behavior: "instant"});
+  }
+  updateTopics();
+  mainContent.focus({preventScroll:true});
+  window.scrollTo({top:0, behavior:"instant"});
 }
 
-function homeCard(title: string, description: string, id: string): string {
-  const truth = documentById.get(id)?.frontmatter.truthKind;
-  return `
-    <article class="home-card" role="link" tabindex="0" data-home-document="${id}">
-      <div class="home-card-heading"><h2>${title}</h2><span class="status-mark ${statusClass(truth)}">${statusLabel(truth)}</span></div>
-      <p>${description}</p>
-      <strong>打开图与证据 →</strong>
-    </article>
-  `;
+function renderDocBar(item: FlowDocument): void {
+  const group = topics.find(t => t.id === item.group + "/README");
+  const saved = favorites.has(item.id);
+  const focused = document.body.classList.contains("focus-mode");
+  const state = item.frontmatter.truthKind;
+  docBar.innerHTML = `
+    <div class="crumbs"><a href="#/home">首页</a>${icon("right",14)}<a data-group></a>
+      <span class="status-mark ${statusClass(state)}">${statusLabel(state)}</span>
+    </div>
+    <div class="doc-actions">
+      <button type="button" class="icon-button" id="save-place" aria-pressed="${saved}"></button>
+      <button type="button" class="icon-button" id="copy-link"></button>
+      <button type="button" class="icon-button" id="focus-mode" aria-pressed="${focused}"></button>
+      <button type="button" class="icon-button" id="outline-toggle" aria-expanded="false" aria-controls="context-panel"></button>
+    </div>`;
+  const crumb = docBar.querySelector<HTMLAnchorElement>("[data-group]")!;
+  crumb.textContent = group ? group.number + " " + group.title : GROUP_LABELS[item.group] ?? "专题目录";
+  crumb.href = documentRoute(group?.id ?? (item.group === "review-records" && currentReviewSnapshot ? currentReviewSnapshot + "/handoff" : "README"));
+  const save = requiredElement<HTMLButtonElement>("save-place");
+  buttonGlyph(save,"bookmark",saved ? "移除收藏" : "收藏本页");
+  save.onclick = () => {
+    if (favorites.has(item.id)) favorites.delete(item.id);
+    else favorites.add(item.id);
+    storageWrite("flow-atlas-stars",JSON.stringify([...favorites]));
+    const added = favorites.has(item.id);
+    save.setAttribute("aria-pressed", String(added));
+    buttonGlyph(save, "bookmark", added ? "移除收藏" : "收藏本页");
+    notifyReader(added ? "已加入我的收藏" : "已移除收藏");
+  };
+  const copy = requiredElement<HTMLButtonElement>("copy-link");
+  buttonGlyph(copy,"link","复制页面链接");
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      notifyReader("已复制本地链接");
+    } catch { notifyReader("复制失败，请从地址栏复制"); }
+  };
+  const focus = requiredElement<HTMLButtonElement>("focus-mode");
+  buttonGlyph(focus, "panel", focused ? "展开侧栏" : "专注阅读");
+  focus.onclick = () => {
+    closeContext();
+    const enabled = document.body.classList.toggle("focus-mode");
+    focus.setAttribute("aria-pressed",String(enabled));
+    buttonGlyph(focus,"panel",enabled ? "展开侧栏" : "专注阅读");
+  };
+  const outline = requiredElement<HTMLButtonElement>("outline-toggle");
+  buttonGlyph(outline,"list","本页目录与核验状态");
+  outline.onclick = () => {
+    const open = context.classList.toggle("open");
+    if (open) markOutline();
+    outline.setAttribute("aria-expanded",String(open));
+  };
+}
+
+function prepareTables(): void {
+  for (const table of article.querySelectorAll("table")) {
+    const headers = [...table.querySelectorAll("thead th")].map(th => th.textContent?.trim() ?? "");
+    const wrap = document.createElement("div");
+    wrap.className = "table-scroll";
+    table.replaceWith(wrap);
+    wrap.append(table);
+    if (headers[0] === "节点") table.classList.add("node-table");
+    if (headers[0] === "编号" && headers[1]?.includes("终点")) table.classList.add("edge-table");
+    if (headers[0] === "源文件") table.classList.add("file-table");
+    if (headers.length >= 3) {
+      table.classList.add("responsive-table");
+      for (const row of table.querySelectorAll<HTMLTableRowElement>("tbody tr")) {
+        [...row.cells].forEach((cell,i) => {
+          cell.dataset.label = headers[i];
+          // A single wrapping value preserves mixed prose and code on narrow screens.
+          const value = document.createElement("div");
+          value.append(...cell.childNodes);
+          cell.append(value);
+        });
+      }
+    }
+  }
+}
+
+function closeContext(): void {
+  context.classList.remove("open");
+  document.getElementById("outline-toggle")?.setAttribute("aria-expanded","false");
 }
 
 async function renderDocument(item: FlowDocument): Promise<void> {
@@ -347,7 +506,8 @@ async function renderDocument(item: FlowDocument): Promise<void> {
   destroyDiagramViews();
   currentDocument = item;
   setActiveNavigation(item.id);
-  resetSelection();
+  document.title = item.title + " · Wakeflow";
+  renderDocBar(item);
   const generation = ++renderGeneration;
   const rendered = await marked.parse(item.body);
   if (generation !== renderGeneration) return;
@@ -361,6 +521,7 @@ async function renderDocument(item: FlowDocument): Promise<void> {
       snapshotObservedAt: item.frontmatter.snapshotObservedAt,
     });
   }
+  prepareTables();
   assignHeadingIds();
   renderMetadata(item);
   renderTableOfContents();
@@ -371,6 +532,7 @@ async function renderDocument(item: FlowDocument): Promise<void> {
   mainContent.focus({preventScroll: true});
   window.scrollTo({top: resetScroll ? 0 : previousScroll, behavior: "instant"});
   closeMobileSidebar();
+  markOutline();
 }
 
 function renderMetadata(item: FlowDocument): void {
@@ -425,7 +587,10 @@ function renderTableOfContents(): void {
     button.type = "button";
     button.className = `toc-level-${heading.tagName.slice(1)}`;
     button.textContent = heading.textContent;
-    button.addEventListener("click", () => heading.scrollIntoView({behavior: "smooth", block: "start"}));
+    button.addEventListener("click", () => {
+      closeContext();
+      heading.scrollIntoView({behavior:scrollBehavior(),block:"start"});
+    });
     tableOfContents.append(button);
   }
 }
@@ -517,17 +682,23 @@ async function renderMermaidDiagrams(generation: number): Promise<void> {
           source,
           filePaths: fileNodePaths(currentDocument?.body ?? ""),
           theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
-          onSelection: setDependencySelection,
           onLocateEvidence: (token) => {
-            selectedEvidenceToken = token;
-            locateEvidence();
+            const row = figureRows(host).get(token);
+            if (row) showRow(row);
+            else locateEvidence(token);
           },
         });
         if (generation !== renderGeneration) {
           handle.destroy();
           return;
         }
-        activeDependencyExplorer = handle;
+        activeDependencyExplorers.add(handle);
+        for (const [key,row] of figureRows(host)) {
+          if (handle.hasElement(key)) addRowLink(row,key,() => {
+            handle.reveal(key);
+            host.scrollIntoView({block:"center",behavior:scrollBehavior()});
+          });
+        }
         continue;
       } catch {
         host.replaceWith(pre);
@@ -546,7 +717,7 @@ async function renderMermaidDiagrams(generation: number): Promise<void> {
       shell.canvas.innerHTML = result.svg;
       decorateDiagramSemantics(shell.canvas, source);
       bindEvidenceVisibility(shell);
-      bindDiagramSelection(shell.canvas, shell.signal);
+      bindDiagramSelection(shell);
       shell.fit("read");
     } catch {
       if (generation !== renderGeneration || !shell.root.isConnected) {
@@ -561,35 +732,26 @@ async function renderMermaidDiagrams(generation: number): Promise<void> {
 }
 
 function destroyDiagramViews(): void {
-  activeDependencyExplorer?.destroy();
-  activeDependencyExplorer = null;
+  for (const explorer of activeDependencyExplorers) explorer.destroy();
+  activeDependencyExplorers.clear();
   for (const shell of activeDiagramShells) shell.destroy();
   activeDiagramShells.clear();
-}
-
-function setDependencySelection(selection: DependencyExplorerSelection | null): void {
-  if (selection === null) {
-    resetSelection();
-    return;
-  }
-  selectionKind.textContent = selection.kind;
-  selectionText.textContent = `${selection.title} · ${selection.summary}`;
-  selectedEvidenceToken = selection.evidenceToken ?? null;
-  locateEvidenceButton.disabled = selectedEvidenceToken === null;
 }
 
 function createDiagramShell(source: string): DiagramShell {
   const root = document.createElement("section");
   const kind = diagramKind(source);
-  const flowDirection = source.match(/^\s*flowchart\s+(TB|TD|BT|LR|RL)\b/mu)?.[1] ?? null;
-  const entryNodeId = kind === "flow" ? firstFlowchartNodeId(source) : null;
+
   const evidenceCount = source.match(/\bE-[A-Z0-9]+-[0-9]{2}\b/gu)?.length ?? 0;
   root.className = `diagram-shell diagram-kind-${kind}`;
   if (evidenceCount >= 16) root.classList.add("diagram-dense");
   const toolbar = document.createElement("div");
   toolbar.className = "diagram-toolbar";
   const instructions = document.createElement("span");
-  instructions.textContent = `${diagramKindLabel(kind)} · ${evidenceCount} 条证据关系 · 点击节点或边查看详情`;
+  instructions.className = "figure-label";
+  instructions.innerHTML = icon("tree",16);
+  instructions.append(` ${evidenceCount} 条关系`);
+  instructions.title = diagramKindLabel(kind);
   const controls = document.createElement("div");
   controls.className = "diagram-controls";
   const viewport = document.createElement("div");
@@ -598,6 +760,8 @@ function createDiagramShell(source: string): DiagramShell {
   viewport.setAttribute("aria-label", "可缩放和拖动的流程图画布");
   const canvas = document.createElement("div");
   canvas.className = "diagram-canvas";
+  viewport.tabIndex = 0;
+  viewport.title = "拖动平移，按住 Ctrl 或 ⌘ 滚动缩放，双击返回阅读视图";
   viewport.append(canvas);
   toolbar.append(instructions, controls);
   root.append(toolbar, viewport);
@@ -623,6 +787,10 @@ function createDiagramShell(source: string): DiagramShell {
   };
   const applyTransform = () => {
     if (destroyed) return;
+    percent.textContent = Math.round(transform.scale * 100) + "%";
+    for (const button of controls.querySelectorAll<HTMLElement>("[data-fit]")) {
+      button.setAttribute("aria-pressed",String(!manuallyAdjusted && button.dataset.fit === fitMode));
+    }
     canvas.style.transform = `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`;
   };
   const fit = (mode: DiagramFitMode) => {
@@ -636,49 +804,30 @@ function createDiagramShell(source: string): DiagramShell {
     const viewBox = svg.viewBox.baseVal;
     const diagramWidth = Math.max(1, viewBox.width);
     const diagramHeight = Math.max(1, viewBox.height);
-    const canvasPadding = 56;
     svg.style.width = `${diagramWidth}px`;
     svg.style.height = `${diagramHeight}px`;
-    canvas.style.width = `${diagramWidth + canvasPadding}px`;
-    canvas.style.minHeight = `${diagramHeight + canvasPadding}px`;
-    const availableWidth = Math.max(1, viewport.clientWidth - 40);
-    const availableHeight = Math.max(1, viewport.clientHeight - 40);
-    const fullScale = Math.min(1, availableWidth / (diagramWidth + canvasPadding), availableHeight / (diagramHeight + canvasPadding));
-    const widthScale = Math.min(1, availableWidth / (diagramWidth + canvasPadding));
-    transform.scale = mode === "actual"
-      ? 1
-      : mode === "all"
-        ? Math.max(0.12, fullScale)
-        : Math.max(0.8, widthScale);
-    const centeredX = (viewport.clientWidth - (diagramWidth + canvasPadding) * transform.scale) / 2;
-    const centeredY = (viewport.clientHeight - (diagramHeight + canvasPadding) * transform.scale) / 2;
-    const entryNode = entryNodeId === null
-      ? null
-      : canvas.querySelector<SVGGraphicsElement>(`[id*="flowchart-${entryNodeId}-"]`);
-    const entryBox = entryNode?.getBBox();
-    const entryMatrix = entryNode?.transform.baseVal.consolidate()?.matrix;
-    if (mode === "read" && entryBox !== undefined && entryMatrix !== undefined) {
-      const entryX = entryMatrix.e + entryBox.x;
-      const entryY = entryMatrix.f + entryBox.y;
-      if (flowDirection === "LR" || flowDirection === "RL") {
-        transform.x = 24 - (28 + entryX) * transform.scale;
-        transform.y = viewport.clientHeight / 2 - (28 + entryY + entryBox.height / 2) * transform.scale;
-      } else {
-        transform.x = viewport.clientWidth / 2 - (28 + entryX + entryBox.width / 2) * transform.scale;
-        transform.y = 24 - (28 + entryY) * transform.scale;
-      }
-    } else {
-      transform.x = mode === "read"
-        ? kind === "sequence" ? 20 : Math.min(20, centeredX)
-        : Math.max(20, centeredX);
-      transform.y = mode === "read" ? 20 : Math.max(20, centeredY);
+    canvas.style.width = `${diagramWidth}px`;
+    canvas.style.height = `${diagramHeight}px`;
+    const availableWidth = Math.max(1, viewport.clientWidth - 32);
+    const availableHeight = Math.max(1, viewport.clientHeight - 32);
+    const fullScale = Math.min(1.3,availableWidth / diagramWidth,availableHeight / diagramHeight);
+    const readingScale = Math.min(1.12,Math.max(.82,fullScale));
+    transform.scale = mode === "actual" ? 1 : mode === "all" ? fullScale : readingScale;
+    transform.x = (viewport.clientWidth - diagramWidth * transform.scale)/2;
+    transform.y = Math.max(16,(viewport.clientHeight - diagramHeight * transform.scale)/2);
+    if (transform.x < 0 && mode === "read" && kind === "flow") {
+      const first = canvas.querySelector<SVGGraphicsElement>("g.node");
+      const point = first?.getCTM();
+      if (point) transform.x = Math.max(viewport.clientWidth - diagramWidth*transform.scale - 16,
+        Math.min(16,viewport.clientWidth/2 - point.e*transform.scale));
     }
+    if (transform.x < 0 && kind === "sequence") transform.x = 16;
     applyTransform();
   };
   const zoomAt = (factor: number, pointX = viewport.clientWidth / 2, pointY = viewport.clientHeight / 2) => {
     manuallyAdjusted = true;
     cancelFit();
-    const scale = Math.min(5, Math.max(0.35, transform.scale * factor));
+    const scale = Math.min(5, Math.max(Math.min(.18,transform.scale), transform.scale * factor));
     const ratio = scale / transform.scale;
     transform.x = pointX - (pointX - transform.x) * ratio;
     transform.y = pointY - (pointY - transform.y) * ratio;
@@ -698,21 +847,39 @@ function createDiagramShell(source: string): DiagramShell {
     else void root.requestFullscreen();
   }, lifecycle.signal);
   fullscreenButton.setAttribute("aria-pressed", "false");
-  controls.append(
-    diagramButton("放大", () => zoomAt(1.2), lifecycle.signal),
-    diagramButton("缩小", () => zoomAt(1 / 1.2), lifecycle.signal),
-    diagramButton("阅读", () => fit("read"), lifecycle.signal),
-    diagramButton("全图", () => fit("all"), lifecycle.signal),
-    diagramButton("1:1", () => fit("actual"), lifecycle.signal),
-    fullscreenButton,
-  );
+  buttonGlyph(fullscreenButton, "expand", "全屏查看");
+  const percent = diagramButton("100%",() => fit("actual"),lifecycle.signal);
+  percent.className = "percent";
+  percent.title = "恢复 1:1";
+  percent.setAttribute("aria-label","恢复实际大小");
+  const zoomIn = diagramButton("放大",() => zoomAt(1.2),lifecycle.signal);
+  const zoomOut = diagramButton("缩小",() => zoomAt(1/1.2),lifecycle.signal);
+  buttonGlyph(zoomIn,"plus","放大");
+  buttonGlyph(zoomOut,"minus","缩小");
+  for (const mode of ["read","all"] as const) {
+    const button = diagramButton(mode === "all" ? "全图" : "阅读", () => fit(mode),lifecycle.signal);
+    button.dataset.fit = mode;
+    controls.append(button);
+  }
+  controls.append(zoomOut,percent,zoomIn,fullscreenButton);
+  viewport.addEventListener("keydown", event => {
+    if (event.target !== viewport) return;
+    if (event.key === "+" || event.key === "=") zoomAt(1.2);
+    else if (event.key === "-") zoomAt(1/1.2);
+    else if (event.key === "0") fit("all");
+    else if (event.key.startsWith("Arrow")) {
+      manuallyAdjusted = true;
+      transform.x += event.key === "ArrowLeft" ? 42 : event.key === "ArrowRight" ? -42 : 0;
+      transform.y += event.key === "ArrowUp" ? 42 : event.key === "ArrowDown" ? -42 : 0;
+      applyTransform();
+    } else return;
+    event.preventDefault();
+  },listenerOptions);
   document.addEventListener("fullscreenchange", () => {
     const nextFullscreen = document.fullscreenElement === root;
     if (nextFullscreen === fullscreen) return;
     fullscreen = nextFullscreen;
-    const label = fullscreen ? "退出全屏" : "全屏";
-    fullscreenButton.textContent = label;
-    fullscreenButton.setAttribute("aria-label", `${label}流程图`);
+    buttonGlyph(fullscreenButton, fullscreen ? "shrink" : "expand", fullscreen ? "退出全屏" : "全屏查看");
     fullscreenButton.setAttribute("aria-pressed", String(fullscreen));
     // Fullscreen is an explicit layout change. Ordinary resize preserves a manual view.
     manuallyAdjusted = false;
@@ -722,9 +889,10 @@ function createDiagramShell(source: string): DiagramShell {
   const resizeObserver = new ResizeObserver(scheduleFit);
   resizeObserver.observe(viewport);
   viewport.addEventListener("wheel", (event) => {
+    if (!event.ctrlKey && !event.metaKey && !fullscreen) return;
     event.preventDefault();
     const bounds = viewport.getBoundingClientRect();
-    zoomAt(event.deltaY < 0 ? 1.12 : 1 / 1.12, event.clientX - bounds.left, event.clientY - bounds.top);
+    zoomAt(Math.exp(-Math.max(-100,Math.min(100,event.deltaY)) * .003), event.clientX - bounds.left, event.clientY - bounds.top);
   }, {...listenerOptions, passive: false});
   viewport.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
@@ -761,6 +929,15 @@ function createDiagramShell(source: string): DiagramShell {
   viewport.addEventListener("dblclick", () => fit("read"), listenerOptions);
   return {
     root, canvas, controls, evidenceCount, signal: lifecycle.signal, fit,
+    focusElement: (element) => {
+      fit("actual");
+      const box = element.getBoundingClientRect();
+      const bounds = viewport.getBoundingClientRect();
+      transform.x += bounds.left + bounds.width/2 - box.left - box.width/2;
+      transform.y += bounds.top + bounds.height/2 - box.top - box.height/2;
+      manuallyAdjusted = true;
+      applyTransform();
+    },
     destroy: () => {
       destroyed = true;
       resizeObserver.disconnect();
@@ -776,11 +953,6 @@ function diagramKind(source: string): "flow" | "sequence" | "state" | "other" {
   if (/^\s*sequenceDiagram\b/mu.test(source)) return "sequence";
   if (/^\s*stateDiagram(?:-v2)?\b/mu.test(source)) return "state";
   return "other";
-}
-
-function firstFlowchartNodeId(source: string): string | null {
-  const match = source.match(/^\s*([A-Za-z][A-Za-z0-9_]*)\s*(?:\[|\(|\{)/mu);
-  return match?.[1] ?? null;
 }
 
 function diagramKindLabel(kind: ReturnType<typeof diagramKind>): string {
@@ -852,10 +1024,13 @@ function bindEvidenceVisibility(shell: {
       binding.textNode.data = visible ? binding.fullText : binding.compactText;
     }
     shell.canvas.classList.toggle("evidence-identifiers-visible", visible);
-    button.textContent = visible ? "隐藏证据编号" : "显示证据编号";
+    button.title = visible ? "隐藏证据编号" : "显示证据编号";
     button.setAttribute("aria-pressed", String(visible));
   }, shell.signal);
   button.classList.add("evidence-toggle");
+  button.innerHTML = icon("hash",15) + "<span>编号</span>";
+  button.setAttribute("aria-label","显示证据编号");
+  button.title = "显示证据编号";
   button.setAttribute("aria-pressed", "false");
   shell.controls.prepend(button);
   for (const binding of bindings) binding.textNode.data = binding.compactText;
@@ -896,132 +1071,319 @@ function diagramButton(label: string, action: () => void, signal?: AbortSignal):
   return button;
 }
 
-function bindDiagramSelection(canvas: HTMLElement, signal: AbortSignal): void {
-  canvas.addEventListener("click", (event) => {
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-    const element = target.closest("g.node, g.actor, .edgeLabel, .messageText, .labelText");
-    if (element === null) return;
-    const text = normalizeDiagramText(element.textContent ?? "");
-    if (text.length === 0) return;
-    const token = element.closest<SVGElement>("[data-evidence-token]")?.dataset.evidenceToken
-      ?? text.match(/E-[A-Z0-9]+-[0-9]{2}|F-[A-Z0-9-]+/u)?.[0]
-      ?? null;
-    selectionKind.textContent = element.matches(".edgeLabel, .messageText, .labelText") ? "连线/消息" : "节点/参与者";
-    selectionText.textContent = text;
-    selectedEvidenceToken = token;
-    locateEvidenceButton.disabled = token === null;
-  }, {signal});
-}
-
-function resetSelection(): void {
-  selectedEvidenceToken = null;
-  selectionKind.textContent = "未选择";
-  selectionText.textContent = "点击图中的节点或带编号连线查看信息。";
-  locateEvidenceButton.disabled = true;
-}
-
-function locateEvidence(): void {
-  if (selectedEvidenceToken === null) return;
-  if (document.fullscreenElement !== null) {
-    void document.exitFullscreen().then(locateEvidence);
-    return;
-  }
-  const candidates = article.querySelectorAll<HTMLElement>("td, code, li");
-  for (const candidate of candidates) {
-    if (candidate.closest(".diagram-shell") !== null) continue;
-    if (!candidate.textContent?.includes(selectedEvidenceToken)) continue;
-    candidate.scrollIntoView({behavior: "smooth", block: "center"});
-    candidate.classList.add("evidence-highlight");
-    setTimeout(() => candidate.classList.remove("evidence-highlight"), 1800);
-    return;
-  }
-}
-
-function renderSearch(queryValue: string): void {
-  const query = queryValue.trim().toLocaleLowerCase("zh-CN");
-  searchResults.replaceChildren();
-  if (query.length === 0) {
-    searchResults.hidden = true;
-    return;
-  }
-  const matches = documents
-    .filter((item) => item.searchText.includes(query))
-    .slice(0, 10);
-  if (matches.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "search-empty";
-    empty.textContent = "没有匹配的文档";
-    searchResults.append(empty);
-  } else {
-    for (const item of matches) {
-      const link = document.createElement("a");
-      link.href = documentRoute(item.id);
-      const title = document.createElement("strong");
-      title.textContent = item.title;
-      const path = document.createElement("small");
-      path.textContent = item.relativePath;
-      link.append(title, path);
-      link.addEventListener("click", () => {
-        searchResults.hidden = true;
-        searchInput.value = "";
-      });
-      searchResults.append(link);
+function figureRows(root: HTMLElement): Map<string,HTMLTableRowElement> {
+  const evidenceRows = new Map<string,HTMLTableRowElement>();
+  for (let block = root.nextElementSibling; block && !block.matches("pre, .diagram-shell, .dependency-explorer"); block = block.nextElementSibling) {
+    for (const row of block.querySelectorAll<HTMLTableRowElement>("tbody tr")) {
+      const id = row.cells[0]?.textContent?.trim() ?? "";
+      if (/^(?:E-[A-Z0-9]+-\d{2}|[A-Z][A-Z0-9]*)$/u.test(id) && !evidenceRows.has(id)) evidenceRows.set(id,row);
     }
   }
-  searchResults.hidden = false;
+  return evidenceRows;
+}
+
+function addRowLink(row: HTMLTableRowElement, key: string, reveal: () => void): void {
+  const button = document.createElement("button");
+  button.className = "row-ref";
+  button.type = "button";
+  button.title = "回到图中";
+  button.setAttribute("aria-label","在图中查看 " + key);
+  button.textContent = key;
+  button.onclick = reveal;
+  row.cells[0].replaceChildren(button);
+}
+
+function bindDiagramSelection(shell: DiagramShell): void {
+  const {canvas,signal,root} = shell;
+  const evidenceRows = figureRows(root);
+  const detail = document.createElement("div");
+  detail.className = "figure-detail";
+  detail.hidden = true;
+  detail.innerHTML = `<div aria-live="polite"><strong></strong><span></span></div>
+    <button class="figure-jump" type="button"></button>
+    <button class="icon-button" aria-label="取消选择" title="取消选择" type="button">${icon("close",16)}</button>`;
+  root.append(detail);
+  const jump = detail.querySelector<HTMLButtonElement>(".figure-jump")!;
+  let selected: Element | undefined;
+  const reset = () => {
+    if (selected) {
+      selected.classList.remove("selected");
+      selected.setAttribute("aria-pressed","false");
+    }
+    selected = undefined;
+    detail.hidden = true;
+  };
+  detail.querySelector<HTMLButtonElement>(".icon-button")!.onclick = reset;
+  const elements = canvas.querySelectorAll<SVGElement>("g.node, g.actor, [data-evidence-token]");
+  for (const element of elements) {
+    const message = element.dataset.evidenceToken;
+    const key = message ?? element.id.match(/flowchart-([A-Za-z0-9_]+)-/u)?.[1] ?? "";
+    const row = evidenceRows.get(key);
+    const text = normalizeDiagramText(element.textContent ?? "");
+    element.tabIndex = 0;
+    element.setAttribute("role","button");
+    element.setAttribute("aria-label", message ? `关系 ${text} ${message}` : `节点 ${text}`);
+    element.setAttribute("aria-pressed","false");
+    const activate = (fromTable = false) => {
+      reset();
+      selected = element;
+      selected.classList.add("selected");
+      selected.setAttribute("aria-pressed","true");
+      detail.hidden = false;
+      detail.querySelector("strong")!.textContent = message ? `${message} · ${text}` : text;
+      detail.querySelector("span")!.textContent = row?.cells[message ? 3 : 1]?.textContent ?? "";
+      jump.hidden = !row;
+      jump.textContent = message ? "定位证据 ↓" : "定位源码 ↓";
+      jump.onclick = () => { if (row) showRow(row); };
+      if (fromTable) {
+        shell.focusElement(element);
+        root.scrollIntoView({block:"center",behavior:scrollBehavior()});
+      }
+    };
+    if (row) addRowLink(row,key,() => activate(true));
+    element.addEventListener("click", () => activate(), {signal});
+    element.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        activate();
+      }
+    }, {signal});
+  }
+  root.addEventListener("keydown",event => {if (event.key === "Escape") reset();},{signal});
+  canvas.addEventListener("click",event => {
+    if (event.target instanceof Element && !event.target.closest("g.node, g.actor, [data-evidence-token]")) reset();
+  },{signal});
+}
+
+function scrollBehavior(): ScrollBehavior {
+  return matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+}
+
+function showRow(row: HTMLElement): void {
+  if (document.fullscreenElement) {
+    void document.exitFullscreen().then(() => showRow(row));
+    return;
+  }
+  row.scrollIntoView({behavior:scrollBehavior(),block:"center"});
+  row.classList.add("evidence-highlight");
+  window.setTimeout(() => row.classList.remove("evidence-highlight"),2400);
+}
+
+function locateEvidence(token: string): void {
+  for (const row of article.querySelectorAll<HTMLTableRowElement>("tbody tr")) {
+    if (row.cells[0]?.textContent?.trim() === token) {
+      showRow(row);
+      return;
+    }
+  }
+}
+
+let searchScope = "maps";
+let activeResult = 0;
+function chooseResult(index: number, scroll = true): void {
+  const choices = [...searchResults.querySelectorAll<HTMLAnchorElement>("a")];
+  activeResult = (index + choices.length) % (choices.length || 1);
+  for (const [i, link] of choices.entries()) link.setAttribute("aria-selected",String(i === activeResult));
+  const choice = choices[activeResult];
+  if (!choice) {
+    searchInput.removeAttribute("aria-activedescendant");
+    return;
+  }
+  searchInput.setAttribute("aria-activedescendant",choice.id);
+  if (scroll) choice.scrollIntoView({block:"nearest"});
+}
+
+function renderSearch(): void {
+  const query = searchInput.value.trim();
+  const saved = [...favorites].reverse().map(id => documentById.get(id)!).filter(Boolean);
+  const entries = searchScope === "saved" ? saved : searchScope === "all" ? documents : maps;
+  const matches = query ? rankedMatches(entries,query) : searchScope === "maps"
+    ? [...topics.map(t => documentById.get(t.id)!).filter(Boolean), ...maps.filter(m => !topics.some(t => t.id === m.id))]
+    : entries;
+  for (const button of finder.querySelectorAll<HTMLButtonElement>("[data-search-scope]")) {
+    button.setAttribute("aria-pressed",String(button.dataset.searchScope === searchScope));
+  }
+  requiredElement("search-count").textContent = matches.length + " 篇";
+  searchResults.replaceChildren();
+  if (!matches.length) {
+    const empty = document.createElement("p");
+    empty.className = "search-empty";
+    empty.textContent = searchScope === "saved" && !saved.length
+      ? "还没有收藏。在文档标题上方点书签即可收藏。"
+      : "没有匹配的文档，试试专题名或文件名。";
+    searchResults.append(empty);
+  }
+  matches.forEach((item,index) => {
+    const link = document.createElement("a");
+    const edge = query.match(/^E-[A-Z0-9]+-\d{2}$/iu)?.[0].toUpperCase();
+    link.href = documentRoute(item.id) + (edge && item.body.includes(`|"${edge} `) ? "?anchor=" + edge : "");
+    link.setAttribute("role","option");
+    link.id = "found-" + index;
+    link.innerHTML = icon(favorites.has(item.id) ? "bookmark" : "page",17) + "<div><strong></strong><small></small></div>" + icon("arrow",16);
+    link.querySelector("strong")!.textContent = item.title;
+    link.querySelector("small")!.textContent = item.relativePath;
+    link.onclick = () => {
+      finder.close();
+      if (location.hash === link.hash && edge) locateEvidence(edge);
+    };
+    link.onpointermove = () => {if (activeResult !== index) chooseResult(index,false);};
+    searchResults.append(link);
+  });
+  searchResults.scrollTop = 0;
+  chooseResult(0,false);
+}
+
+function openFinder(scope: string): void {
+  closeMobileSidebar();
+  closeContext();
+  searchScope = scope;
+  searchInput.value = "";
+  renderSearch();
+  finder.showModal();
+  searchInput.focus();
 }
 
 function closeMobileSidebar(): void {
   sidebar.classList.remove("open");
+  mainContent.inert = false;
+  context.inert = false;
+  document.querySelector<HTMLElement>(".topbar")!.inert = false;
+  scrim.hidden = true;
+  menuToggle.setAttribute("aria-expanded","false");
   menuToggle.setAttribute("aria-label", "打开图集导航");
 }
 
+function decodeRoutePart(value: string): string {
+  try { return decodeURIComponent(value); } catch { return value; }
+}
+
 async function renderRoute(): Promise<void> {
+  closeMobileSidebar();
+  closeContext();
   const route = location.hash || "#/home";
-  if (route === "#/home" || route === "#/") {
-    renderHome();
-    return;
-  }
   const prefix = "#/doc/";
   if (!route.startsWith(prefix)) {
     renderHome();
     return;
   }
   const [pathPart, anchorPart] = route.slice(prefix.length).split("?anchor=", 2);
-  const id = decodeURIComponent(pathPart ?? "");
+  const id = decodeRoutePart(pathPart ?? "");
   const item = documentById.get(id);
   if (item === undefined) {
     renderGeneration += 1;
     destroyDiagramViews();
     currentDocument = null;
-    article.innerHTML = "<h1>未找到文档</h1><p>该文档可能已移动或尚未生成。</p>";
+    setActiveNavigation(null);
+    article.innerHTML = '<h1>未找到文档</h1><p><a href="#/home">返回图谱首页</a></p>';
     return;
   }
   await renderDocument(item);
-  if (currentDocument === item && anchorPart) document.getElementById(decodeURIComponent(anchorPart))?.scrollIntoView();
+  if (currentDocument === item && anchorPart) {
+    const target = decodeRoutePart(anchorPart);
+    if (/^E-[A-Z0-9]+-\d{2}$/u.test(target)) locateEvidence(target);
+    else document.getElementById(target)?.scrollIntoView();
+  }
 }
 
-menuToggle.addEventListener("click", () => {
-  const open = sidebar.classList.toggle("open");
-  menuToggle.setAttribute("aria-label", open ? "关闭图集导航" : "打开图集导航");
+menuToggle.innerHTML = icon("menu",20);
+const closeNav = requiredElement<HTMLButtonElement>("nav-close");
+closeNav.innerHTML = icon("close");
+menuToggle.onclick = () => {
+  if (sidebar.classList.contains("open")) return closeMobileSidebar();
+  closeContext();
+  sidebar.classList.add("open");
+  mainContent.inert = true;
+  context.inert = true;
+  document.querySelector<HTMLElement>(".topbar")!.inert = true;
+  menuToggle.setAttribute("aria-expanded","true");
+  menuToggle.setAttribute("aria-label","关闭图集导航");
+  scrim.hidden = false;
+  closeNav.focus({preventScroll:true});
+};
+closeNav.onclick = scrim.onclick = () => {
+  closeMobileSidebar();
+  menuToggle.focus();
+};
+navigation.addEventListener("click", event => {
+  if (event.target instanceof Element && event.target.closest("a")) closeMobileSidebar();
 });
-themeToggle.addEventListener("click", () => {
-  setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
-});
-searchInput.addEventListener("input", () => renderSearch(searchInput.value));
-searchInput.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
-    searchInput.value = "";
-    searchResults.hidden = true;
+matchMedia("(max-width: 900px)").addEventListener("change",closeMobileSidebar);
+themeToggle.onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+const searchOpen = requiredElement<HTMLButtonElement>("search-open");
+searchOpen.innerHTML = `${icon("search",17)} <span>搜索图谱</span><kbd>${/Mac|iPhone|iPad/u.test(navigator.platform) ? "⌘" : "Ctrl"} K</kbd>`;
+searchOpen.onclick = () => openFinder("maps");
+const savedOpen = requiredElement<HTMLButtonElement>("saved-open");
+savedOpen.innerHTML = icon("bookmark");
+savedOpen.onclick = () => openFinder("saved");
+finder.querySelector(".search-wrap")!.insertAdjacentHTML("afterbegin",icon("search",20));
+requiredElement("finder-close").onclick = () => finder.close();
+finder.onclick = event => {
+  if (event.target === finder) {
+    const box = finder.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) finder.close();
+  }
+};
+for (const button of finder.querySelectorAll<HTMLButtonElement>("[data-search-scope]")) {
+  button.onclick = () => {
+    searchScope = button.dataset.searchScope ?? "maps";
+    renderSearch();
+    searchInput.focus();
+  };
+}
+searchInput.addEventListener("input",renderSearch);
+searchInput.addEventListener("keydown", event => {
+  if (event.isComposing) return;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    chooseResult(activeResult + (event.key === "ArrowDown" ? 1 : -1));
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    searchResults.querySelectorAll("a")[activeResult]?.click();
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    finder.close();
   }
 });
-document.addEventListener("click", (event) => {
-  const target = event.target;
-  if (!(target instanceof Node)) return;
-  if (!searchResults.contains(target) && target !== searchInput) searchResults.hidden = true;
+document.addEventListener("keydown", event => {
+  if (event.isComposing || event.defaultPrevented || document.fullscreenElement) return;
+  const editable = event.target instanceof Element && event.target.closest("input,textarea,[contenteditable]");
+  if (((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") || (event.key === "/" && !editable)) {
+    event.preventDefault();
+    if (!finder.open) openFinder("maps");
+    else searchInput.focus();
+  } else if (event.key === "Escape" && !finder.open) {
+    if (sidebar.classList.contains("open")) {
+      closeMobileSidebar();
+      menuToggle.focus();
+    }
+    closeContext();
+  }
 });
-locateEvidenceButton.addEventListener("click", locateEvidence);
+document.addEventListener("click", event => {
+  if (event.target instanceof Element && !event.target.closest("#context-panel,#outline-toggle")) closeContext();
+});
+const backTop = requiredElement<HTMLButtonElement>("back-top");
+backTop.innerHTML = icon("arrow",18);
+backTop.onclick = () => {
+  mainContent.focus({preventScroll:true});
+  window.scrollTo({top:0,behavior:scrollBehavior()});
+};
+
+function markOutline(): void {
+  backTop.hidden = window.scrollY < window.innerHeight * .8;
+  if (!currentDocument || context.offsetParent === null) return;
+  const headings = [...article.querySelectorAll<HTMLHeadingElement>("h2[id],h3[id],h4[id]")];
+  const index = headings.findLastIndex(h => h.getBoundingClientRect().top < 140);
+  [...tableOfContents.children].forEach((entry,i) => entry.classList.toggle("active",i === index));
+}
+
+let scrollFrame = 0;
+window.addEventListener("scroll", () => {
+  if (!scrollFrame) scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0;
+    markOutline();
+  });
+}, {passive:true});
 window.addEventListener("hashchange", () => void renderRoute());
 
 initializeTheme();

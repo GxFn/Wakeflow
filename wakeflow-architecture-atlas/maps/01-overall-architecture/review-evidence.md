@@ -18,7 +18,7 @@ sourceFingerprint: "sha256:ad6561e0377948a40d7ac20feb7427fec126065e870dd4fc3e3d3
 
 # 公共工具的合同与证据
 
-工具目录拥有登记次序，各切片的合同限定请求和结果。目录测试与替身测试分别核对这两层接线。
+完整目录里有 **21 个工具**。要核对“看得到工具”“请求交给了正确的工具”“业务确实写入”这三句话，需要三种不同的证据。
 
 ```mermaid
 flowchart TB
@@ -33,7 +33,7 @@ flowchart TB
 
 ### 本图术语说明
 
-替身是测试提供的 run 实现。下游是否追加取决于真实合同和命令，见 05。
+两条箭头表示测试范围。**替身**是测试提供的 `run` 函数，收下参数后主动抛错。它能让每个登记回调都走到错误出口，实际规划与重放由[规划切片测试](../05-tasking-slice/README.md)另验。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
@@ -45,7 +45,7 @@ flowchart TB
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-0104-01` | L → B | 检查绑定 | 测试逐项捕获 registerTool 并驱动替身 | `tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts#registerWakeflowPublicMcpCatalog`，捕获登记回调并核对同名替身收到的运行时、信号与写者戳 |
+| `E-0104-01` | L → B | 检查绑定 | 测试逐项捕获 registerTool 并驱动替身 | `tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts#registerWakeflowPublicMcpCatalog`，断言 21 项均无 outputSchema，逐项核对宿主、信号、空写者戳和 unexpected 错误信封 |
 | `E-0104-02` | L → P | 另验实际规划 | 规划夹具针对提交与重放，目录替身没有执行追加 | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，经规划夹具检查首次提交与同键重放 |
 
 本次只阅读根测试。两个宿主的登录、会话效果、插件安装与远端运行均未验证，缺少本轮执行记录。
@@ -78,7 +78,15 @@ flowchart TB
 | [`wakeflow_status`](../16-observation/README.md) | `read` | `src/capabilities/observation/contract.ts#STATUS_CONTRACT` | `wakeflow-status` |
 | [`wakeflow_verify`](../16-observation/README.md) | `read` | `src/capabilities/observation/contract.ts#VERIFY_CONTRACT` | `wakeflow-verify` |
 
-read、append、effect 是目录注解所用的调用形状。登记窗口的合同声明 append，inspect 分支仍以 read 打开。快速需求在入口组合四个工具。实现评审工具由目录加上接受后续步。
+## 工具形状、执行模式与写入结果
+
+| 目录形状 | 工具数 | 对照一个实际入口 |
+| --- | ---: | --- |
+| `read` | 4 | 状态、核验、看板、评审读取。公开调用仍会尝试记录用量 |
+| `append` | 8 | 规划任务走事件追加。窗口登记也声明为 append，但 `src/capabilities/endpoint/service.ts#WINDOW_BINDING_SPEC` 对 inspect 选择 read，其他操作用 shared |
+| `effect` | 9 | 快速需求在入口组合多个工具。它的四个业务步骤还会在认领阶段读取看板，见[组合入口依赖](../10-end-to-end-business-flow/file-dependencies.md) |
+
+目录形状描述工具如何登记。哪一个分支会写入，由各工具的实际操作和模式选择决定。
 
 发布事务中允许不带预览摘要直接应用的有创建 Demand、完成 Demand 和记录证据。创建时认领已有包，完成时仍执行核验。取消、续接和普通需求发布不取这个入口。
 

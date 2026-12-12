@@ -9,34 +9,40 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/entrypoints/wakeflow-caller-role-gate.ts", "src/entrypoints/wakeflow-public-mcp-server.ts", "src/entrypoints/wakeflow-public-mcp-tool.ts", "src/entrypoints/wakeflow-tool-usage-record.ts", "src/kernel/tool-registry.ts"]
+sourcePaths: ["src/application/command/demand-append-tool.ts", "src/entrypoints/wakeflow-caller-role-gate.ts", "src/entrypoints/wakeflow-public-mcp-server.ts", "src/entrypoints/wakeflow-public-mcp-tool.ts", "src/entrypoints/wakeflow-tool-usage-record.ts", "src/kernel/command-shell.ts", "src/kernel/tool-registry.ts"]
 schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-target-task-planning-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-target-task-planning-result.schema.json"]
 testPaths: ["tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts", "tests/entrypoints/wakeflow-public-mcp-catalog.test.ts", "tests/entrypoints/wakeflow-public-mcp-request-admission.test.ts", "tests/entrypoints/wakeflow-public-mcp-usage.test.ts"]
 refreshTriggers: ["tooling/architecture/layer-map.cjs", ".dependency-cruiser.cjs", "src/contracts/vocabulary/wakeflow-tool-names.ts"]
-sourceFingerprint: "sha256:a6db939c47938c0d5f3f1634e61439102d985ca54e9a4f80dc274efbb6fda0eb"
+sourceFingerprint: "sha256:794a92550fed09e7c40cc0f481717d3e1932897045c7646dcad3eeae7c541fc5"
 ---
 
 # 目录注册与调用回调
 
-服务先装入守卫与工具定义，调用时执行同名工具，成功和失败各自构造响应。
+工具列表里看得到一个名字，只说明这个连接登记了它。一次请求还要经过调用授权、工具自己的输入校验和结果检查。用规划工具看这三道检查分别在哪里发生。
+
+## 注册一次，回调按请求执行
 
 ```mermaid
 flowchart TB
   accTitle: 目录注册与调用回调
   accDescr: 服务先装入守卫与工具定义，调用时执行同名工具，成功和失败各自构造响应。
+  subgraph REG["① 服务启动时"]
     M["服务工厂"]
     G["调用守卫"]
     B["协议适配"]
     R["公开定义"]
     U["用量记录器"]
+  end
+  subgraph CALL["② 由登记的回调调用"]
     V["成功结果"]
     F["错误结果"]
+  end
   M -->|"E-0103-01 构造"| G
-  M -->|"E-0103-02 调用"| B
-  B -->|"E-0103-03 提取"| R
-  B -->|"E-0103-04 创建"| U
-  B -->|"E-0103-05 包装"| V
-  B -->|"E-0103-06 捕获"| F
+  M -->|"E-0103-02 登记"| B
+  B -->|"E-0103-03 筛选后提取"| R
+  B -->|"E-0103-04 循环前创建"| U
+  B -->|"E-0103-05 成功时包装"| V
+  B -->|"E-0103-06 异常时包装"| F
 ```
 
 ### 本图术语说明
@@ -57,14 +63,26 @@ SDK 是协议库。注册时安装的回调在收到调用后才运行。角色�
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-0103-01` | M → G | 构造 | 以服务工作目录和窗口执行根创建 authorizeCall | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-usage.test.ts#usageLines`，通过外层调用比较成功、角色拒绝及意外错误的记录行 |
-| `E-0103-02` | M → B | 调用 | 把守卫作为选项交给一次注册 | `tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts#registerWakeflowPublicMcpCatalog`，捕获登记回调并核对同名替身收到的运行时、信号与写者戳 |
-| `E-0103-03` | B → R | 提取 | 每个可见工具取一次 publicToolDefinition，SDK 只接请求 Schema | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#WAKEFLOW_PUBLIC_TOOLS`，检查唯一名称、成对 Schema 与目录顺序 |
-| `E-0103-04` | B → U | 创建 | 注册循环外创建一次，回调在返回前调用 record | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-usage.test.ts#usageLines`，通过外层调用比较成功、角色拒绝及意外错误的记录行 |
-| `E-0103-05` | B → V | 包装 | 授权后解析调用者，等待 tool.run 再封装结果 | `tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts#registerWakeflowPublicMcpCatalog`，捕获登记回调并核对同名替身收到的运行时、信号与写者戳 |
-| `E-0103-06` | B → F | 捕获 | 授权、工具或封装失败走 failedToolResult | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-request-admission.test.ts#schemaRefusal`，通过 SDK 检查不合合同请求的拒绝信封 |
+| `E-0103-01` | M → G | 构造 | 把工作目录和执行根计算函数交给角色守卫工厂 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-usage.test.ts#usageLines`，角色拒绝时工具未运行，用量仍有一行 |
+| `E-0103-02` | M → B | 登记 | 一次传入工具集合、宿主运行时、过滤清单和调用守卫 | `tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts#registerWakeflowPublicMcpCatalog`，捕获登记回调并核对同名替身收到的运行时、信号与写者戳 |
+| `E-0103-03` | B → R | 筛选后提取 | 循环跳过不可见工具，提取公开定义后只向 SDK 登记请求 Schema | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-request-admission.test.ts#publicToolDefinition`，两种校验器生成的目录序列化结果一致 |
+| `E-0103-04` | B → U | 循环前创建 | 同一服务的回调共用记录器。结果构造后记录用量，写入结果不改变工具回答 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-usage.test.ts#usageLines`，对比正常写入、拒绝和取消的调用 |
+| `E-0103-05` | B → V | 成功时包装 | 回调等待 tool.run 返回，规范化为文本，再从文本解析结构化对象 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-usage.test.ts#callTool`，成功用例逐字段比较 structuredContent，核对用量行的状态 |
+| `E-0103-06` | B → F | 异常时包装 | 授权、工具执行或成功结果封装抛错，回调交给 failedToolResult | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-request-admission.test.ts#schemaRefusal`，对比非法字段的路径及结构化拒绝 |
 
-以规划为例，请求至少给 root、demandId、idempotencyKey 和 taskPackage。工具合同校验输入，结果含事件、提交、状态摘要、任务包投影及 next。SDK 登记时不附结果 Schema。
+## 请求 Schema 到底由谁执行
+
+1. **公布形状。** `registerWakeflowPublicMcpCatalog` 将请求 Schema 交给 SDK 的 `fromJsonSchema`，同时提供 `WAKEFLOW_PASS_THROUGH_VALIDATOR`。这个校验器原样传入参数。目录仍能公布 Schema，调用方收到的字段错误则由 Wakeflow 生成。
+2. **检查权限。** 回调先调用 `authorizeCall`，再尝试解析调用窗口。前者可因工具不属于当前角色而拒绝。后者没有识别出窗口时，执行选项不附带 `caller`。两者使用不同的输入，见[角色解析](../09-public-mcp-host-seams/runtime-call-flow.md)。
+3. **准入规划请求。** `src/kernel/command-shell.ts#runCommandShell` 先解析 JSON 并检查大小，调用 `spec.parseRequest`。规划工具由 `src/application/command/demand-append-tool.ts#defineDemandAppendTool` 把这一步接到合同。缺少 `taskPackage` 的请求在打开工作区前就会被拒，验收条目是否真实存在则要读[任务规划](../05-tasking-slice/runtime-call-flow.md)。
+4. **核验结果。** 追加工具通过 `contract.admitResult` 校验业务返回值。外壳在工作区上下文中检查公开边界。协议层再检查规范化后的大小、进程边界和最外层对象，文本与结构化内容来自同一份 JSON。
+
+**为什么要再检查一遍？** [快速需求](../10-end-to-end-business-flow/runtime-call-flow.md)在入口组合多个工具的结果。每次内层调用分别通过检查，组合后的总大小仍要在进程出口核对。
+
+### 哪个测试回答哪个问题
+
+- `tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts#registerWakeflowPublicMcpCatalog` 捕获 21 个回调。替身检查宿主、取消信号和空写者戳后主动抛错，预期每项都返回 `unexpected`。
+- `tests/entrypoints/wakeflow-public-mcp-usage.test.ts#callTool` 的成功用例检查结构化结果保持原值。`tests/entrypoints/wakeflow-public-mcp-request-admission.test.ts#schemaRefusal` 分别检查格式错误、额外字段和不匹配的输入分支。
 
 ## 合同定位
 

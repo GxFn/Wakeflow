@@ -1,6 +1,6 @@
 # 逐文档进度台账
 
-基线 `095d1466`。下一份从 `maps/09-public-mcp-host-seams/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
+基线 `095d1466`。下一份从 `maps/10-end-to-end-business-flow/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
 
 | maps 下路径 | 范围 | 状态 | 源文件 | 提交 |
 | --- | --- | --- | --- | --- |
@@ -39,16 +39,16 @@
 | `07-review-rework-completion/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/result-review/service.ts`、`src/capabilities/result-review/decide.ts`、`src/capabilities/result-review/prompt.ts` | 99e76b2b |
 | `07-review-rework-completion/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/result-review/service.ts`、`src/capabilities/result-review/prompt.ts`、`src/governance/result/target-result-callback.ts` | 99e76b2b |
 | `07-review-rework-completion/state-and-recovery.md` | 原页 | 已重审 | `src/capabilities/demand/lifecycle.ts`、`src/capabilities/demand/lifecycle-journal.ts`、`src/capabilities/demand/archive.ts` | 99e76b2b |
-| `08-real-environment-testing/README.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/governance/testing/test-execution-attempt.ts`、`src/governance/result/test-target-result.ts` | 本次 |
-| `08-real-environment-testing/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/governance/result/test-target-result.ts`、`src/governance/demand/demand-test-step-views.ts` | 本次 |
-| `08-real-environment-testing/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/result-review/decide.ts`、`src/governance/result/test-step-view.ts` | 本次 |
-| `08-real-environment-testing/step-working-set.md` | 新增 | 已重审 | `src/capabilities/result-review/service.ts`、`src/governance/demand/demand-test-step-views.ts`、`src/governance/result/test-step-view.ts` | 本次 |
-| `09-public-mcp-host-seams/README.md` | 原页 | 待审 | `src/workspace/host-runtime/wakeflow-window-transport-port.ts` | — |
-| `09-public-mcp-host-seams/file-dependencies.md` | 原页 | 待审 | `src/workspace/host-runtime/wakeflow-window-transport-port.ts` | — |
-| `09-public-mcp-host-seams/host-effect-handshake.md` | 原页 | 待审 | `src/workspace/host-runtime/wakeflow-window-transport-port.ts` | — |
-| `09-public-mcp-host-seams/project-chats-and-execution-roots.md` | 原页 | 待审 | `src/workspace/host-runtime/wakeflow-window-transport-port.ts` | — |
-| `09-public-mcp-host-seams/runtime-call-flow.md` | 原页 | 待审 | `src/workspace/host-runtime/wakeflow-window-transport-port.ts` | — |
-| `09-public-mcp-host-seams/window-transports.md` | 新增 | 待审 | `src/workspace/host-runtime/wakeflow-window-transport-port.ts` | — |
+| `08-real-environment-testing/README.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/governance/testing/test-execution-attempt.ts`、`src/governance/result/test-target-result.ts` | 44ddc70f |
+| `08-real-environment-testing/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/delivery/service.ts`、`src/governance/result/test-target-result.ts`、`src/governance/demand/demand-test-step-views.ts` | 44ddc70f |
+| `08-real-environment-testing/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/result-review/decide.ts`、`src/governance/result/test-step-view.ts` | 44ddc70f |
+| `08-real-environment-testing/step-working-set.md` | 新增 | 已重审 | `src/capabilities/result-review/service.ts`、`src/governance/demand/demand-test-step-views.ts`、`src/governance/result/test-step-view.ts` | 44ddc70f |
+| `09-public-mcp-host-seams/README.md` | 原页 | 已重审 | `src/capabilities/endpoint/service.ts`、`src/workspace/host/wakeflow-host.ts`、`src/hosts/claude-code/claude-code-host.ts` | 本次 |
+| `09-public-mcp-host-seams/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/endpoint/service.ts`、`src/workspace/host-runtime/wakeflow-window-transport-port.ts`、`src/hosts/claude-code/claude-code-host.ts` | 本次 |
+| `09-public-mcp-host-seams/host-effect-handshake.md` | 原页 | 已重审 | `src/entrypoints/wakeflow-hook-observer.ts`、`src/kernel/hook-observations.ts`、`src/entrypoints/wakeflow-hook-write-guard.ts` | 本次 |
+| `09-public-mcp-host-seams/project-chats-and-execution-roots.md` | 原页 | 已重审 | `src/hosts/codex/codex-host.ts`、`src/hosts/codex/codex-window-launch-instructions.ts`、`src/hosts/codex/codex-window-transport-port.ts` | 本次 |
+| `09-public-mcp-host-seams/runtime-call-flow.md` | 原页 | 已重审 | `src/entrypoints/wakeflow-public-mcp-server.ts`、`src/entrypoints/wakeflow-caller-role-gate.ts` | 本次 |
+| `09-public-mcp-host-seams/window-transports.md` | 新增 | 已重审 | `src/hosts/claude-code/claude-code-host.ts`、`src/hosts/claude-code/claude-code-window-transport-ports.ts`、`src/hosts/claude-code/claude-code-window-steps.ts` | 本次 |
 | `10-end-to-end-business-flow/README.md` | 原页 | 待审 | `src/entrypoints/wakeflow-public-mcp-quick-demand.ts` | — |
 | `10-end-to-end-business-flow/file-dependencies.md` | 新增 | 待审 | `src/entrypoints/wakeflow-public-mcp-quick-demand.ts` | — |
 | `10-end-to-end-business-flow/quick-and-follow-up.md` | 新增 | 待审 | `src/entrypoints/wakeflow-public-mcp-quick-demand.ts` | — |

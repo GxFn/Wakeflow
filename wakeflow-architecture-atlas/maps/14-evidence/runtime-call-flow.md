@@ -10,55 +10,67 @@ documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/governance/evidence-publication/managed-evidence-publication-application-service.ts", "src/governance/evidence-publication/managed-evidence-publication-payload-materializer.ts", "src/governance/evidence-publication/managed-evidence-publication-stage-materializer.ts", "src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts"]
-schemaPaths: ["src/contracts/schemas/governance/evidence/managed-evidence-manifest.schema.json", "src/contracts/schemas/governance/evidence/managed-evidence-publication-transaction.schema.json", "src/contracts/schemas/governance/demand/managed-evidence-recorded-event-data-v1.schema.json"]
-testPaths: ["tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts"]
+schemaPaths: ["src/contracts/schemas/governance/demand/managed-evidence-recorded-event-data-v1.schema.json", "src/contracts/schemas/governance/evidence/managed-evidence-manifest.schema.json", "src/contracts/schemas/governance/evidence/managed-evidence-publication-transaction.schema.json"]
+testPaths: ["tests/capabilities/evidence/evidence-crash-recovery.load.test.ts", "tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:9d2c9eea35977956783e3e34902cbace4e1e6fc19d0d31c2fa3f6fce6a59b0b1"
+sourceFingerprint: "sha256:281244eb030d5a9428e938108ab8babbaa1faecc43c45e0c21667d4be3d87497"
 ---
 
 # 中断后何时重读来源
 
-有匹配提交时直接向前完成。没有提交时比较聚合、配置与暂存完整性。
+先查事件有没有提交，再看暂存是否完整。**已有提交**和**尚未提交但暂存完整、基线仍有效**两种情况都无需重读源文件。只有后者还要追加事件。
 
 ```mermaid
 flowchart TB
-  accTitle: 中断后何时重读来源
-  accDescr: 有匹配提交时直接向前完成。
-    R["恢复"]
-    H["暂存树"]
-    I["[权威]证据事件"]
-    J["收尾"]
-    T["过期清退"]
-    K["不可变记录"]
-  R -->|"E-1403-01 已提交"| J
-  R -->|"E-1403-02 未提交且过期"| T
-  R -->|"E-1403-03 缺少完整暂存"| H
-  R -->|"E-1403-04 完整后追加"| I
+  accTitle: 中断之后，是补齐证据还是清理旧计划
+  accDescr: 若已提交则继续收尾。未提交时先排除过期计划，补齐所需暂存，再追加并进入同一收尾过程。
+  R["查找匹配提交"]
+  B["比较原计划基线"]
+  H["重读并补足暂存"]
+  I["追加证据事件"]
+  J["复核同一提交"]
+  T["清退旧计划"]
+  K["发布最终记录"]
+  Z["退休事务日志"]
+  R -->|"E-1403-01 已有匹配提交"| J
+  R -->|"E-1403-06 未提交"| B
+  B -->|"E-1403-02 已过期"| T
+  B -->|"E-1403-03 有效但不完整"| H
+  B -->|"E-1403-04 有效且暂存完整"| I
+  H -->|"E-1403-07 补齐后追加"| I
+  I -->|"E-1403-08 追加成功"| J
   J -->|"E-1403-05 发布"| K
+  K -->|"E-1403-09 验证后清理"| Z
 ```
 
 ### 本图术语说明
 
-聚合引用已在却找不到绑定提交时报 recovery-required。最终记录已可见但同步失败时保留日志，恢复补足结算。
+图从读到有效日志开始。**暂存**是按原计划准备好、还未成为最终记录的内容。**清退**只适用于未提交且已过期的计划。若聚合已引用证据却找不到对应提交，服务报 recovery-required，不能自行回滚。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| R | `src/governance/evidence-publication/managed-evidence-publication-application-service.ts#ManagedEvidencePublicationApplicationService.recover` | 恢复 | 从唯一日志与事件位置选择方向 |
-| H | `src/governance/evidence-publication/managed-evidence-publication-application-service.ts#materializeStage` | 暂存树 | 根据清单准备成员 |
-| I | `src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts#appendManagedEvidencePublicationEvent` | 【权威】证据事件 | 执行绑定当前流的证据命令 |
-| J | `src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts#completeManagedEvidencePublicationTransaction` | 收尾 | 复核提交与最终记录，退休日志，再读健康权威 |
-| T | `src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts#retireStaleManagedEvidencePublicationTransaction` | 过期清退 | 核对无提交，清退暂存再删日志 |
-| K | `src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts#publishFinal` | 不可变记录 | 将完整候选发布到最终位置 |
+| R | `src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts#findManagedEvidencePublicationCommit` | 查找匹配提交 | 用原日志定位要提交的事件 |
+| B | `src/governance/evidence-publication/managed-evidence-publication-application-service.ts#ManagedEvidencePublicationApplicationService.recover` | 比较原计划基线 | 比较聚合及所需配置 |
+| H | `src/governance/evidence-publication/managed-evidence-publication-application-service.ts#materializeStage` | 重读并补足暂存 | 仅在仍有效且暂存不完整时执行 |
+| I | `src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts#appendManagedEvidencePublicationEvent` | 追加证据事件 | 以原事务给定的预期状态追加 |
+| J | `src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts#completeManagedEvidencePublicationTransaction` | 复核同一提交 | 已有提交与新追加的提交都由此完成 |
+| T | `src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts#retireStaleManagedEvidencePublicationTransaction` | 清退旧计划 | 再验无提交，清退暂存并移除日志 |
+| K | `src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts#publishFinal` | 发布最终记录 | 发布或结算同一份最终内容 |
+| Z | `src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts#retireJournal` | 退休事务日志 | 最终记录复验通过后移除原日志 |
 
 ### 逐边证据
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-1403-01` | R → J | 已提交 | 读到绑定提交就收尾，不重读原文件 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较事件前完整暂存、事件后源改变和过期清退 |
-| `E-1403-02` | R → T | 未提交且过期 | 预期聚合不符，或暂存不完整且配置关系改变，清退旧计划 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较事件前完整暂存、事件后源改变和过期清退 |
-| `E-1403-03` | R → H | 缺少完整暂存 | 仍满足计划时才重新打开来源并物化 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较事件前完整暂存、事件后源改变和过期清退 |
-| `E-1403-04` | R → I | 完整后追加 | 已有完整暂存可跳过重读，即使之后配置变化 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较事件前完整暂存、事件后源改变和过期清退 |
-| `E-1403-05` | J → K | 发布 | 再确认提交和事务权威，发布后复读并退休日志 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较事件前完整暂存、事件后源改变和过期清退 |
+| `E-1403-01` | R → J | 已有匹配提交 | 直接完成，跳过打开原来源 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，提交后改变来源，恢复仍完成原记录 |
+| `E-1403-06` | R → B | 未提交 | 且聚合中没有相互矛盾的证据引用 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较未提交时完整与部分暂存 |
+| `E-1403-02` | B → T | 已过期 | 聚合已变，或暂存不完整且配置关系已变 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，检查比较失败时清退部分暂存 |
+| `E-1403-03` | B → H | 有效但不完整 | 只在此路径重新打开捕获所需的来源 | 间接覆盖：`tests/capabilities/evidence/evidence-crash-recovery.load.test.ts#followStatus`，逐个中断点按状态入口恢复 |
+| `E-1403-04` | B → I | 有效且暂存完整 | 使用已有内容，跳过重读 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，完整暂存不受之后的来源变化影响 |
+| `E-1403-07` | H → I | 补齐后追加 | 物化成功后按原计划提交 | 间接覆盖：`tests/capabilities/evidence/evidence-crash-recovery.load.test.ts#RECORD_EVIDENCE_TOOL`，经写入中断实验检查可恢复性 |
+| `E-1403-08` | I → J | 追加成功 | 和已有提交进入同一收尾逻辑 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，检查日志、暂存、事件和最终记录顺序 |
+| `E-1403-05` | J → K | 发布 | 核对提交与本事务的关系后才发布 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，核对已提交后向前发布 |
+| `E-1403-09` | K → Z | 验证后清理 | 最终记录可见但同步失败时保留日志 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，复验同步失败后再次恢复 |
 
 ## 合同定位
 

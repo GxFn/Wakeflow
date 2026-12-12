@@ -54,14 +54,17 @@ harness-defect、flaky、missing-evidence 允许进入重跑检查。连续同�
 
 ## 通过了为什么还会再做一次
 
-下面取自 `tests/capabilities/result-review/completion-redo.test.ts#decideTest`。第 2 次尝试只跑第二步。报告时间为 14:01，第二步通过，第一步已有有效基线。假定之后没有其他活动，且仍有尝试次数。
+**步骤通过、会话结束、控制窗口接受是三件事。** 下表前四项沿用 `tests/capabilities/result-review/completion-redo.test.ts#decideTest` 的同一组记录，第五项单独比较次数耗尽的用例。时间均为测试时钟。
 
-| 观察点 | 完成状态 | 可进入的分支 |
-| --- | --- | --- |
-| 14:05，仍未收到结束记录 | `pending` | 该用例只列出升级。接受与重做均因缺少完成证据被拒 |
-| 14:11，静默刚满十分钟 | 仍为 `pending` | 可请求再做一次或升级。重做范围仍只有第二步 |
-| 随后换绑，确认原会话被替换 | `session-replaced` | 不再要求等满静默期。不能直接接受，仍须用新的尝试留下完成记录 |
-| 新一次报告通过并有合格结束记录 | `confirmed` | 在其他条件满足时可接受，没有待重跑项 |
+| 对照情境 | 已知事实 | 可以确定什么 | 继续查证 |
+| --- | --- | --- | --- |
+| 14:05，仍在等 | 第 2 次只跑第二步，14:01 报告通过。第一步已有有效基线。没有后续活动或结束记录。 | **还不能接受，也不能重做。** 步骤都有效通过，完成状态是 `pending`，静默只有四分钟。此时可选决定只有升级。 | [重做准入](runtime-call-flow.md#E-0803-02) |
+| 14:11，刚满十分钟 | 同一份报告，仍无新活动，尝试次数有余。 | **可以申请再做一次或升级。** 完成仍是 `pending`，重做范围取上一次工作集，只有第二步。静默本身不产生结束记录。 | [确定工作集](runtime-call-flow.md#E-0803-03) |
+| 14:20，确认换绑 | 原会话没有留下合格结束记录，新会话也不在接替链上。步骤都已有效通过。 | **可以申请重做，无需再等。** `session-replaced` 仍会挡住接受。范围还是第二步，多选第一步会被拒。 | [重做范围](runtime-call-flow.md#E-0803-03) · [换绑取证](../07-review-rework-completion/callback-trust-and-review.md#E-0754-06) |
+| 第 3 次有结束记录 | 第二步再次通过，15:01 报告，15:02 留下合格结束记录，第一步仍可沿用。 | **此时才允许接受。** 全合同通过，完成为 `confirmed`。测试随后提交接受决定，目标进入 `test-accepted`。 | [接受检查](runtime-call-flow.md#E-0803-01) · [测试决定](../10-end-to-end-business-flow/README.md#E-TEST-04) |
+| 次数已用尽 | 另一份合同在第 1 次尝试后已无剩余次数。步骤都通过，但完成状态是 `session-replaced`。 | **只能升级。** 即使工作集明确，重做也被 `attempt-capacity` 拦住。 | [次数检查](runtime-call-flow.md#E-0803-02) |
+
+**怎么从断言确认这一点？** `tests/capabilities/result-review/completion-redo.test.ts#inspectFixtureReview` 第 112–136 行先后核对两次 `allowedDecisions`。两次状态都是 `pending`，只有后一次包含重做。第 203–212 行又分别核对允许接受和决定提交后的目标阶段。
 
 `src/capabilities/result-review/decide.ts#deriveCompletionQuiet` 从报告时刻和随后读到的最后一条会话记录中取较晚者。达到十分钟即满足静默条件。多一条活动记录会推后起点，见 `tests/capabilities/result-review/decide.test.ts#deriveCompletionQuiet`。与[投递的静默判断](../06-implementation-delivery-review/runtime-call-flow.md#三个时间字段各管一件事)相比，起点和等号都不同。
 

@@ -9,16 +9,18 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["tooling/artifacts/smoke-plugin-artifacts.ts", "tooling/lab/lab.ts", "tooling/lab/synthetic-host.ts", "tooling/lab/workflow-demand.ts", "tooling/lab/workflow-judgment.ts", "tooling/lab/workflow-pod.ts", "tooling/lab/workflow-target.ts", "tooling/lab/workflow-test.ts", "tooling/lab/workflow.ts"]
+sourcePaths: ["tooling/artifacts/smoke-plugin-artifacts.ts", "tooling/lab/lab.ts", "tooling/lab/synthetic-host.ts", "tooling/lab/workflow-context.ts", "tooling/lab/workflow-demand.ts", "tooling/lab/workflow-judgment.ts", "tooling/lab/workflow-pod.ts", "tooling/lab/workflow-target.ts", "tooling/lab/workflow-test.ts", "tooling/lab/workflow.ts"]
 schemaPaths: []
 testPaths: ["tests/tooling/lab/workflow-matrix.fixture.ts", "tests/tooling/lab/workflow-matrix.manual.ts"]
-refreshTriggers: ["tests/tooling/lab/workflow-matrix.manual.ts", "package.json"]
-sourceFingerprint: "sha256:6a4554ef1610f5c8cd431742647de467fd6957d562613a7b46347a14b163fb31"
+refreshTriggers: ["package.json", "tests/tooling/lab/workflow-matrix.manual.ts"]
+sourceFingerprint: "sha256:40daff44833293b561dc0f230abcce19c0e81cb0fd545dc530c5f4df46806db3"
 ---
 
 # 固定业务实验核对到哪里
 
 新实验从就绪检查开始，以合成观察登记窗口，比较归档与清理后的核验结果。
+
+[业务主线](../10-end-to-end-business-flow/README.md)里的 Alpha 与 Beta 来自这里。实验在两个新仓库里写入求和函数，运行固定样本，再复算并比较证据。发送与会话停止则由合成钩子记录表示。这正是为什么归档断言可以成立，而窗口运行身份仍显示未验证。
 
 ```mermaid
 flowchart TB

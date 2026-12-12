@@ -54,4 +54,4 @@
 
 文件图只表示相对模块的静态引用。调用图标明直接调用或经由哪一个回调。状态图只表达守卫允许的转换。工作声明、许可、宿主观察、结果报告与 Controller 决定各有生产者。运行记录和页面只能证明其自身展示的观察。FigJam 仍为旧快照。
 
-[绘图标准](00-agentic-diagram-standard.md) · [逐图台账](01-diagram-review-ledger.md) · [逐页依据](../plans/review-2026-12-12-1.4.12/validation-provenance.md) · [审阅计划](../plans/review-2026-12-12-1.4.12/plan.md) · [进度](../plans/review-2026-12-12-1.4.12/ledger.md) · [回执](../plans/evidence/current-mermaid-render.json)
+[绘图标准](00-agentic-diagram-standard.md) · [逐图台账](01-diagram-review-ledger.md) · [逐页依据](../plans/review-2026-12-12-reader/validation-provenance.md) · [审阅计划](../plans/review-2026-12-12-reader/plan.md) · [进度](../plans/review-2026-12-12-reader/ledger.md) · [回执](../plans/evidence/current-mermaid-render.json)

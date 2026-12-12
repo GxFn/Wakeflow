@@ -54,5 +54,9 @@ test("时序图、状态图的证据能直达源页，优先于索引与表格",
 test("阅读画布随长图向下展开，窄屏保留字号下限", () => {
   const frame = readingFrame(800,1200,905);
   equal(frame.height >= 1200*frame.scale + 32, true);
+  equal(frame.compact, false);
   equal(readingFrame(900,600,360).scale,.82);
+  equal(readingFrame(900,600,360).compact,true);
+  equal(readingFrame(1100,300,850).compact,true);
+  equal(readingFrame(340,600,360).compact,false);
 });

@@ -1,7 +1,7 @@
 {
   "renderer": "mermaid",
   "rendererVersion": "11.17.2",
-  "verifiedAt": "2026-12-12T11:01:34.965Z",
+  "verifiedAt": "2026-12-12T11:10:59.699Z",
   "ok": true,
   "diagrams": 102,
   "rendered": 102,
@@ -1530,16 +1530,16 @@
       "file": "maps/17-artifacts-and-contracts/lab-business-scenarios.md",
       "diagram": 1,
       "title": "固定业务实验核对到哪里",
-      "sourceDigest": "sha256:446d7fba25f373721677848eb04266e40ac0ec7d3002142578f7e7d4befd1a06",
+      "sourceDigest": "sha256:80dca4c56c8049caf4ad5e8373d8ec93f319d8c4c1df6cb623a94a904abf0743",
       "status": "pass",
-      "width": 1188,
-      "height": 327,
+      "width": 779,
+      "height": 596,
       "visibleTextNodes": 17,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1172,
-        "height": 311
+        "width": 763,
+        "height": 580
       }
     },
     {

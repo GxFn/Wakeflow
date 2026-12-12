@@ -23,9 +23,9 @@ sourceFingerprint: "sha256:40daff44833293b561dc0f230abcce19c0e81cb0fd545dc530c5f
 [业务主线](../10-end-to-end-business-flow/README.md)里的 Alpha 与 Beta 来自这里。实验在两个新仓库里写入求和函数，运行固定样本，再复算并比较证据。发送与会话停止则由合成钩子记录表示。这正是为什么归档断言可以成立，而窗口运行身份仍显示未验证。
 
 ```mermaid
-flowchart TB
+flowchart LR
   accTitle: 固定业务实验核对到哪里
-  accDescr: 新实验从就绪检查开始，以合成观察登记窗口，比较归档与清理后的核验结果。
+  accDescr: 从左到右看场景驱动调用的服务。普通场景执行产品目标，判断场景走单独分支。仅工作树场景关闭实验组。
     AE["新实验"]
     AG["业务场景"]
     AH["合成宿主"]
@@ -47,7 +47,15 @@ flowchart TB
 
 ### 本图术语说明
 
-矩阵在两个宿主上各跑 dual-product 与 worktree，另在 Claude Code 上跑 judgment。单产品场景也在工具词汇中，未列入这五项。
+从左往右读，右侧各项是场景驱动调用的服务。**合成宿主**提供模拟的窗口观察。**实验矩阵**指制品冒烟中登记的五种组合。
+
+| 场景 | 宿主 | 调用分支和收尾 |
+| --- | --- | --- |
+| 双产品 `dual-product` | Codex、Claude Code | 两个产品各自实现，独立测试后归档，退役合成绑定 |
+| 工作树 `worktree` | Codex、Claude Code | Alpha 和 Beta 各用一份新检出，独立测试并归档后关闭实验 Pod |
+| 判断 `judgment` | Claude Code | 走升级、搁置和评审分支，核对归档的关注项，退役合成绑定 |
+
+单产品场景也在工具词汇中，未列入这五种组合。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |

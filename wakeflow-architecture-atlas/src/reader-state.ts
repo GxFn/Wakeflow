@@ -86,5 +86,5 @@ export function containsEdge(body: string, query: string): boolean {
 /** Grow the page with the graph. Only the explicit overview fits both axes at any scale. */
 export function readingFrame(width: number, height: number, viewportWidth: number) {
   const scale = Math.min(1.08, Math.max(.82, (viewportWidth - 32) / Math.max(1, width)));
-  return {scale, height: Math.max(208, Math.ceil(height * scale + 40))};
+  return {scale, height: Math.max(208, Math.ceil(height * scale + 40)), compact: width * scale + 32 > viewportWidth + 1};
 }

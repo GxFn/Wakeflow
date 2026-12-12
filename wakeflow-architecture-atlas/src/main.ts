@@ -1197,10 +1197,10 @@ function addRelationView(shell: DiagramShell, rows: Map<string, HTMLTableRowElem
   toggle.type = "button";
   toggle.className = "view-alternative";
   toolbar.prepend(toggle);
-  const width = canvas.querySelector("svg")?.viewBox.baseVal.width ?? 0;
+  const viewBox = canvas.querySelector("svg")!.viewBox.baseVal;
   let preference: boolean | undefined;
   const update = () => {
-    const compact = preference ?? (root.clientWidth < 740 && width * .82 + 32 > root.clientWidth);
+    const compact = preference ?? readingFrame(viewBox.width, viewBox.height, root.clientWidth).compact;
     if (document.fullscreenElement === root) return;
     root.classList.toggle("compact", compact);
     toggle.setAttribute("aria-pressed",String(compact));

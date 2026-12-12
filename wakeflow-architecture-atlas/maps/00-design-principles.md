@@ -22,14 +22,14 @@ sourceFingerprint: "sha256:d50cb4991e9e8baf22097a6a89d4300afe4d96418b0a120a85964
 
 ## 1　同样说发送成功，为什么结论不同
 
-先限定为第一次记录投递结局，没有控制窗口对旧结局的显式处理。服务读目标会话在许可签发后的记录，还会看这条宿主路线是否能用发送返回证明送达。
+以下四种情况都假定首次记录结局，目标会话记录已读全，控制窗口没有显式处置旧结局。服务从[信封首次准备时间](06-implementation-delivery-review/runtime-call-flow.md#三个时间字段各管一件事)起查找匹配的提示。换代不会把查询起点推迟到新许可签发时。没有匹配时，才看发送尝试和宿主接受的证据。
 
 | 对照情境 | 已知事实 | 可以确定什么 | 继续查证 |
 | --- | --- | --- | --- |
 | 只有发送返回 | Claude Code 返回发送成功，有返回摘要，但目标会话中没有匹配的提示记录。 | **落地仍不确定。** 两条 Claude Code 路线都不把发送返回当作送达证明。此时也不能断定消息未发出。 | [证据不足时的处置](06-implementation-delivery-review/runtime-call-flow.md#E-LAND-06) |
 | 改用 Codex | 同样没有匹配的提示记录，Codex 这次发送成功，且有发送返回摘要。 | **投递已送达。** 这条路线接受发送返回作为依据，证据类型为 `host-send-return`。 | [读取返回摘要](06-implementation-delivery-review/runtime-call-flow.md#E-LAND-05) |
 | 提示文字变化 | 目标会话的提示摘要对不上，但记录里保留了这次许可的标识。 | **仍能确认送达。** 代码用许可标识认出这次投递，记为 `hook-record-identity`。若另有摘要一致的记录，优先采用它。 | [摘要与许可标识](06-implementation-delivery-review/runtime-call-flow.md#E-LAND-01) |
-| 发送前就失败 | 没有匹配的落地记录，宿主调用在触碰目标会话前已失败。 | **这次没有发出。** 工具记录 `rejected-before-send`。这和无法证明送达是两种不同的结局。 | [何时可以换代](06-implementation-delivery-review/state-and-recovery.md#E-0651-08) |
+| 发送前就失败 | 没有匹配的落地记录，宿主调用在触碰目标会话前已失败。 | **这次没有发出。** 工具记录 `rejected-before-send`。结局提交后才允许释放声明。 | [发送前拒绝](06-implementation-delivery-review/runtime-call-flow.md#E-LAND-03) · [换代条件](06-implementation-delivery-review/state-and-recovery.md#发送前被拒还能用原来的信封吗) |
 
 ## 2　换了会话，谁能证明原来的工作已结束
 

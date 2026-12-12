@@ -60,7 +60,9 @@ flowchart TB
 | `E-LAND-03` | F → R | 确定未发出 | 尝试明确为 `failed-before-send` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，核对发送前失败与声明释放 |
 | `E-LAND-04` | F → S | 其他尝试 | 只有允许 `send-return` 的传输能凭发送返回确认 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，对照同一陈述在两种宿主上的差异 |
 | `E-LAND-05` | S → A | 支持且已发送并有摘要 | Codex 的 `sent` 还须有返回摘要 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，发送返回得到 `host-send-return` |
-| `E-LAND-06` | S → I | 证据不足 | Claude两种传输只有发送声明时仍未确定 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，无记录时保留声明，补证后重新判断 |
+| `E-LAND-06` | S → I | 证据不足 | 仅有发送声明，或路线不接受发送返回，首次结局仍为不确定 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，同一发送摘要在会话型路线得出 indeterminate，线程型路线缺少返回摘要时也不能确认 |
+
+**只改一个条件。** 在 `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition` 第 101–118 行，两个输入都有 `sent` 和同一份发送摘要。支持发送返回的路线得到 `accepted` 和 `host-send-return`，另一条得到 `indeterminate`。移除返回摘要后，前者也回到不确定。服务层另由 `tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome` 核对保留声明和补证。
 
 ## 提示被宿主改了，还能认出来吗
 

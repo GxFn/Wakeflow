@@ -60,7 +60,18 @@ flowchart TB
 | `E-0604-03` | Y → C | 重新取声明 | 换代复验资产与原绑定，已提交释放授权可用来结算遗留声明 | 间接覆盖：`tests/capabilities/delivery/claim-after-committed-outcome.test.ts#inspectWorkClaim`，观察提交后取消、遗留声明接管和落地后仍被持有 |
 | `E-0604-04` | Y → V | 分流回调 | 命中回调标识时先行转到结果回调路径 | 间接覆盖：`tests/capabilities/result-review/service-import-and-callback.test.ts#rearmCallback`，经回调标识重发，验证静默期、相同键和第四代上限 |
 
-已落地而仍有持有者的声明不能仅凭换绑回收。accepted 与 indeterminate 均为 retain，rejected-before-send 才是 release-authorized。
+## 发送前被拒，还能用原来的信封吗
+
+Alpha 的第一次投递在发送前被拒。接下来能否复用提示，取决于**这份信封已经用到第几代、目的窗口还是不是原绑定**。下面只比较目标投递，假设依赖已满足、宿主资产已核对，回调重发走另一条路径。
+
+| 对照情境 | 已知事实 | 可以确定什么 | 继续查证 |
+| --- | --- | --- | --- |
+| 原绑定，第 3 代 | 发送前拒绝已提交，窗口仍指向原来的会话，声明可取得。 | **同一信封还可换代一次。** 新许可沿用 `deliveryId` 和提示，使用第 4 代的新声明。换代只签发许可，尚未发送。 | [换代后的状态](state-and-recovery.md#E-0651-08) |
+| 原绑定，第 4 代 | 这份信封的第 4 代也在发送前被拒。 | **换代在上限处停止。** 返回 `rearm-limit:4`。此时阶段检查允许重新准备，通过其余检查后用新投递标识从第 1 代开始。 | [检查代数上限](state-and-recovery.md#E-0604-02) |
+| 目的窗口已换绑 | 第 1 代在发送前被拒后，目的窗口换成了新的绑定。 | **旧信封不能改投新会话。** 复验绑定时报 `binding-changed`，不消耗代数。新准备仍须检查占用。 | [重新取声明前的复验](state-and-recovery.md#E-0604-03) · [新准备的检查](README.md#E-0601-02) |
+| 只有发送声明 | 首次记录时未找到匹配提示，宿主路线也不接受发送返回，结果是 `indeterminate`。 | **原声明继续保留。** 此时不能按发送前拒绝换代。补到落地记录可确认送达，收到通过围栏检查的结果也能进入评审。 | [证据不足](state-and-recovery.md#E-0651-01) · [导入工作报告](state-and-recovery.md#E-0651-06) |
+
+`src/capabilities/delivery/decide.ts#deriveRearmBlockers` 先判断阶段，再检查代数。`src/capabilities/delivery/service.ts#decideRearm` 随后复验绑定，才计算下一代。对照 `tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery` 第 105–119 行，旧信封换代被拒，新准备返回另一个投递标识，代数为 1。
 
 ## 同一份提示，为什么两个入口接受不同的摘要
 

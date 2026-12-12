@@ -10,10 +10,10 @@ documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/application/command/demand-append-tool.ts", "src/capabilities/tasking/decide.ts", "src/capabilities/tasking/service.ts", "src/capabilities/tasking/tool.ts", "src/governance/demand/demand-acceptance-coverage.ts", "src/governance/demand/demand-planning-facts.ts", "src/governance/demand/task-package-projection-store.ts"]
-schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-target-task-planning-request.schema.json", "src/contracts/schemas/governance/demand/target-task-planned-event-data-v1.schema.json", "src/contracts/schemas/governance/tasking/task-package.schema.json"]
-testPaths: ["tests/capabilities/tasking/service.test.ts", "tests/entrypoints/wakeflow-public-mcp-planning-gap.test.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-target-task-planning-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-target-task-planning-result.schema.json", "src/contracts/schemas/governance/demand/target-task-planned-event-data-v1.schema.json", "src/contracts/schemas/governance/tasking/task-package.schema.json"]
+testPaths: ["tests/capabilities/tasking/service.test.ts", "tests/entrypoints/wakeflow-public-mcp-planning-gap.test.ts", "tests/governance/demand/task-package-projection-store.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:045e1794105ded119eb4ec1b5e10d8db92874a69c300759862afc18552b5d26b"
+sourceFingerprint: "sha256:8bcfeca29d73ec02d6271861d2e31d6ae560bc722a3e7e4cd4229a91c42179e7"
 ---
 
 # 一条验收要求怎样变成一份任务
@@ -40,9 +40,9 @@ flowchart TB
     A["规划入口"]
     B["规划规则"]
   end
-  subgraph G1["② 追加规划事件"]
+  subgraph G1["② 新请求与已提交请求"]
     D["生成规划命令"]
-    P["提交或重放"]
+    P["取已提交的任务包"]
   end
   subgraph G2["③ 供目标窗口读取"]
     Q["[视图]任务包"]
@@ -50,7 +50,7 @@ flowchart TB
   A -->|"E-0501-01 绑定规划规则"| B
   B -->|"E-0501-02 新请求"| D
   B -->|"E-0501-03 提交或重放"| P
-  P -->|"E-0501-04 写入任务文件"| Q
+  P -->|"E-0501-04 核对或创建"| Q
 ```
 
 ### 本图术语说明
@@ -62,17 +62,17 @@ flowchart TB
 | A | `src/capabilities/tasking/tool.ts#PLAN_TARGET_TASK_TOOL` | 规划入口 | 绑定规划合同和规划规则 |
 | B | `src/capabilities/tasking/service.ts#PLAN_TARGET_TASK_SPEC` | 规划规则 | 首次决策与重放提供不同的包来源 |
 | D | `src/capabilities/tasking/service.ts#decidePlan` | 生成规划命令 | 用冻结的包组装规划命令 |
-| P | `src/capabilities/tasking/service.ts#planned` | 提交或重放 | 从包标识取投影回执 |
-| Q | `src/governance/demand/task-package-projection-store.ts#TaskPackageProjectionStore.materialize` | 【视图】任务包 | 按规划事实写入任务文件任务包文件 |
+| P | `src/capabilities/tasking/service.ts#planned` | 取已提交的任务包 | 按包标识请求生成或复用投影 |
+| Q | `src/governance/demand/task-package-projection-store.ts#TaskPackageProjectionStore.materialize` | 【视图】任务包 | 用规划事件核对和生成任务文件 |
 
 ### 逐边证据
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-0501-01` | A → B | 绑定规划规则 | 通过 defineDemandAppendTool 装配合同与规格 | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，经规划调用核对首次、重放、错误锚点和自动指派 |
-| `E-0501-02` | B → D | 新请求 | 通过 decidePlan 生成 tasking.plan-target-task 命令 | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，经规划调用核对首次、重放、错误锚点和自动指派 |
-| `E-0501-03` | B → P | 提交或重放 | committed 取本次草稿，replay 取原事件 data.taskPackage | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，经规划调用核对首次、重放、错误锚点和自动指派 |
-| `E-0501-04` | P → Q | 写入任务文件 | 投影失败按 io-failure 与 projection 报告，已经提交的历史保留 | 间接覆盖：`tests/capabilities/tasking/service.test.ts#TaskPackageProjectionStore`，读回已规划包核对其指派与内容 |
+| `E-0501-01` | A → B | 绑定规划规则 | 工具常量把合同、首次规划规则和重放规则装配到同一入口 | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，首次返回 committed，目标进入 planned |
+| `E-0501-02` | B → D | 新请求 | 构包通过后组装规划命令，同时保留本次草稿供提交后使用 | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，虚构锚点和拓扑不符均在追加前拒绝 |
+| `E-0501-03` | B → P | 提交或重放 | 新提交用本次草稿，重放从原事件取包。两条路径都调用 planned | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，重放命中原事件，未丢失的文件为 current |
+| `E-0501-04` | P → Q | 核对或创建 | 按包标识从事件定位权威内容，再创建或核对文件 | 间接覆盖：`tests/governance/demand/task-package-projection-store.test.ts#materialize`，先移除投影再生成，另写冲突内容后验证原字节未被覆盖 |
 
 ## 合同定位
 
@@ -80,7 +80,14 @@ flowchart TB
 - `src/contracts/schemas/governance/tasking/task-package.schema.json`
 - `src/contracts/schemas/governance/demand/target-task-planned-event-data-v1.schema.json`
 
-同一个操作重试时，已有提交可以提供原包，服务用相同标识重建投影。读取失败不能靠重新写一份不同的任务绕过原决定。
+## 同一个调用，为什么有两种状态
+
+| 结果字段 | 第一次规划成功 | 同键原样重放，文件仍在 | 说明 |
+| --- | --- | --- | --- |
+| `status` | `committed` | `idempotent` | 这次有没有新增规划提交 |
+| `taskPackageProjection.disposition` | `created` | `current` | 这次有没有新建任务文件 |
+
+如果规划已经存在，但任务文件缺失，重放可以补建文件。原提交的事件标识保持不变。若同名文件内容冲突，存储拒绝覆盖。这里的两个字段回答不同的问题。见[从事件恢复任务文件](runtime-call-flow.md#提交成功以后任务文件从哪里来)。
 
 [两种任务包的校验](runtime-call-flow.md) · [规划缺口和等待中的依赖](planning-frontier.md) · [怎样取得投递许可](../06-implementation-delivery-review/README.md)
 

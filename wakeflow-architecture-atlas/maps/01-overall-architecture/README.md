@@ -9,11 +9,11 @@ audience: ["reader", "maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/tasking/decide.ts", "src/capabilities/tasking/tool.ts", "src/contracts/vocabulary/wakeflow-role-tool-access.ts", "src/entrypoints/claude-code-wakeflow-mcp.ts", "src/entrypoints/codex-wakeflow-mcp.ts", "src/entrypoints/wakeflow-public-mcp-catalog.ts", "src/entrypoints/wakeflow-public-mcp-server.ts", "src/entrypoints/wakeflow-public-mcp-tool.ts", "src/workspace/host-runtime/wakeflow-window-transport-port.ts", "src/workspace/host/wakeflow-host.ts", "tooling/architecture/layer-map.cjs"]
+sourcePaths: ["src/capabilities/tasking/contract.ts", "src/capabilities/tasking/decide.ts", "src/capabilities/tasking/service.ts", "src/capabilities/tasking/tool.ts", "src/contracts/vocabulary/wakeflow-role-tool-access.ts", "src/entrypoints/claude-code-wakeflow-mcp.ts", "src/entrypoints/codex-wakeflow-mcp.ts", "src/entrypoints/wakeflow-public-mcp-catalog.ts", "src/entrypoints/wakeflow-public-mcp-server.ts", "src/entrypoints/wakeflow-public-mcp-tool.ts", "src/hosts/claude-code/claude-code-window-steps.ts", "src/hosts/claude-code/claude-code-window-transport-ports.ts", "src/workspace/host-runtime/wakeflow-window-transport-port.ts", "src/workspace/host/wakeflow-host.ts", "tooling/architecture/layer-map.cjs"]
 schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-target-task-planning-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-target-task-planning-result.schema.json"]
-testPaths: ["tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts", "tests/entrypoints/wakeflow-public-mcp-catalog.test.ts"]
+testPaths: ["tests/capabilities/tasking/service.test.ts", "tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts", "tests/entrypoints/wakeflow-public-mcp-catalog.test.ts", "tests/hosts/claude-code/claude-code-window-presence-steps.test.ts"]
 refreshTriggers: [".dependency-cruiser.cjs", "src/contracts/vocabulary/wakeflow-tool-names.ts", "tooling/architecture/layer-map.cjs"]
-sourceFingerprint: "sha256:c542d56a90a79211950b2d542e3a4addbf241a2d6a806da0bcaa0932ab7a92de"
+sourceFingerprint: "sha256:241d0904f4e66ae43b9d2cf17448340b28045d999b59eca40202b25fea9e4364"
 ---
 
 # 为什么两个宿主共用一套业务规则
@@ -21,6 +21,15 @@ sourceFingerprint: "sha256:c542d56a90a79211950b2d542e3a4addbf241a2d6a806da0bcaa0
 同一个规划请求，无论从 Codex 还是 Claude Code 进入，都要经过相同的任务校验。**换宿主会改变窗口怎么打开、怎样证明到达，不能改变一条验收标准由谁接受。**
 
 第一次读可先看[项目总览](../00-project-overview.md)。这里从一份任务向下找负责它的代码。
+
+## 从一个现象找到负责的代码
+
+| 对照情境 | 已知事实 | 可以确定什么 | 继续查证 |
+| --- | --- | --- | --- |
+| 看不到规划工具 | 服务按产品角色收窄了目录。产品窗口只能看到导入结果和查状态两个工具。 | **看入口层和合同层。** 服务按角色表筛选可见项。一次具体调用还要单独检查权限。 | [启动与调用授权](../09-public-mcp-host-seams/runtime-call-flow.md) · [注册位置](runtime-call-flow.md#E-0103-01) |
+| 请求少了字段 | 调用 `wakeflow_plan_target_task`，没有提供必填的 `taskPackage`。 | **看请求合同。** 第 2 层的 Schema 定义必填项，第 8 层的规划工具绑定这份合同。此时还没有可供核对的任务包。 | [规划请求和结果](review-evidence.md) · [工具如何登记](README.md#E-0101-04) |
+| 要求编号不存在 | 任务包结构齐全，但 Alpha 的验收锚点写成了 `ac-9`，这份需求中只有 `ac-1` 和 `ac-2`。 | **看能力层的任务规划。** 服务按记录摘要查找需求，逐项核对章节和条目。在追加规划事件之前就会报 `anchor-item-unknown`。 | [怎样构造实现任务](../05-tasking-slice/runtime-call-flow.md#E-0503-01) · [回查原始条目](../00-core-objects.md#E-OBJ-04) |
+| 继续工作方式不同 | Claude Code 对同一个“继续”动作，在桌面和 tmux 中给出不同的步骤。 | **看工作区的端口和宿主实现。** tmux 给出助手步骤。桌面先让助手检查并生成文本，再由宿主工具发送。两条路线共用业务规则。 | [对比两种传输](../09-public-mcp-host-seams/window-transports.md) |
 
 ## 先用三个问题理解九层
 
@@ -34,7 +43,7 @@ sourceFingerprint: "sha256:c542d56a90a79211950b2d542e3a4addbf241a2d6a806da0bcaa0
 
 ## 从两个入口追到同一份工具目录
 
-“组合根”是选好实现并交给共享服务的启动入口。两个入口都带本宿主实现与另一个宿主的数据。图中只跟踪工具注册，工具调用发生在请求到来之后。
+**组合根**是服务启动时选定具体实现的地方。两个入口各自带上本宿主实现和另一个宿主的数据，把它们交给同一个服务工厂。下图止于工具注册，收到请求后才执行[调用回调](runtime-call-flow.md)。
 
 ```mermaid
 flowchart TB
@@ -61,7 +70,7 @@ flowchart TB
 
 ### 本图术语说明
 
-MCP 是宿主调用工具的协议。组合根选实现，目录收集值。这里只画装配，逐次调用见下钻。
+MCP 是宿主调用工具的协议。目录包含 21 个工具，图里只展开规划工具。服务把角色能看到的工具清单和每次调用前的权限检查一起交给协议适配器。
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
@@ -105,8 +114,10 @@ MCP 是宿主调用工具的协议。组合根选实现，目录收集值。这�
 
 `src/contracts/vocabulary/wakeflow-role-tool-access.ts#wakeflowRoleToolAccess` 对 Controller 返回 null。Design、Product、Test 分别列 3、2、3 项。目录收窄与逐次调用校验使用同一归属表。
 
-## 从图下钻到一次实际调用
+## 这次定位依据哪些代码
 
-要查“为什么有的窗口看不见规划工具”，先查[角色门](../09-public-mcp-host-seams/runtime-call-flow.md)。要查“为什么请求被拒”，先核[请求合同](review-evidence.md)，再读[任务校验](../05-tasking-slice/runtime-call-flow.md)。要改动层次定位时，[跨九层的实际引用](file-dependencies.md)列出了引用符号和仅类型引用。
+- **工具目录**　`src/entrypoints/wakeflow-public-mcp-server.ts#createWakeflowMcpServer` 传入可见清单与调用守卫。`tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#WAKEFLOW_PUBLIC_TOOLS` 核对两宿主的完整目录和各角色的工具名。
+- **请求与规则**　`src/capabilities/tasking/contract.ts#PLAN_TARGET_TASK_CONTRACT` 使用成对的请求和结果 Schema。`src/capabilities/tasking/service.ts#buildImplementationPackage` 用需求正文调用 `src/capabilities/tasking/decide.ts#deriveAnchorReferenceBlockers`。未知条目和错误摘要的用例见 `tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`。
+- **窗口步骤**　`src/workspace/host-runtime/wakeflow-window-transport-port.ts#WakeflowWindowTransportPort` 定义端口。两种 Claude Code 传输分别接入 `src/hosts/claude-code/claude-code-window-steps.ts#renderClaudeCodeTmuxWindowSteps` 和 `src/hosts/claude-code/claude-code-window-steps.ts#renderClaudeCodeDesktopWindowSteps`。对比见 `tests/hosts/claude-code/claude-code-window-presence-steps.test.ts#claudeCodeDesktopWindowTransportPort`。
 
 [图谱目录](../README.md) · [从组合根到追加外壳的导入](./file-dependencies.md) · [目录注册与调用回调](./runtime-call-flow.md) · [公共工具的合同与证据](./review-evidence.md) · [任务规划](../05-tasking-slice/README.md) · [公共入口与宿主](../09-public-mcp-host-seams/README.md) · [业务接力](../10-end-to-end-business-flow/README.md) · [内核与命令](../11-kernel/README.md)

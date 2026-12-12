@@ -31,8 +31,10 @@ user's to close or archive; name them, do not retire them yourself.
   app's session tools - the sidebar's own records: one row per session,
   `sessionId` its id without the `local_` prefix, `desktopSessionId`
   its `local_` id verbatim (always; a session the app created is matched only
-  by it), `status` `busy` while it is running and `idle` otherwise, and its
-  `archived` flag as the tool reports it. For one window, take it with
+  by it), `status` `busy` while it is running and `idle` otherwise, its
+  `archived` flag as the tool reports it, and its `state` when the tool
+  reports one (`needs_input` may also cover a question waiting in that
+  session's side chat). For one window, take it with
   `get_session` and that window's desktop id, with `source: "session-list"`
   and the `windowId` (`references/desktop-flow.md`): only that says a session
   is gone. A session whose
@@ -116,7 +118,7 @@ Stdin is the inspect result (or its `launchIntent`). The helper checks the
 intent (its `execution.kind` must be `claude-code-desktop`; its arguments may hold only
 `--permission-mode`, `--effort`, `--model` and `--add-dir`, each with a value, and no positional
 argument - the helper adds what it needs), refuses `locator-live`
-while the window's recorded desktop session is still in the sidebar (`--force`
+while a process of the window's recorded desktop session still runs (`--force`
 opens a second one anyway; archive or use the live one instead), and then
 takes three steps in the intent's root:
 
@@ -139,8 +141,12 @@ worktree pod's product window the git worktree facts) with `observationFile`,
 the reference you pass as the registration's `observation`, `created: launched`,
 `hook: { sessionStart: "observed" }`, `window` (title and cwd relative to the
 workspace root), `background` (the short id, the first turn's state, whether the stop
-succeeded), `writeDeny` (rule counts) and `worktreePrepared`. A refusal after the checkout was
-prepared still carries `worktreePrepared` and `worktreeBranch`.
+succeeded), `writeDeny` (rule counts), `afterTakeover.permissionMode` (the mode to set once the app
+took the session over, from the inspect result piped in) and `worktreePrepared`. A refusal after the
+checkout was prepared still carries `worktreePrepared` and `worktreeBranch`; one after the background
+session started carries `background` with whether the helper stopped it. When `background.stopped` is
+false, in the result as in a refusal, that session may still be running in the background: tell the
+user, who can stop or archive it in the app, and do not `launch` the window again on top of it.
 
 ### `trust --window <windowId> --user-agreed`
 
@@ -202,11 +208,14 @@ judgment returned (`continue`).
 | `trust-open-failed` | `claude --desktop` did not report opening the folder (`checkout-missing`: a pod window's checkout does not exist yet - `launch` it first). | Ask the user to open that folder in the desktop app and accept the trust dialog. |
 | `desktop-unavailable` | The app is not running or not signed in (`stage` says whether at preflight or at the reopen step; the stopped background session keeps its conversation). | Ask the user to start the desktop app and sign in; `launch` again when they say it is up. |
 | `script-unavailable` | The pseudo-terminal wrapper `script` is not on the `PATH`. | Tell the user; it is part of macOS, so the `PATH` the host launches with is what to fix. |
-| `launch-first-turn-timeout` | The first turn did not finish within `--wait`; the helper stopped the background session. | `launch` again, with a longer `--wait` when the machine is slow. |
+| `launch-first-turn-timeout` | The first turn did not finish within `--wait`; the helper stops the background session (`background.stopped` says whether it did). | `launch` again, with a longer `--wait` when the machine is slow - once `background.stopped` is true. |
+| `launch-session-unlisted` | The background session did not appear in `claude agents` within `--wait` (`waitedSeconds`), or its row carried no session id (`field: "sessionId"`); the helper tried to stop it. | Without `field`, `launch` again with a longer `--wait`; with it, relay the refusal verbatim. Either way not while `background.stopped` is false. |
+| `agents-unavailable` | `claude agents` failed after the background session started (`detail` carries its message); the helper tried to stop that session. | Relay the `detail`; `launch` again once the user says Claude Code works there, not while `background.stopped` is false. |
+| `agents-json-invalid` | `claude agents --json` printed something that is not a session list - a Claude Code the helper does not read; the helper tried to stop the background session. | Relay it with the Claude Code version; do not `launch` again until that is resolved. |
 | `launch-first-turn-failed` | The first turn ended in a failed state (`state` names it, such as `failed` or `stopped`). | Tell the user which window and state; `launch` again only once the cause is clear. |
 | `desktop-resume-refused` | The reopen step did not report `Opening session`: the session was still running or never conversed. | Relay the `detail`; `launch` again. Never try `--resume` yourself. |
 | `desktop-session-start-missing` | The app opened the session but no new session-start record arrived in `--wait-session-start`. The refusal carries the handle and `desktop.sessionId`. | Check the sidebar and the `host-hook-channel` gate; if the session is there and the hook channel is healthy, `launch` again with a longer `--wait-session-start`. |
-| `locator-live` | The window's recorded desktop session is still in the sidebar. | Send to it or, with the user's authorization, archive it first; `--force` only when the user wants a second session on purpose. |
+| `locator-live` | A process of the window's recorded desktop session still runs; a session whose process ended after its turn is not seen. | Send to it or, with the user's authorization, archive it first; `--force` only when the user wants a second session on purpose. |
 | `worktree-cwd-mismatch` | The pod window did not start in the prepared checkout. | With the user's authorization archive that session, then `launch` again. |
 | `intent-invalid` | The piped intent is not a usable desktop launch intent; `field` names the part (`execution` for another `execution.kind`, `arguments` with the forbidden `argument`, `cwd`, `role`, `worktree`). | Pipe the current inspect result for that window again; a tmux intent here means the workspace's transport is not `desktop` - read `hostAssets` before going on. |
 | `prompt-position` | The helper's own check that the startup prompt precedes every variadic argument failed. | Relay it verbatim; it is a helper defect, not something to work around. |

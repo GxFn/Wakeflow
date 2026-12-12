@@ -36,7 +36,8 @@ import { BOUND, windowFactsOf } from "./window-judgment-product.fixture.js";
  * 没有它，L07 DE1 会藏在"等目标"后面）。不通过的状态必须落在一条预期失败里，被拒的正是它钉住的一步与原因；预期失败
  * 里的状态通过了就是修好了（一部分或全部），测试失败，修它的那一批收窄或删掉这一条。Codex 不在这里：它的端口对任何
  * 动作都不给步骤、在场永远说不出（1.4.10 关掉，`codex-window-transport-port.ts`），每个状态要么因"不点名步骤"通过、
- * 要么因在场说不出而先观察，测不到这条缝。
+ * 要么因在场说不出而先观察，测不到这条缝。1.4.12 E3c（H40）：不持有认领的窗口也可能有一份等新信封的投递，它的
+ * 步骤最后要重新准备，或在窗口的事做完之后由再判断给出这一步；判断说不用动就不通过。
  */
 
 const WINDOW = "window-under-test";
@@ -49,6 +50,8 @@ const INSPECTED: EndpointBindingState = Object.freeze({
   launchIntentDigest: "intent",
 });
 const CLAIM_DIGEST = "claim-digest";
+/** 换绑之前的那一代绑定：等一份新信封的目标，它的投递签发给的是这一代（1.4.12 E3c，H40）。 */
+const EARLIER_BINDING = "binding-earlier";
 /** 两个会话都有 `session-start` 记录：恢复的是绑定的那个，开出来的是新的。 */
 const STARTED: ReadonlySet<string> = new Set([BOUND, LAUNCHED]);
 const NONE: ReadonlySet<string> = new Set();
@@ -83,11 +86,13 @@ interface Holding {
   readonly phase: string;
   readonly recordArrived: boolean;
   readonly attempt: "failed-before-send" | "sent" | null;
+  /** 投递签发给了窗口换绑之前的那一代、窗口不持有认领（1.4.12 E3c，H40）；认领所在的目标为 false。 */
+  readonly earlier: boolean;
 }
 type HoldingShape = readonly [phase: string, recordArrived: boolean, attempt: Holding["attempt"]];
 const phaseOf = (workType: WorkType, phase: string) =>
   workType === "test" ? `test-${phase}` : phase;
-const holdingsIn = (shapes: readonly HoldingShape[]): readonly Holding[] =>
+const holdingsIn = (shapes: readonly HoldingShape[], earlier = false): readonly Holding[] =>
   (["implementation", "test"] as const).flatMap((workType) =>
     shapes.map(([phase, recordArrived, attempt]) =>
       Object.freeze({
@@ -95,6 +100,7 @@ const holdingsIn = (shapes: readonly HoldingShape[]): readonly Holding[] =>
         phase: phaseOf(workType, phase),
         recordArrived,
         attempt,
+        earlier,
       }),
     ),
   );
@@ -112,6 +118,18 @@ const INDETERMINATE = holdingsIn([
 ]);
 /** 投递事实说不出时判断看不见落地：六种都可能。 */
 const UNREAD = [...LANDED, ...NOT_LANDED, ...INDETERMINATE];
+/**
+ * 等一份新信封的目标（1.4.12 E3c，H40）：放掉认领、重开并换绑之后停下，目标留在准许 `after-binding-replaced` 的三个
+ * 阶段。记结局不在它的步骤里，发送的情形无关。
+ */
+const EARLIER = holdingsIn(
+  [
+    ["delivery-prepared", false, null],
+    ["host-effect-accepted", true, null],
+    ["host-effect-indeterminate", false, null],
+  ],
+  true,
+);
 
 /**
  * 可达性。前三条是调研 t0c 第 4 节的，第四条是 T0c 第 1 项读出来的：
@@ -134,7 +152,7 @@ const UNREAD = [...LANDED, ...NOT_LANDED, ...INDETERMINATE];
  *   一条死路，修在投递切片，不在这里钉。中断留下的认领（不活动的 Demand）也不在这里。
  */
 function holdings(facts: WindowFacts): readonly (Holding | null)[] {
-  if (!facts.claimHeld) return NO_CLAIM;
+  if (!facts.claimHeld) return facts.earlierBindingDelivery ? EARLIER : NO_CLAIM;
   if (facts.binding === "unregistered" || facts.delivery?.resultImported === true) return [];
   if (facts.delivery === null) return UNREAD;
   return facts.delivery.landing === null ? NOT_LANDED : LANDED;
@@ -167,6 +185,8 @@ interface Run {
   phase: string | null;
   observed: string | null;
   restored: boolean;
+  /** 步骤里重新准备过。 */
+  prepared: boolean;
 }
 type Outcome = Readonly<
   { end: "pass" | "asks" | "observe-first" } | { end: "refused"; refused: string }
@@ -257,10 +277,11 @@ function registration(
  */
 function toolStep(tool: string, holding: Holding | null, run: Run): Outcome | null {
   if (holding === null || run.phase === null) return refused(`${tool}: no delivery for it`);
+  const issuedTo = holding.earlier ? EARLIER_BINDING : INSPECTED.bindingId;
   if (tool === "wakeflow_record_delivery_outcome") {
     if (wakeflowOutcomeRecording(run.phase) === null)
       return refused(`${tool}: target-phase:${run.phase}`);
-    if (run.binding?.bindingId !== INSPECTED.bindingId)
+    if (run.binding?.bindingId !== issuedTo)
       return refused(`${tool}: ${run.binding === null ? "binding-missing" : "binding-changed"}`);
     const disposition = holding.recordArrived
       ? "accepted"
@@ -282,13 +303,14 @@ function toolStep(tool: string, holding: Holding | null, run: Run): Outcome | nu
       workType: holding.workType,
       phase: run.phase,
       generation: 1,
-      bindingReplaced: run.binding.bindingId !== INSPECTED.bindingId,
+      bindingReplaced: run.binding.bindingId !== issuedTo,
     }),
     ...(claimed === null ? [] : [claimed]),
   ];
   if (blockers.length > 0) return refused(`${tool}: ${blockers.join(",")}`);
   run.phase = phaseOf(holding.workType, "delivery-prepared");
   run.claimHeld = true;
+  run.prepared = true;
   return null;
 }
 
@@ -365,16 +387,30 @@ function runSteps(
       true,
     );
   }
+  // 等一份新信封的目标而步骤里没有重新准备：判断说不用动就是死路（H40，旧投递的结局与导入都到不了），测试失败；
+  // 窗口先要找回、重开、认下、重启或等这一轮时，做完之后窗口没有别的事，再 inspect 的判断是 `prepare-delivery`
+  // （判断的用例与乘积钉住这一点），这里接着走渲染器给它的步骤，不自己造（第二评审 T4）。
+  if (projection.holding?.earlier === true && !run.prepared) {
+    if (projection.action === "none")
+      return refused("none: the target waits on a delivery issued to an earlier binding");
+    const again = renderStepsOf(projection, { action: "prepare-delivery", reason: null });
+    if (again.length === 0) return refused("prepare-delivery: the renderer gives no step");
+    for (const step of again) {
+      const outcome = applyStep(step, projection, run);
+      if (outcome !== null) return outcome;
+    }
+  }
   return ownerHasStep(projection, run);
 }
 
 function startSteps(projection: Projection, steps: readonly WakeflowWindowStep[]): Outcome {
   return runSteps(projection, steps, {
     binding: projection.bound ? INSPECTED : null,
-    claimHeld: projection.holding !== null,
+    claimHeld: projection.holding !== null && !projection.holding.earlier,
     phase: projection.holding?.phase ?? null,
     observed: null,
     restored: false,
+    prepared: false,
   });
 }
 
@@ -484,8 +520,9 @@ test("窗口判断的步骤按次序过各自的准入：每个可达状态通�
     const key = entry?.row ?? outcome.end;
     tally.set(key, (tally.get(key) ?? 0) + 1);
   }
-  // indeterminate 的认领只配说不出的投递事实（1.4.12 E3b），读得出而没落地的事实下少了它的四种。
-  equal(count, 570_240);
+  // indeterminate 的认领只配说不出的投递事实（1.4.12 E3b），读得出而没落地的事实下少了它的四种。1.4.12 E3c（H40）：
+  // 已登记、不持有认领的窗口多了一维，目标等着一份签发给先前绑定的投递，配那三个阶段两种工作类型（570,240 起）。
+  equal(count, 632_448);
   for (const entry of EXPECTED_FAILURES) {
     if (!tally.has(entry.row))
       throw new Error(

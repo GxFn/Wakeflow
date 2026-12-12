@@ -290,6 +290,19 @@
           "type": "boolean",
           "description": "The row's `isArchived`."
         },
+        "state": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          ],
+          "description": "The row's `state` as `get_session` reports it, verbatim; `needs_input` is the value Wakeflow reads, other values are ignored."
+        },
         "cwd": {
           "oneOf": [
             {

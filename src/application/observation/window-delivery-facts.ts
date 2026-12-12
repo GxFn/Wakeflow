@@ -1,22 +1,27 @@
+import type { WakeflowDurableId } from "../../contracts/identity/wakeflow-durable-id.js";
 import type { WakeflowHostId } from "../../contracts/vocabulary/wakeflow-host-id.js";
 import type { RootedDirectory } from "../../foundation/filesystem/rooted-directory.js";
 import { OperationAbortedError } from "../../foundation/node/abort-signal.js";
 import type { UtcInstant } from "../../foundation/time/utc-instant.js";
 import type { WorkClaim } from "../../governance/delivery/work-claims.js";
 import { demandEventLookup } from "../../governance/demand/demand-append.js";
+import { targetAwaitingNewEnvelope } from "../../governance/demand/model/demand-aggregate-state-delivery.js";
 import {
   closeDemandOperationRoot,
   openDemandOperationRoot,
 } from "../../governance/demand/demand-operation-authority-context.js";
+import type { DemandEventSourcingAggregate } from "../../governance/demand/event-sourcing/demand-event-sourcing-aggregate.js";
 import type { LocatedDeliveryOutcomeRecordedEvent } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
 import { classifyTargetSessionPrompts } from "../../governance/result/target-session-prompts.js";
 import { listHelperNudgeRecords } from "../../kernel/helper-observation-file.js";
+import { type NextProjection, nextAt } from "../../kernel/next-projection.js";
 import {
   HOST_HOOK_RECORDS_MAXIMUM,
   readHostHookObservationRecord,
   readHostHookObservations,
 } from "../../kernel/hook-observations.js";
 import type { WindowDeliveryFacts } from "./window-judgment.js";
+import { listActiveDemandIds } from "./workspace-observation.js";
 
 /**
  * Wakeflow Application / Observation：一个持有认领的窗口的投递事实（1.4.10 设计 4.2 第 8 行、4.3"让它继续"）。
@@ -156,4 +161,94 @@ export async function observeWindowDelivery(
   } finally {
     if (demandRoot !== null) await closeDemandOperationRoot(demandRoot).catch(() => undefined);
   }
+}
+
+/** 等一份新信封的目标在哪（1.4.12 E3c，H40）：准备它要的 Demand、目标与当前流修订，以及工作类型。 */
+export interface EarlierBindingDelivery {
+  readonly demandId: string;
+  readonly streamRevision: number;
+  readonly targetTaskId: string;
+  readonly workType: "implementation" | "test";
+}
+
+export interface EarlierBindingDeliveryInput {
+  readonly root: RootedDirectory;
+  readonly windowId: string;
+  /** 窗口现在的绑定。 */
+  readonly bindingId: string;
+  readonly signal: AbortSignal | undefined;
+}
+
+/**
+ * 一个 Demand 当前聚合里、这个窗口上等新信封的目标（`targetAwaitingNewEnvelope`）；不是活动的 Demand 没有。status 从
+ * 观察已读出的聚合取，inspect 从 Demand 根读出的取，同一个函数。
+ */
+export function earlierBindingDeliveryOfAggregate(
+  aggregate: Readonly<DemandEventSourcingAggregate>,
+  windowId: string,
+  bindingId: string,
+): Readonly<EarlierBindingDelivery> | null {
+  if (aggregate.state.lifecycle !== "active") return null;
+  const target = targetAwaitingNewEnvelope(aggregate.state, windowId, bindingId);
+  if (target === null) return null;
+  return Object.freeze({
+    demandId: aggregate.demandId,
+    streamRevision: aggregate.streamRevision,
+    targetTaskId: target.targetTaskId,
+    workType: target.workType === "test" ? "test" : "implementation",
+  });
+}
+
+/**
+ * 重新准备那个目标的 `next`：准备前沿，带准备要的标识（与 Demand 路由给的 `next` 同一种形状）。inspect 给这个窗口的、
+ * 带 demandId 的 status 给这个 Demand 的（1.4.12 E3c，H40）是同一步。
+ */
+export function earlierBindingPrepareNext(
+  earlier: Readonly<EarlierBindingDelivery>,
+): Readonly<NextProjection> {
+  const { demandId, streamRevision, targetTaskId, workType } = earlier;
+  return nextAt(`${workType}-delivery-planning`, {
+    subject: { demandId, streamRevision, targetTaskId },
+  });
+}
+
+/** 一个 Demand 里等新信封的目标；读不出时为 null（只有取消上抛），Demand 的操作根总会关上。 */
+async function earlierBindingDeliveryIn(
+  input: Readonly<EarlierBindingDeliveryInput>,
+  demandId: WakeflowDurableId<"demand">,
+): Promise<Readonly<EarlierBindingDelivery> | null> {
+  let demandRoot: RootedDirectory | null = null;
+  try {
+    demandRoot = await openDemandOperationRoot(input.root, demandId);
+    const aggregate = await demandEventLookup(demandRoot, input.signal).current();
+    if (aggregate === null) return null;
+    return earlierBindingDeliveryOfAggregate(aggregate, input.windowId, input.bindingId);
+  } catch (error: unknown) {
+    if (error instanceof OperationAbortedError || input.signal?.aborted === true) throw error;
+    return null;
+  } finally {
+    if (demandRoot !== null) await closeDemandOperationRoot(demandRoot).catch(() => undefined);
+  }
+}
+
+/**
+ * 不持有认领的窗口：它的目标有没有一份签发给了窗口先前绑定、准备换得掉的投递（还在飞或发送前被拒，1.4.12 E3c，
+ * H40）。逐个读活动 Demand 的当前聚合，比较是 `earlierBindingDeliveryOfAggregate`（status 从它的观察读同一个函数）。读不出的 Demand 跳过：与别的旁证
+ * 一样不让 inspect 失败，判断照没有这件事说；只有取消上抛。
+ */
+export async function observeEarlierBindingDelivery(
+  input: Readonly<EarlierBindingDeliveryInput>,
+): Promise<Readonly<EarlierBindingDelivery> | null> {
+  let demandIds: Awaited<ReturnType<typeof listActiveDemandIds>>;
+  try {
+    demandIds = await listActiveDemandIds(input.root, input.signal);
+  } catch (error: unknown) {
+    if (error instanceof OperationAbortedError || input.signal?.aborted === true) throw error;
+    return null;
+  }
+  for (const demandId of demandIds) {
+    const found = await earlierBindingDeliveryIn(input, demandId);
+    if (found !== null) return found;
+  }
+  return null;
 }

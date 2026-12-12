@@ -25,7 +25,7 @@ import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.j
  * | 7 | 版本旧了（宿主下一条消息自己换的传输：只在持有在做的活时） | 助手原地重启（从未对话过的重开）/ 在忙时等这一轮结束，否则原地重启并带一句继续的话；宿主下一条消息自己换的传输请使用者 |
  * | 8 | 在场、是绑定的会话、空闲，投递已落地而没有结果，静了一段时间，其间没有外来的提示，宿主不在等使用者 | 让它继续；推过三次之后请使用者 |
  * | 9 | 屏幕上是对话框、菜单，或输入框里有字；或者记录说宿主在等使用者（按对话框说） | 请使用者，说明是哪一种 |
- * | 10 | 以上都不是 | 不用动 |
+ * | 10 | 以上都不是 | 不用动；目标还等着一份签发给先前绑定的投递时重新准备（没有认领时） |
  *
  * - 第 0 行在设计的十行之前：设计的表判断一个已登记的窗口，没有登记的窗口还没有身份可偏（设计第 5 节 R14 把它
  *   归到同一个判断）。助手的 `launch` 遇到已经开着、带标记的窗口会认下它，所以动作是同一个"开窗口并登记"。
@@ -55,6 +55,9 @@ import type { WakeflowHostTransport } from "../../workspace/host/wakeflow-host.j
  *   结束，这个事实不成立；换了会话本来就请使用者；版本旧了的原地重启按上一条先请使用者。
  * - 丢不丢一段还能继续的对话是分界线：保留对话的动作归 Controller；`/resume` 换进来的对话可能是使用者自己的，
  *   认下它就成了角色窗口，所以请使用者。
+ * - 重新准备（1.4.12 E3c，H40）：放掉认领、重开并换绑之后步骤停下，目标仍在投递已准备、已接受或说不定的阶段，那份
+ *   投递签发给了窗口先前的绑定，再也等不到结局或导入；窗口本身没有别的事要做时只差重新准备这一步。它在最后一行：
+ *   窗口不在、等着使用者、版本旧了要重启时先做那些，做完再判断就到这里。
  */
 
 type WindowScreen = WakeflowWindowScreen;
@@ -85,12 +88,12 @@ export interface WindowDeliveryFacts {
 }
 
 /**
- * 判断读的传输事实：原地重启怎么做、窗口由谁开、持有认领时被清空的窗口能不能回到原来的对话（宿主值里的传输条目；
- * 共享代码不认传输名）。
+ * 判断读的传输事实：原地重启怎么做、窗口由谁开、还在的窗口由谁关、持有认领时被清空的窗口能不能回到原来的对话
+ * （宿主值里的传输条目；共享代码不认传输名）。
  */
 export type WindowJudgmentTransport = Pick<
   WakeflowHostTransport,
-  "restartInPlace" | "windowLaunch" | "clearedSessionReturn"
+  "restartInPlace" | "windowLaunch" | "windowClose" | "clearedSessionReturn"
 >;
 
 export interface WindowFacts {
@@ -120,6 +123,11 @@ export interface WindowFacts {
   readonly claimHeld: boolean;
   /** 认领的投递事实；没有认领或这一批不读时为 null。 */
   readonly delivery: Readonly<WindowDeliveryFacts> | null;
+  /**
+   * 不持有认领的已登记窗口：它的目标有一份签发给了窗口先前绑定、准备换得掉的投递（还在飞或发送前被拒，
+   * `targetAwaitingNewEnvelope`，1.4.12 E3c，H40）。别的窗口为 false。
+   */
+  readonly earlierBindingDelivery: boolean;
   readonly transport: Readonly<WindowJudgmentTransport>;
 }
 
@@ -241,15 +249,16 @@ function deliveredWorkInFlight(facts: Readonly<WindowFacts>): boolean {
 }
 
 /**
- * 检出没了的窗口还在或说不出在不在：手里有认领时先看投递。落地了或读不出（发出去而结局未定也是），请使用者；没记下
- * 发送，先照实记下结局再重开。
+ * 检出没了的窗口还在或说不出在不在：手里有认领时先看投递。落地了或读不出（发出去而结局未定也是），请使用者。助手
+ * 关不掉还在的窗口的传输上（桌面归档要使用者同意）接着请使用者同意关掉它，关掉之后按不在场的窗口重开（1.4.12 E3c，
+ * 决定 4）；助手关得掉时没有认领就关掉重开，没记下发送先照实记下结局再重开。
  */
 function relaunchMissingCheckout(facts: Readonly<WindowFacts>): Outcome {
   if (checkoutBranchBlocks(facts)) return ask("checkout-branch-exists");
-  if (!facts.claimHeld) return plain("launch-and-bind");
-  return facts.delivery === null || facts.delivery.landing !== null
-    ? ask("checkout-missing-holding-work")
-    : plain("withdraw-delivery-and-launch");
+  if (facts.claimHeld && (facts.delivery === null || facts.delivery.landing !== null))
+    return ask("checkout-missing-holding-work");
+  if (facts.transport.windowClose !== "helper") return ask("checkout-missing-window-open");
+  return plain(facts.claimHeld ? "withdraw-delivery-and-launch" : "launch-and-bind");
 }
 
 /**
@@ -373,7 +382,12 @@ export const WINDOW_JUDGMENT_TABLE: readonly Readonly<WindowRule>[] = Object.fre
     holds: (facts) => awaitingUserReason(facts) !== null,
     act: (facts) => ask(awaitingUserReason(facts) ?? "observation-unavailable"),
   },
-  { condition: "nominal", holds: () => true, act: () => plain("none") },
+  {
+    condition: "nominal",
+    holds: () => true,
+    act: (facts) =>
+      plain(facts.earlierBindingDelivery && !facts.claimHeld ? "prepare-delivery" : "none"),
+  },
 ]);
 
 export function judgeWindow(facts: Readonly<WindowFacts>): Readonly<WindowVerdict> {

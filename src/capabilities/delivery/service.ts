@@ -60,6 +60,7 @@ import {
   type DemandTargetTaskState,
   deliveryBearingTargetOf,
 } from "../../governance/demand/model/demand-aggregate-state-model.js";
+import { deliveryIssuedToAnotherBinding } from "../../governance/demand/model/demand-aggregate-state-delivery.js";
 import { demandFinalRootRef } from "../../kernel/layout.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
 import { LedgerAuthorityStoreError } from "../../governance/ledger/ledger-authority-store-contract.js";
@@ -850,7 +851,10 @@ async function rejectedTargetRoute(
   const route = await loadRoute(context, taskPackage.assignment.windowId);
   return Object.freeze({
     route,
-    bindingReplaced: route.binding.bindingId !== target.currentDelivery.bindingId,
+    bindingReplaced: deliveryIssuedToAnotherBinding(
+      target.currentDelivery,
+      route.binding.bindingId,
+    ),
   });
 }
 

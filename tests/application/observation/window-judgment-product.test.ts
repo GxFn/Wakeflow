@@ -21,7 +21,7 @@ import { product } from "./window-judgment-product.fixture.js";
  * 例外），并要求每个状况、动作、原因与例外都走得到（死行即失败）。乘积只取
  * `assembleWindowFacts` 交得出的组合：三种真实传输的判断事实取自宿主值；没有绑定的窗口没有清空、换会话、对话过、
  * 在等与版本旧；清空与换会话只在凭进程认得出会话的传输上、互斥，在场且跑的就是绑定会话时都不成立；没有认领时没有
- * 投递事实；检出的分支只在检出没了时有值。
+ * 投递事实，已登记的窗口可以有一份签发给先前绑定的在飞投递（1.4.12 E3c）；检出的分支只在检出没了时有值。
  */
 
 const screenOf = (facts: WindowFacts) =>
@@ -49,7 +49,7 @@ const BLOCKING_SCREEN_EXCEPTIONS: readonly {
   {
     name: "checkout-missing",
     condition: "checkout-missing",
-    why: "the checkout is gone: the window is relaunched, which needs no answer on the old screen",
+    why: "the checkout is gone: the window is relaunched (closed first by the helper, or after the user agreed to close it), which needs no answer on the old screen",
     when: (facts) => facts.checkout === "missing" && facts.transport.windowLaunch === "helper",
   },
   {
@@ -103,6 +103,39 @@ function deliveredWorkViolation(
   return null;
 }
 
+/**
+ * 还在的窗口由谁关（1.4.12 E3c，决定 4）：助手关不掉的传输上，检出没了那一行从不在一个没人关掉的窗口旁边重开，
+ * 请使用者同意关掉的那个原因只在那里。
+ */
+function windowCloseViolation(facts: WindowFacts, { condition, action, reason }: WindowVerdict) {
+  const helperCloses = facts.transport.windowClose === "helper";
+  if (
+    condition === "checkout-missing" &&
+    !helperCloses &&
+    ["launch-and-bind", "release-claim-and-launch", "withdraw-delivery-and-launch"].includes(action)
+  )
+    return "a window the helper cannot close is never relaunched beside itself";
+  if (
+    reason === "checkout-missing-window-open" &&
+    (condition !== "checkout-missing" || helperCloses)
+  )
+    return "checkout-missing-window-open only where the checkout is gone and the helper cannot close the window";
+  return null;
+}
+
+/**
+ * 等一份新信封的目标（1.4.12 E3c，H40）：放掉认领、重开并换绑之后停下的窗口没有别的事时只差重新准备，从不被判为
+ * 不用动；重新准备只给这样的窗口。
+ */
+function earlierBindingViolation(facts: WindowFacts, { condition, action }: WindowVerdict) {
+  const waits = facts.earlierBindingDelivery && !facts.claimHeld;
+  if (action === "prepare-delivery" && (!waits || condition !== "nominal"))
+    return "prepare-delivery only for an otherwise nominal window holding no claim whose target waits on a delivery issued to an earlier binding";
+  if (waits && action === "none")
+    return "a window whose target waits on a delivery issued to an earlier binding is never judged to need nothing";
+  return null;
+}
+
 /** 横跨各行的性质：违反时给出名字，否则为 null。 */
 function violation(
   facts: WindowFacts,
@@ -149,7 +182,10 @@ function violation(
     return "no claim, no action that carries or releases one";
   if (facts.claimHeld && ["launch-and-bind", "adopt-session"].includes(action))
     return "a held claim is never dropped silently";
-  const delivered = deliveredWorkViolation(facts, { condition, action, reason });
+  const delivered =
+    deliveredWorkViolation(facts, { condition, action, reason }) ??
+    windowCloseViolation(facts, { condition, action, reason }) ??
+    earlierBindingViolation(facts, { condition, action, reason });
   if (delivered !== null) return delivered;
   if (action === "continue") {
     const delivery = facts.delivery;
@@ -214,7 +250,8 @@ test("窗口判断在事实乘积上穷举：横跨各行的性质处处成立�
       );
     cells += 1;
   }
-  equal(cells, 354_432);
+  // 1.4.12 E3c（H40）：已登记、不持有认领的窗口多了"目标等着一份签发给先前绑定的投递"这一维（354,432 起）。
+  equal(cells, 366_912);
   deepEqual([...seen.conditions].sort(), [...WINDOW_CONDITIONS].sort());
   deepEqual([...seen.actions].sort(), [...WAKEFLOW_WINDOW_ACTIONS].sort());
   deepEqual([...seen.reasons].sort(), [...WAKEFLOW_WINDOW_ASK_REASONS].sort());
@@ -224,7 +261,7 @@ test("窗口判断在事实乘积上穷举：横跨各行的性质处处成立�
   );
 });
 
-test("投递说不出与读得出而没落地只在检出没了的那一行分开：撤回换成请使用者，别的行不动（1.4.12 E3b：发出去而结局未定读成说不出）", () => {
+test("投递说不出与读得出而没落地只在检出没了的那一行分开：撤回（助手关不掉窗口的传输上是请使用者同意关掉）换成请使用者，别的行不动（1.4.12 E3b：发出去而结局未定读成说不出；E3c）", () => {
   let moved = 0;
   for (const facts of product()) {
     if (!facts.claimHeld || facts.delivery === null || facts.delivery.landing !== null) continue;
@@ -238,8 +275,9 @@ test("投递说不出与读得出而没落地只在检出没了的那一行分�
     if (pair.slice(0, 3).every((value, index) => value === pair[index + 3])) continue;
     deepEqual(pair, [
       "checkout-missing",
-      "withdraw-delivery-and-launch",
-      null,
+      ...(facts.transport.windowClose === "helper"
+        ? ["withdraw-delivery-and-launch", null]
+        : ["ask-user", "checkout-missing-window-open"]),
       "checkout-missing",
       "ask-user",
       "checkout-missing-holding-work",

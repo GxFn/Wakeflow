@@ -419,6 +419,7 @@
                 "launch-and-bind",
                 "release-claim-and-launch",
                 "withdraw-delivery-and-launch",
+                "prepare-delivery",
                 "adopt-session",
                 "return-to-session",
                 "return-to-session-quietly",
@@ -696,6 +697,7 @@
         "stale-holding-work",
         "nudges-exhausted",
         "checkout-missing-holding-work",
+        "checkout-missing-window-open",
         "dialog",
         "menu",
         "input-not-empty"

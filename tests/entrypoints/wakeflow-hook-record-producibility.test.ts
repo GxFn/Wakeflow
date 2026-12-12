@@ -365,6 +365,10 @@ const READS: readonly Read[] = [
     "promptPermitIds",
   ]),
   R("helper session-start evidence", HELPER, CLAUDE, ANY_STATE, "session-start"),
+  // 第二次 resume 只收养开始记录点名其进程的窗格（1.4.12 E3c，L03 D2）：续的是绑定的会话。
+  R("helper resume adoption", [`${ASSETS}tmux.mjs`], CLAUDE, ["bound"], "session-start", [
+    "hostProcessId",
+  ]),
   R("helper rebind: start", [...REBIND, `${ASSETS}tmux.mjs`], CLAUDE, ANY_STATE, "session-start", [
     "startSource",
     "hostProcessId",

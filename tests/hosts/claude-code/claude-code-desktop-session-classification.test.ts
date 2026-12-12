@@ -135,3 +135,28 @@ test("界面建的会话（Controller 自己）句柄与桌面 id 不同：只�
     "archived",
   );
 });
+
+test("app 的 state（1.4.12 E3c，决定 16）：未归档的行带 needs_input 是在而等着使用者，哪怕它在跑；别的 state 或没有 state 照旧；归档的行带它也只是归档了（没有量过，等桌面一轮）", () => {
+  const scoped = { source: "session-list" as const, windowId: WINDOW };
+  const withState = (isRunning: boolean, state: string | null, isArchived = false) => ({
+    ...row(HELPER_SESSION, isRunning, isArchived),
+    state,
+  });
+  equal(
+    classifyDesktopSessions(HELPER, listing(scoped, withState(true, "needs_input"))),
+    "present-needs-input",
+  );
+  equal(
+    classifyDesktopSessions(HELPER, listing(scoped, withState(false, "needs_input"))),
+    "present-needs-input",
+  );
+  equal(
+    classifyDesktopSessions(HELPER, listing(scoped, withState(true, "working"))),
+    "present-busy",
+  );
+  equal(classifyDesktopSessions(HELPER, listing(scoped, withState(false, null))), "present-idle");
+  equal(
+    classifyDesktopSessions(HELPER, listing(scoped, withState(false, "needs_input", true))),
+    "archived",
+  );
+});

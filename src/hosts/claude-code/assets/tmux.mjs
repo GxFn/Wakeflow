@@ -17,6 +17,7 @@ import {
   HOOK_POLL_MS,
   landingRecord,
   latestHookRecord,
+  readHookRecord,
   sessionStartNames,
   sessionStartRecord,
   sleep,
@@ -1270,6 +1271,12 @@ function commandResume(config, options) {
   // cwd 读 git 事实附在 observation 里——relocate 与 register / replace 共用同一条 worktree 准入，少了它就只能
   // close + launch + replace；等不到记录时标 worktreeObservation: "pending"，Controller 稍后再核对。
   const worktreeRequested = requestedWorktreeName(resolvedArguments) !== null;
+  const earlier = resumedPane(config, context, windowId, sessionId);
+  if (earlier !== null)
+    return resumeAdoption(context, windowId, launchIntent, execution, sessionId, {
+      worktreeRequested,
+      ...earlier,
+    });
   const before = new Set(sessionStartNames(sessionId));
   const opened = openTmuxWindow(
     config,
@@ -1310,6 +1317,104 @@ function commandResume(config, options) {
     writeDeny: sessionWriteDenyReport(launchIntent.role),
     ...(opened.exists ? {} : sessionHandover(context, opened.sessionName)),
     ...(worktreeRequested && worktree === null ? { worktreeObservation: "pending" } : {}),
+    ...pendingHint(hook.status),
+  };
+}
+
+/**
+ * resume 等不到开始记录时说下一步（L03 E1）：再跑一次同一个 resume，它收养那个窗格、不再起进程。
+ * @param {"observed" | "pending"} status
+ */
+function pendingHint(status) {
+  return status === "pending"
+    ? {
+        hint: "the resumed session has not started yet: once it is up, run the same resume again - it starts nothing and prints the complete observation",
+      }
+    : {};
+}
+
+/**
+ * 点名某个进程的、某个会话最新的一条 session-start 记录（L03 D2）：续上的会话原来的记录点名的是已经结束的进程，
+ * 只有这一次起的进程写下的那条才证明窗格里的会话起来了。没有为 null。
+ * @param {string} sessionId
+ * @param {number} hostProcessId
+ */
+function sessionStartOfProcess(sessionId, hostProcessId) {
+  const names = sessionStartNames(sessionId);
+  for (let index = names.length - 1; index >= 0; index -= 1) {
+    const record = readHookRecord(names[index]);
+    if (record !== null && record.hostProcessId === hostProcessId) return record;
+  }
+  return null;
+}
+
+/**
+ * L03 D2：上一次 resume 开的 pane 还在（relocate 与 mark 之前又 resume 了一次）——带本窗口三个标识、还没有绑定或
+ * 定位器标识、claude 进程的 argv 名的就是绑定的会话。返回它与点名它那个进程的开始记录（还没有为 null）；没有这样
+ * 的 pane 返回 null，照常开窗口。不止一个时拒绝，绝不再起一个 claude --resume。
+ * @param {HelperConfig} config
+ * @param {TmuxContext} context
+ * @param {string} windowId
+ * @param {string} sessionId
+ */
+function resumedPane(config, context, windowId, sessionId) {
+  const listed = listPanes(context);
+  if (!listed.available) return null;
+  const candidates = unregisteredWindowPanes(config, listed.rows, windowId).flatMap((row) => {
+    const pid = listed.claudePids.get(row.paneId);
+    return pid !== undefined && sessionIdOfProcess(pid) === sessionId ? [{ row, pid }] : [];
+  });
+  if (candidates.length === 0) return null;
+  if (candidates.length > 1) {
+    refuse("window-ambiguous", {
+      count: candidates.length,
+      hint: "more than one live tmux pane resumes this window's session; have the user end all but one of them (/exit in claude), then resume again",
+    });
+  }
+  const { row, pid } = candidates[0];
+  return Object.freeze({ row, record: sessionStartOfProcess(sessionId, pid) });
+}
+
+/**
+ * 收养上一次 resume 开的 pane：什么也不起。点名它进程的开始记录到了，observation 与等到记录的 resume 同形（worktree
+ * 按那条记录的 cwd 读）；还没到时只带窗格的坐标，hook 待定，提示再跑一次同一个 resume。
+ * @param {TmuxContext} context
+ * @param {string} windowId
+ * @param {JsonRecord} launchIntent
+ * @param {CheckedExecution} execution
+ * @param {string} sessionId
+ * @param {Readonly<{ worktreeRequested: boolean, row: PaneRow, record: JsonRecord | null }>} earlier
+ */
+function resumeAdoption(context, windowId, launchIntent, execution, sessionId, earlier) {
+  const { worktreeRequested, row, record } = earlier;
+  const status = record === null ? "pending" : "observed";
+  const worktree =
+    worktreeRequested && typeof record?.cwd === "string" ? observeWorktree(record.cwd) : null;
+  return {
+    ok: true,
+    command: "resume",
+    windowId,
+    resumed: true,
+    adopted: true,
+    observation: creationObservation(
+      sessionId,
+      launchIntent.intentDigest,
+      {
+        socketName: context.socketName,
+        sessionName: row.sessionName,
+        windowId: row.windowId,
+        paneId: row.paneId,
+      },
+      worktree,
+    ),
+    hook: { sessionStart: status },
+    window: {
+      name: intentWindowName(launchIntent, execution),
+      cwd: intentPlacement(launchIntent, execution).relative,
+      created: "adopted",
+    },
+    ...(worktreeRequested && worktree === null ? { worktreeObservation: "pending" } : {}),
+    ...pendingHint(status),
   };
 }
 
@@ -1333,6 +1438,26 @@ function sessionIdOfProcess(pid) {
   return null;
 }
 
+/**
+ * 带本窗口三个标识（program、host、window）、还没有绑定或定位器标识的活 pane（launch 的收养与 resume 共用）。
+ * 助手自己所在的 pane（引导会话）永远不算（§13.188）。
+ * @param {HelperConfig} config
+ * @param {readonly PaneRow[]} rows
+ * @param {string} windowId
+ */
+function unregisteredWindowPanes(config, rows, windowId) {
+  return rows.filter(
+    (row) =>
+      !row.paneDead &&
+      row.paneId !== process.env.TMUX_PANE &&
+      row.options.programId === config.program.programId &&
+      row.options.hostId === HOST_ID &&
+      row.options.windowId === windowId &&
+      row.options.bindingId === null &&
+      row.options.locatorId === null,
+  );
+}
+
 // launch 的收养（§13.134，§13.133 现场 I6）：引导会话开了窗口、却在登记之前被关掉，窗口里的 claude 还在跑。
 // 只在这个窗口没有定位器时看：带本窗口三个标识（program、host、window）的活 pane 恰好一个且在跑 claude，
 // 就从那个 claude 进程的 argv 取会话 id，有它的 session-start 记录作证才收养；已死的 pane 不算，
@@ -1346,17 +1471,7 @@ function sessionIdOfProcess(pid) {
 function adoptionCandidate(config, context, windowId) {
   const listed = listPanes(context);
   if (!listed.available) return null;
-  const candidates = listed.rows.filter(
-    (row) =>
-      !row.paneDead &&
-      // 助手自己所在的 pane（引导会话）永远不是收养对象（§13.188）。
-      row.paneId !== process.env.TMUX_PANE &&
-      row.options.programId === config.program.programId &&
-      row.options.hostId === HOST_ID &&
-      row.options.windowId === windowId &&
-      row.options.bindingId === null &&
-      row.options.locatorId === null,
-  );
+  const candidates = unregisteredWindowPanes(config, listed.rows, windowId);
   if (candidates.length === 0) return null;
   if (candidates.length > 1) {
     refuse("window-ambiguous", {

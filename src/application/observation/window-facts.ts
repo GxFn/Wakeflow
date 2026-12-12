@@ -27,7 +27,7 @@ import type { WindowSessionIndex } from "./window-session-facts.js";
  * 纯函数，没有 I/O。
  */
 
-/** 汇集读的传输事实：宿主值里选出的那种传输的五条。 */
+/** 汇集读的传输事实：宿主值里选出的那种传输的六条。 */
 export type WindowTransportFacts = Pick<
   WakeflowHostTransport,
   | "clearedSessionRebind"
@@ -35,6 +35,7 @@ export type WindowTransportFacts = Pick<
   | "sessionEndMeansGone"
   | "restartInPlace"
   | "windowLaunch"
+  | "windowClose"
 >;
 
 /**
@@ -47,6 +48,7 @@ export const NO_WINDOW_TRANSPORT_FACTS: Readonly<WindowTransportFacts> = Object.
   sessionEndMeansGone: false,
   restartInPlace: "none",
   windowLaunch: "host-tool",
+  windowClose: "user-agreement",
 });
 
 export interface WindowCheckoutSource {
@@ -108,6 +110,11 @@ export interface WindowFactsSource {
   readonly checkout: Pick<WindowFacts, "checkout" | "checkoutBranch">;
   readonly claimHeld: boolean;
   readonly delivery: Readonly<WindowDeliveryFacts> | null;
+  /**
+   * 目标有一份签发给窗口先前绑定、准备换得掉的投递（还在飞或发送前被拒，1.4.12 E3c，H40）；只为不持有认领的已登记
+   * 窗口找，别的交 false。
+   */
+  readonly earlierBindingDelivery: boolean;
   /** 调用方交来、经窗口传输端口分类的观察（inspect 带了存活观察时）；没有为 null。 */
   readonly observation: Readonly<WakeflowWindowPresenceObservation> | null;
   readonly self: boolean;
@@ -304,9 +311,11 @@ export function assembleWindowFacts(source: Readonly<WindowFactsSource>): Readon
     checkoutBranch: source.checkout.checkoutBranch,
     claimHeld: source.claimHeld,
     delivery: source.delivery,
+    earlierBindingDelivery: bound !== null && !source.claimHeld && source.earlierBindingDelivery,
     transport: Object.freeze({
       restartInPlace: source.transport.restartInPlace,
       windowLaunch: source.transport.windowLaunch,
+      windowClose: source.transport.windowClose,
       clearedSessionReturn: source.transport.clearedSessionReturn,
     }),
   });

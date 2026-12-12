@@ -423,7 +423,8 @@ function demandIdOf(name: string): WakeflowDurableId<"demand"> | null {
   }
 }
 
-async function listActiveDemandIds(
+/** 活动根下的 Demand 身份，排好序（窗口判断也读它找等一份新信封的目标，1.4.12 E3c）。 */
+export async function listActiveDemandIds(
   root: RootedDirectory,
   signal: AbortSignal | undefined,
 ): Promise<readonly WakeflowDurableId<"demand">[]> {

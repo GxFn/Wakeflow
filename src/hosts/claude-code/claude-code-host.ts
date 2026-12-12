@@ -85,26 +85,26 @@ const DESKTOP_CLEARED_SESSION_FACT: Pick<
 > = Object.freeze({ clearedSessionRebind: "helper-observation", clearedSessionReturn: "none" });
 
 /**
- * 窗口判断读的三条事实（1.4.10 设计 4.2）。tmux：一个窗格就是一个会话进程，窗格被关掉时会话写下结束记录，所以
- * 记录里的结束说明窗口不在；助手在窗格里原地重启会话。桌面：空闲的会话进程会自己退出并写结束记录、会话还在侧栏
- * 里（§13.333），所以结束不说明不在；没有原地重启，app 在窗口的下一条消息时用当前制品重启会话。两种传输都由
- * 助手开窗口（启动时准备 worktree 检出）。
+ * 窗口判断读的四条事实（1.4.10 设计 4.2）。tmux：一个窗格就是一个会话进程，窗格被关掉时会话写下结束记录，所以
+ * 记录里的结束说明窗口不在；助手在窗格里原地重启会话，重开之前自己关掉旧窗格。桌面：空闲的会话进程会自己退出并写
+ * 结束记录、会话还在侧栏里（§13.333），所以结束不说明不在；没有原地重启，app 在窗口的下一条消息时用当前制品重启
+ * 会话；归档一个会话要使用者同意（1.4.12 E3c，决定 4）。两种传输都由助手开窗口（启动时准备 worktree 检出）。
  */
-const TMUX_WINDOW_FACTS: Pick<
+type TransportWindowFacts = Pick<
   WakeflowHostTransport,
-  "sessionEndMeansGone" | "restartInPlace" | "windowLaunch"
-> = Object.freeze({
+  "sessionEndMeansGone" | "restartInPlace" | "windowLaunch" | "windowClose"
+>;
+const TMUX_WINDOW_FACTS: TransportWindowFacts = Object.freeze({
   sessionEndMeansGone: true,
   restartInPlace: "helper",
   windowLaunch: "helper",
+  windowClose: "helper",
 });
-const DESKTOP_WINDOW_FACTS: Pick<
-  WakeflowHostTransport,
-  "sessionEndMeansGone" | "restartInPlace" | "windowLaunch"
-> = Object.freeze({
+const DESKTOP_WINDOW_FACTS: TransportWindowFacts = Object.freeze({
   sessionEndMeansGone: false,
   restartInPlace: "host-next-message",
   windowLaunch: "helper",
+  windowClose: "user-agreement",
 });
 
 export const CLAUDE_CODE_HOST = Object.freeze({

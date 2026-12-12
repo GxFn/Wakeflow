@@ -158,14 +158,15 @@ const WINDOW_LAUNCH =
   "session-start record and prints the observation with `desktop.sessionId` (`local_` plus " +
   "the session id) for registration; it waits `--wait <seconds>` (default 120) for the first " +
   "turn and `--wait-session-start <seconds>` (default 30) for the record, refuses " +
-  "`locator-live` while the window's recorded session is still in the sidebar and " +
+  "`locator-live` while a process of the window's recorded session still runs and " +
   "`not-trusted` for a folder without Claude Code's trust record (the refusal's `trustRoot` is " +
   "the folder that needs it: collect the distinct ones, ask the user once, and with their " +
   "agreement run `trust --window <windowId> --user-agreed` once per `trustRoot` and `launch` " +
   "the refused windows again; a user who declines opens that folder in the desktop app or " +
   "runs `claude` there and accepts the trust dialog). After each registration set the session's permission mode " +
   "with the desktop `set_session_permission_mode` tool to the `value` that step of the window's " +
-  "inspect carries, or `launchValues.permissionMode.used` where no step launched it " +
+  "inspect carries, or the `afterTakeover.permissionMode` the launch printed where no step launched it, " +
+  "the inspect's `launchValues.permissionMode.used` when a helper from before the update printed none " +
   "(the app reapplies the folder's remembered mode when it takes the session " +
   "over; the user approves its card once per folder; a configured `bypassPermissions` is set " +
   "as `auto` there, which you tell the user in plain words) and its title with the desktop " +

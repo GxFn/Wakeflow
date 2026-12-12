@@ -839,6 +839,8 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "prints the observation with `desktop.sessionId`",
       "`--wait-session-start <seconds>` (default 30)",
       "After each registration set the session's permission mode with the desktop `set_session_permission_mode` tool to the `value` that step of the window's inspect carries",
+      // 复审 S4 在取值表里的那一句（第二眼）：没有步骤时取启动印出的，更新之前的助手不印时取 inspect 的。
+      "or the `afterTakeover.permissionMode` the launch printed where no step launched it, the inspect's `launchValues.permissionMode.used` when a helper from before the update printed none",
       "the user approves its card once per folder",
       "a configured `bypassPermissions` is set as `auto` there, which you tell the user in plain words",
       "and its title with the desktop `set_session_title` tool",
@@ -1093,6 +1095,9 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "Liveness is a `desktop-sessions` observation you build from the desktop app's session tools",
       "take it with `get_session` and that window's desktop id",
       "A session whose process ended after its turn is still in the sidebar and still present",
+      // 1.4.12 E3c（决定 16）：行带 app 的 state；needs_input 也许也包括侧边聊天里的提问——这是对宿主说明的读法，
+      // 不是观察，桌面一轮之前写"也许"（复审 N9）；这一点 Wakeflow 的工具读不到。
+      "and its `state` when the tool reports one (`needs_input` may also cover a question waiting in that session's side chat)",
       "The helper's `sessions` is only the process view",
       // 1.4.11（H18、L36）：设的是 inspect 步骤带的取值——配置的模式或重开的会话保留下来的更紧的模式；配置的
       // bypassPermissions 在桌面上设 auto 并告诉使用者；没有设推理强度的步骤。
@@ -1105,7 +1110,26 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       // `value`；Controller 退回去设了配置的 auto，使用者选的手动模式没有保留（inspect 的 `launchValues` 写的是
       // 保留）。没有步骤时取 `launchValues.permissionMode.used`，更紧的模式不被配置的取值顶掉。接管之后的强度量到了：
       // app 不保留启动时要的那个（X40）。
-      "Where the launch was not a step of the judgment - the user asked for a fresh session in a window that was fine, so inspect carries no step - the value is `launchValues.permissionMode.used` of the inspect result you piped into `launch`.",
+      // 1.4.12 E3c（X41）：那个取值由助手从交给它的 inspect 结果里取出、印在启动结果里，参考说用印出的那一个。
+      "Where the launch was not a step of the judgment - the user asked for a fresh session in a window that was fine, so inspect carries no step - the value is the `afterTakeover.permissionMode` that `launch` printed from the inspect result you piped into it;",
+      // 复审 S4：更新之前的助手不印 `afterTakeover`；那时取 inspect 结果的 `launchValues.permissionMode.used`（保留
+      // 更紧的模式，H21），不是配置的模式。
+      "when `launch` printed no `afterTakeover` (a helper from before the update), the inspect result's `launchValues.permissionMode.used`. That value is the configured mode",
+      "`afterTakeover.permissionMode` (the mode to set once the app took the session over, from the inspect result piped in)",
+      // 1.4.12 E3c（L04 G1）：宿主工具出错或被拒不是"没有这个会话"——错误在宿主工具的结果里，Wakeflow 看不到，
+      // 只有文字能说：不传 liveness，否则一次失败的调用被分成 absent，接着重开第二个会话、提前释放。
+      "the tool errors or the host refuses it: no `liveness` at all, never `sessions: []` - without a session list nothing can call the session gone.",
+      // 1.4.12 E3c（X32）：auto 模式下归档 / 恢复的第一次回答可能是"带上它引的标签再发一次"（§13.354），照做一次；
+      // 不重试的只是拒绝。答复是 app 的，Wakeflow 的工具结果带不了它。
+      "when it asks to be sent again with a label it quotes, send it once more that way; when the host refuses it, do not retry or look for another way",
+      // 1.4.12 E3c（L04 C1）：助手的守卫只看得见在跑的进程，不是侧栏。
+      "refuses `locator-live` while a process of the window's recorded desktop session still runs",
+      "one after the background session started carries `background` with whether the helper stopped it",
+      // 复审 N3：没停掉时那个后台会话可能还在跑——告诉使用者，不在它上面再开一个；结果与拒绝都一样（第二眼）。
+      "When `background.stopped` is false, in the result as in a refusal, that session may still be running in the background: tell the user, who can stop or archive it in the app, and do not `launch` the window again on top of it.",
+      // 1.4.12 E3c（决定 4）："开着的 pod 里不归档它的窗口"唯一的例外：检出已经没了，使用者同意过。复审 S3：两个
+      // 请使用者的理由都算（持有落地工作的那一个在桌面上也是使用者同意之后关掉）。
+      "The one exception is a window inspect judges `checkout-missing` with `ask-user` (`checkout-missing-window-open` or `checkout-missing-holding-work`): its checkout is already gone, so once the user agreed you archive it, inspect it with its observation and do the steps, which relaunch it.",
       "set it as it stands, never the configured mode in its place and never a mode you work out yourself",
       // 评审 S1：持有认领的窗口也是"正常的窗口"，`replace` 会被 `claim-held` 拒绝——先归档再启动就收不了场。
       "A fresh session the user asks for in a window that is fine and holds no claim (inspect's `claim`) takes the same four after they agree and you have archived the old one (`archive_session`)",

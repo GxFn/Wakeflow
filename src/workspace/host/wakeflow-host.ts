@@ -88,6 +88,12 @@ export interface WakeflowHostTransport extends WakeflowHostTransportData {
    * 给出重开（open-items Y26）。
    */
   readonly windowLaunch: "helper" | "host-tool";
+  /**
+   * 还在的窗口由谁关（1.4.12 E3c，决定 4）：`helper` 是重开的步骤里传输的助手自己关（tmux 关掉窗格）；
+   * `user-agreement` 是只有使用者同意之后 Controller 才关（桌面归档会话要使用者同意），或者 Wakeflow 在这种传输上
+   * 不关窗口。窗口判断在后者上为"检出没了而窗口还在或说不出"先请使用者，关掉之后按不在场的窗口重开。
+   */
+  readonly windowClose: "helper" | "user-agreement";
 }
 
 /** 本宿主的值：数据、每种传输的执行，加与传输无关的渲染器、执行位置与维护能力。 */

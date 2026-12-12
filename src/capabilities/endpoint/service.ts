@@ -57,7 +57,11 @@ import {
   NO_WINDOW_SESSION_FACTS,
   type WindowSessionIndex,
 } from "../../application/observation/window-session-facts.js";
-import { observeWindowDelivery } from "../../application/observation/window-delivery-facts.js";
+import {
+  type EarlierBindingDelivery,
+  observeEarlierBindingDelivery,
+  observeWindowDelivery,
+} from "../../application/observation/window-delivery-facts.js";
 import type { CommandExecution, WakeflowCallerWindow } from "../../kernel/command-shell.js";
 import { fail, failIo, failLockUnavailable, isWakeflowError } from "../../kernel/error.js";
 import {
@@ -1040,6 +1044,7 @@ function nextFor(
   bindings: readonly Readonly<WakeflowWindowHostBinding>[],
   registered: boolean,
   claim: ClaimNextFacts,
+  prepare: Readonly<EarlierBindingDelivery> | null = null,
 ): Readonly<NextProjection> {
   const bound = new Set(bindings.map((entry) => entry.windowId));
   const unregisteredWindowIds = context.windows
@@ -1050,7 +1055,7 @@ function nextFor(
         entry.windowId !== context.window?.windowId,
     )
     .map((entry) => entry.windowId);
-  return deriveEndpointNext({ registered, ...claim, unregisteredWindowIds });
+  return deriveEndpointNext({ registered, ...claim, prepare, unregisteredWindowIds });
 }
 
 /**
@@ -1203,15 +1208,27 @@ function presenceObservationOf(
 /**
  * 这个窗口的状况与唯一的动作（1.4.10 设计 4.2）：与 status 同一个汇集（`assembleWindowFacts`）、同一个判断
  * （`judgeWindow`）。inspect 带了存活观察时由窗口传输端口分类成在场；手里有认领时读这份投递的事实（第 8 行）；
- * 认出调用窗口就是这个窗口时，Controller 重启自己不先确认空闲。
+ * 不持有认领的已登记窗口找它的目标有没有一份签发给先前绑定、准备换得掉的投递（1.4.12 E3c，H40），找到的随判断交回，
+ * `next` 据此点名那个目标；认出调用窗口就是这个窗口时，Controller 重启自己不先确认空闲。
  */
 async function windowJudgmentOf(
   context: EndpointContext,
   loaded: LoadedState,
   windowId: string,
   liveness: LivenessObservation | "unreadable" | null,
-): Promise<Readonly<WindowVerdict>> {
+): Promise<
+  Readonly<{ verdict: Readonly<WindowVerdict>; earlier: Readonly<EarlierBindingDelivery> | null }>
+> {
   const binding = loaded.binding;
+  const earlier =
+    binding === null || loaded.claim !== null
+      ? null
+      : await observeEarlierBindingDelivery({
+          root: context.root,
+          windowId,
+          bindingId: binding.bindingId,
+          signal: context.signal,
+        });
   const index = loaded.sessions.index;
   const started = binding === null ? null : index.runtimeOf(binding.handle.value);
   const stale =
@@ -1224,7 +1241,7 @@ async function windowJudgmentOf(
       sessionStartObserverManifestDigest: started?.manifestDigest ?? null,
       sessionStartArtifactVersion: started?.version ?? null,
     }).status === "stale";
-  return judgeWindow(
+  const verdict = judgeWindow(
     assembleWindowFacts({
       binding: binding === null ? null : { sessionId: binding.handle.value },
       boundSessionIds: boundSessionIdsOf(loaded.bindings),
@@ -1242,11 +1259,13 @@ async function windowJudgmentOf(
               now: loaded.now,
               signal: context.signal,
             }),
+      earlierBindingDelivery: earlier !== null,
       observation: presenceObservationOf(context, loaded, windowId, liveness),
       self: context.caller !== null && context.caller.windowId === context.window?.windowId,
       transport: context.host.transport,
     }),
   );
+  return Object.freeze({ verdict, earlier });
 }
 
 /**
@@ -1268,7 +1287,12 @@ async function inspectionResult(
   if (context.window === null || context.intent === null) {
     fail("not-found", "window-unknown", "$request.windowId");
   }
-  const judgment = await windowJudgmentOf(context, loaded, context.window.windowId, liveness);
+  const { verdict: judgment, earlier } = await windowJudgmentOf(
+    context,
+    loaded,
+    context.window.windowId,
+    liveness,
+  );
   const launchValues = resolvedLaunchValuesOf(context, loaded.sessionChoices);
   return {
     kind: "WakeflowWindowBindingInspection",
@@ -1325,6 +1349,7 @@ async function inspectionResult(
       loaded.bindings,
       loaded.binding !== null,
       claimNextFacts(loaded, judgment),
+      judgment.action === "prepare-delivery" ? earlier : null,
     ),
   };
 }

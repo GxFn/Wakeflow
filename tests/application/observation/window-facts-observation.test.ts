@@ -30,6 +30,7 @@ const TMUX: Readonly<WindowTransportFacts> = Object.freeze({
   sessionEndMeansGone: true,
   restartInPlace: "helper",
   windowLaunch: "helper",
+  windowClose: "helper",
 });
 const BOUND = "aaaaaaaa-1111-4111-8111-111111111111";
 const SUCCESSOR = "bbbbbbbb-2222-4222-8222-222222222222";
@@ -82,6 +83,7 @@ function verdictOf(
       checkout: { checkout: "not-applicable", checkoutBranch: "unknown" },
       claimHeld: false,
       delivery: null,
+      earlierBindingDelivery: false,
       observation,
       self: false,
       transport: TMUX,

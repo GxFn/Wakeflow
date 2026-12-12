@@ -176,9 +176,15 @@ test("1.4.11 批 B7a：过期而持有已落地投递的窗口、强制释放与
       // 1.4.12 E3b：检出没了而持有认领，先看投递；没记下发送才撤回，发出去了、落地了或读不出请使用者，说明出路。
       `${action("withdraw-delivery-and-launch")} when no send of its delivery is recorded - record the attempt as it went (\`failed-before-send\` comes back \`rejected-before-send\`; \`sent\` comes back \`indeterminate\` and keeps the claim)`,
       `${action("ask-user")} (${askReason("checkout-missing-holding-work")}) when it was sent, landed or cannot be read - the work may live in that session, so the user cancels the Demand or lets you close the window; then inspect it with a fresh observation, and it is judged gone`,
+      // 1.4.12 E3c（决定 4）：只有使用者同意才关得掉还在的窗口的传输上，重开与撤回换成请使用者；复审 N11：知道
+      // prompt 没发出去时先记下发送前被拒（桌面撤回那一遍的路）。
+      `Where only the user can agree to close a window that is still open, its relaunch or withdrawal is ${action("ask-user")} (${askReason("checkout-missing-window-open")}) instead: when you know its prompt was never sent, record \`failed-before-send\` first; close it once they agree, then inspect it with a fresh observation`,
       "a recorded outcome that keeps the claim ends the steps there: inspect the window again",
-      // 登记簿 H40 还没做（1.4.12 E3b 放下的那一项）：重开的步骤停在换绑之后时，status 仍点名旧投递，先准备。
-      "if the steps stop after the window was replaced, prepare the target first: status still names the old delivery",
+      // 1.4.12 E3c（H40）：步骤停在换绑之后、重新准备之前，判断给重新准备；没有认领时目标由 inspect 的 next 点名。
+      `${action("none")}; ${action("prepare-delivery")} when it holds no claim and its target still waits on a delivery issued to the window's earlier binding - steps that stopped after the window was replaced`,
+      // 复审 N7：与 `binding-changed` 的指引一致——不是照判断的步骤换绑、而投递落地了或说不定时，先问使用者。
+      "when it was replaced other than by the steps an inspection gave and that delivery landed or stayed indeterminate, ask the user first whether the earlier conversation is gone",
+      "or for the target inspect's `next.subject` names when there is no claim",
       // 准备投递只拒绝换了对话的窗口，不看过期（V7 L12 G1）。
       "`wakeflow_prepare_delivery` does not check this: look for the target's `windowId` among the stale windows of the status you read for that step",
       // self 与 replace 之后的定位器还是旧标识（V2 L03 C2）。

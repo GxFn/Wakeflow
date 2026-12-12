@@ -25,6 +25,7 @@ import type {
  *   那份信封，旧围栏随之作废。
  * - 窗口还在、投递还没发送又要重开（检出没了）：不释放认领（活着的窗口拒绝），先记下那次投递的结局——发送前被拒放掉
  *   认领——再照没有认领时重开并换绑、重新准备。记录必须在换绑之前：换过绑之后记结局被拒为 binding-changed。
+ * - 这些步骤在换绑之后、重新准备之前停下（1.4.12 E3c，H40）：再判断时只剩重新准备这一步，两种传输一样。
  * - "请使用者"只有原因，没有可运行的；等这一轮结束与不用动都没有步骤。
  */
 
@@ -95,10 +96,13 @@ function withdrawingDelivery(launch: StepRenderer): StepRenderer {
 
 // ---- tmux ----------------------------------------------------------------------
 
-/** 在新窗格里恢复绑定的会话，记下新位置并打标识。 */
+/**
+ * 在新窗格里恢复绑定的会话，记下新位置并打标识。与开窗口等一样久（L03 E1）：worktree pod 的窗口续上之后要等它的
+ * 开始记录才读得出检出；等不到时再跑一次同一个 resume，它收养那个窗格、不再起进程。
+ */
 const tmuxRecover: StepRenderer = (input) =>
   Object.freeze([
-    helper("resume", windowArguments(input), "inspect-result"),
+    helper("resume", [...windowArguments(input), "--wait", "60"], "inspect-result"),
     registration("relocate", "helper-output"),
     helper("mark", windowArguments(input), null),
   ]);
@@ -120,6 +124,7 @@ const TMUX_STEPS: Readonly<Record<WakeflowWindowAction, StepRenderer>> = Object.
   "launch-and-bind": tmuxLaunch,
   "release-claim-and-launch": releasingClaim(tmuxLaunch),
   "withdraw-delivery-and-launch": withdrawingDelivery(tmuxLaunch),
+  "prepare-delivery": () => Object.freeze([PREPARE_AGAIN]),
   "adopt-session": (input) =>
     Object.freeze([
       helper("rebind", windowArguments(input), "inspect-result"),
@@ -190,6 +195,7 @@ const DESKTOP_STEPS: Readonly<Record<WakeflowWindowAction, StepRenderer>> = Obje
   "launch-and-bind": desktopLaunch,
   "release-claim-and-launch": releasingClaim(desktopLaunch),
   "withdraw-delivery-and-launch": withdrawingDelivery(desktopLaunch),
+  "prepare-delivery": () => Object.freeze([PREPARE_AGAIN]),
   // 清空之后认下接替的会话（X37）：桌面 id 不变，助手的 `rebind` 按 hook 记录取新会话，`replace` 登记。
   "adopt-session": (input) =>
     Object.freeze([

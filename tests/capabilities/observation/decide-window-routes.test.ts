@@ -2,6 +2,8 @@ import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  controllerLaunchWindows,
+  demandRouteNext,
   deriveNextActions,
   type NextActionInput,
   nextFromActions,
@@ -14,7 +16,7 @@ import {
   type WindowRouteInput,
 } from "../../../src/capabilities/observation/decide.js";
 import { WAKEFLOW_WINDOW_ACTIONS } from "../../../src/contracts/vocabulary/wakeflow-window-judgment.js";
-import { NEXT_FRONTIER_TABLE } from "../../../src/kernel/next-projection.js";
+import { NEXT_FRONTIER_TABLE, nextAt } from "../../../src/kernel/next-projection.js";
 
 /**
  * 级别 0（纯逻辑）：status 的窗口路线在 1.4.10 批 1 多出的两样（open-items Y26、故障表 R1）。记录说明已经不在的
@@ -26,6 +28,9 @@ import { NEXT_FRONTIER_TABLE } from "../../../src/kernel/next-projection.js";
  *
  * 1.4.12 批 E2a（G20 即 L12 D4，L12 E1）：路线跟随判断的动作，每种动作一行——请使用者的归使用者、不带工具，要先
  * 放掉认领的是认领恢复；不在场的窗口没有在跑的服务，不出汇总项，不持有认领时排在 Demand 前沿之后。
+ *
+ * 1.4.12 批 E3c（H40，复审 S1）：带 demandId 的 `next` 在这个 Demand 的一个目标的窗口换绑之后还没重新准备时是那个
+ * 目标的准备；别的输入下与此前逐字节相同——用整个输入空间比，不靠举例。被打断的事务在整个空间里都先于它（第二眼 2）。
  */
 
 const BASE: NextActionInput = Object.freeze<NextActionInput>({
@@ -207,6 +212,21 @@ test("路线跟随判断的动作，每种动作一行：请使用者的归使�
     owners([route("w", "checkout-missing", "withdraw-delivery-and-launch", { claimHeld: true })]),
     [["controller", "wakeflow_record_delivery_outcome", WINDOW_LAUNCH]],
   );
+  // 换绑之后还没重新准备（1.4.12 E3c，H40）：开窗口那串步骤的最后一步，点名准备投递的工具；排在 Demand 前沿之前
+  // （那里点名的是旧投递），不算 Controller 开窗口的窗口。
+  deepEqual(owners([route("w", "replaced", "prepare-delivery")]), [
+    ["controller", "wakeflow_prepare_delivery", WINDOW_LAUNCH],
+  ]);
+  deepEqual(
+    deriveNextActions({ ...BASE, windowRoutes: [route("w", "replaced", "prepare-delivery")] })
+      .slice(0, 2)
+      .map((action) => [action.reason, action.subject]),
+    [
+      [WINDOW_LAUNCH, "w"],
+      ["implementation-task-planning", "demand-1"],
+    ],
+  );
+  deepEqual(controllerLaunchWindows([route("w", "replaced", "prepare-delivery")]), []);
   // 回到原来的对话（带不带继续的那一句）：Controller 的事，不带工具。
   for (const action of ["return-to-session", "return-to-session-quietly"] as const) {
     deepEqual(owners([route("w", "cleared", action, { claimHeld: true })]), [
@@ -218,5 +238,87 @@ test("路线跟随判断的动作，每种动作一行：请使用者的归使�
     deepEqual(owners([route("w", "stale", action)]), [["user", null, "requirement-authoring"]]);
   }
   // 每种动作都有一行（表是闭合的）：新动作不加一行就过不了类型检查，这里只确认行数。
-  equal(WAKEFLOW_WINDOW_ACTIONS.length, 13);
+  equal(WAKEFLOW_WINDOW_ACTIONS.length, 14);
+});
+
+test("带 demandId 的 next：这个 Demand 有换绑之后还没重新准备的窗口时是那个目标的准备（windowId 最小的那个），别的输入一律原样返回同一个对象；被打断的事务先于一切（H40，复审 S1，第二眼 2）", () => {
+  const before = nextAt("implementation-host-effect-execution", {
+    subject: { demandId: "demand-1", streamRevision: 4, targetTaskId: "t-old" },
+  });
+  const recovered = nextAt("demand-recovery", { tool: "wakeflow_continue_demand" });
+  const prepareOf = (demandId: string, targetTaskId: string) => ({
+    demandId,
+    streamRevision: 5,
+    targetTaskId,
+    workType: "implementation" as const,
+  });
+  const conditions: WindowRouteInput["condition"][] = [
+    "absent",
+    "checkout-missing",
+    "replaced",
+    "cleared",
+    "switched",
+    "stale",
+  ];
+  const prepares = [undefined, null, prepareOf("demand-1", "t-a"), prepareOf("demand-2", "t-b")];
+  const singles = conditions.flatMap((condition) =>
+    WAKEFLOW_WINDOW_ACTIONS.flatMap((action) =>
+      prepares.flatMap((prepare) =>
+        [false, true].map((claimHeld) =>
+          route("w", condition, action, {
+            claimHeld,
+            ...(prepare === undefined ? {} : { prepare }),
+          }),
+        ),
+      ),
+    ),
+  );
+  const names = (window: WindowRouteInput) =>
+    window.condition === "replaced" && window.prepare?.demandId === "demand-1";
+  const others = singles.map((window) => ({ ...window, windowId: "v" }));
+  // 一个窗口与两个窗口的每一种组合：没有名下的 `replaced` 窗口时返回的就是传进去的那个对象。
+  let unchanged = 0;
+  let moved = 0;
+  for (const first of singles) {
+    for (const second of [null, ...others]) {
+      const windows = second === null ? [first] : [first, second];
+      equal(demandRouteNext(recovered, before, windows, "demand-1"), recovered);
+      const next = demandRouteNext(null, before, windows, "demand-1");
+      if (!windows.some(names)) {
+        equal(next, before);
+        unchanged += 1;
+        continue;
+      }
+      // 名下的窗口有两个时取 windowId 最小的（"v" 在 "w" 之前）。
+      const named = [...windows].filter(names).sort((a, b) => a.windowId.localeCompare(b.windowId));
+      deepEqual(
+        next,
+        nextAt("implementation-delivery-planning", {
+          subject: {
+            demandId: "demand-1",
+            streamRevision: 5,
+            targetTaskId: named[0]?.prepare?.targetTaskId ?? "",
+          },
+        }),
+      );
+      moved += 1;
+    }
+  }
+  // 672 个单窗口，672 × 673 种组合；名下的单窗口是 `replaced` × 14 种动作 × 认领两种 = 28 个。
+  equal(singles.length, 672);
+  deepEqual([unchanged, moved], [415_380, 36_876]);
+  // 测试目标是测试的准备前沿。
+  deepEqual(
+    demandRouteNext(
+      null,
+      before,
+      [
+        route("w", "replaced", "prepare-delivery", {
+          prepare: { ...prepareOf("demand-1", "t-t"), workType: "test" },
+        }),
+      ],
+      "demand-1",
+    )?.frontier,
+    "test-delivery-planning",
+  );
 });

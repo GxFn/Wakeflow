@@ -70,3 +70,28 @@ test("deriveEndpointNext：本窗口未登记先登记；认领恢复先于登�
     blockers: [OTHER_WINDOW],
   });
 });
+
+test("deriveEndpointNext：判断是重新准备时指向那个目标的准备前沿，带着准备要的标识（1.4.12 E3c，H40），先于登记 pod 内其余窗口", () => {
+  const prepare = {
+    demandId: "demand-1",
+    streamRevision: 7,
+    targetTaskId: "target-1",
+    workType: "test" as const,
+  };
+  deepEqual(deriveEndpointNext(input({ prepare, unregisteredWindowIds: [OTHER_WINDOW] })), {
+    frontier: "test-delivery-planning",
+    owner: "controller",
+    suggestedTool: "wakeflow_prepare_delivery",
+    blockers: [],
+    subject: { demandId: "demand-1", streamRevision: 7, targetTaskId: "target-1" },
+  });
+  deepEqual(
+    deriveEndpointNext(input({ prepare: { ...prepare, workType: "implementation" } })).frontier,
+    "implementation-delivery-planning",
+  );
+  // 本窗口没登记先登记（这时判断不会是重新准备）。
+  deepEqual(
+    deriveEndpointNext(input({ registered: false, prepare })).frontier,
+    "window-registration",
+  );
+});

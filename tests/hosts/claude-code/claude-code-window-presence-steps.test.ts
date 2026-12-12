@@ -284,13 +284,14 @@ const W = `--window ${WINDOW}`;
 test("tmux 的步骤：每一个动作照助手今天接受的子命令与参数写，与记下结果的登记操作交错", () => {
   const expected: Readonly<Record<(typeof WAKEFLOW_WINDOW_ACTIONS)[number], readonly Brief[]>> = {
     "ask-user": ["ask:dialog"],
+    // 恢复与开窗口等一样久（1.4.12 E3c，L03 E1）：worktree 窗口续上之后要等它的开始记录。
     "recover-session": [
-      `helper resume ${W} <inspect`,
+      `helper resume ${W} --wait 60 <inspect`,
       "register:relocate <helper-output",
       `helper mark ${W}`,
     ],
     "recover-session-and-continue": [
-      `helper resume ${W} <inspect`,
+      `helper resume ${W} --wait 60 <inspect`,
       "register:relocate <helper-output",
       `helper mark ${W}`,
       `helper nudge ${W}`,
@@ -318,6 +319,8 @@ test("tmux 的步骤：每一个动作照助手今天接受的子命令与参数
       `helper mark ${W}`,
       "tool:wakeflow_prepare_delivery",
     ],
+    // 换绑之后、重新准备之前停下的步骤（1.4.12 E3c，H40）：只剩重新准备。
+    "prepare-delivery": ["tool:wakeflow_prepare_delivery"],
     "adopt-session": [
       `helper rebind ${W} <inspect`,
       "register:replace <helper-output",
@@ -369,6 +372,7 @@ test("桌面的步骤（1.4.10）：助手有 launch、清空之后的 rebind �
       ...launch,
       "tool:wakeflow_prepare_delivery",
     ],
+    "prepare-delivery": ["tool:wakeflow_prepare_delivery"],
     "adopt-session": [`helper rebind ${W} <inspect`, "register:replace <helper-output"],
     "return-to-session": [],
     "return-to-session-quietly": [],

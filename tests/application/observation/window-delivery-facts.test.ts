@@ -3,7 +3,10 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { observeWindowDelivery } from "../../../src/application/observation/window-delivery-facts.js";
+import {
+  earlierBindingDeliveryOfAggregate,
+  observeWindowDelivery,
+} from "../../../src/application/observation/window-delivery-facts.js";
 import { WINDOW_STALL_QUIET_MILLISECONDS } from "../../../src/application/observation/window-judgment.js";
 import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
 import { createWakeflowDurableId } from "../../../src/contracts/identity/wakeflow-durable-id.js";
@@ -11,6 +14,14 @@ import { computeSha256Digest } from "../../../src/foundation/crypto/sha256.js";
 import { encodeUtf8 } from "../../../src/foundation/text/utf8.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { inspectWorkClaim } from "../../../src/governance/delivery/work-claims.js";
+import type { DemandEventSourcingAggregate } from "../../../src/governance/demand/event-sourcing/demand-event-sourcing-aggregate.js";
+import {
+  prepareDeliveryInDemandAggregateState,
+  recordDeliveryOutcomeInDemandAggregateState,
+} from "../../../src/governance/demand/model/demand-aggregate-state-delivery.js";
+import { planTargetTaskInDemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state-lifecycle.js";
+import type { DemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state-model.js";
+import { createInitialDemandAggregateState } from "../../../src/governance/demand/model/demand-aggregate-state-wire.js";
 import {
   hostHelperObservationsRootRef,
   hostHookObservationsRootRef,
@@ -24,6 +35,17 @@ import {
   recordFixtureDeliveryOutcome,
   replaceFixtureWindowRoute,
 } from "../../governance/delivery/delivery-workspace.fixture.js";
+import {
+  createDeliveryEnvelopeFixture,
+  createDeliveryOutcomeFixture,
+  createWorkClaimFixture,
+  DELIVERY_BINDING_ID,
+} from "../../governance/delivery/delivery-records.fixture.js";
+import {
+  createTaskPackageFixture,
+  TASKING_AUTHORITY_DIGEST,
+  TASKING_DEMAND_ID,
+} from "../../governance/tasking/task-package.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import { CODEX_TEST_HOST_RUNTIME } from "../../support/host-runtimes.js";
 import { DISPOSABLE_WORKSPACE_DURABILITY } from "../../support/prepared-workspace.js";
@@ -259,4 +281,43 @@ test("推过几次只数三行放过的：别的窗口的推送记录不认、�
   } finally {
     await cleanupDeliveryWorkspaceFixture(fixture);
   }
+});
+
+test("换绑之后等新信封的目标经 Demand 自己的读：说不定的投递也找得到，绑定没换找不到；结束了的 Demand 没有（1.4.12 E3c，第二评审 T3 与第二眼）", () => {
+  const claim = createWorkClaimFixture();
+  const envelope = createDeliveryEnvelopeFixture({ claim });
+  const planned = planTargetTaskInDemandAggregateState(
+    createInitialDemandAggregateState(TASKING_DEMAND_ID, TASKING_AUTHORITY_DIGEST),
+    createTaskPackageFixture(),
+  );
+  const indeterminate = recordDeliveryOutcomeInDemandAggregateState(
+    prepareDeliveryInDemandAggregateState(planned, envelope),
+    createDeliveryOutcomeFixture({
+      claim,
+      envelope,
+      disposition: "indeterminate",
+      readbackStatus: "unavailable",
+    }),
+  );
+  const target = indeterminate.targetTasks[0];
+  if (target?.phase !== "host-effect-indeterminate") throw new Error("Expected indeterminate.");
+  const of = (state: Readonly<DemandAggregateState>, bindingId: string) =>
+    earlierBindingDeliveryOfAggregate(
+      {
+        demandId: TASKING_DEMAND_ID,
+        streamRevision: 4,
+        state,
+      } as unknown as DemandEventSourcingAggregate,
+      target.windowId,
+      bindingId,
+    );
+  const rebound = "window_binding_92929292-9292-4292-8292-929292929292";
+  deepEqual(JSON.parse(JSON.stringify(of(indeterminate, rebound))), {
+    demandId: TASKING_DEMAND_ID,
+    streamRevision: 4,
+    targetTaskId: target.targetTaskId,
+    workType: "implementation",
+  });
+  equal(of(indeterminate, DELIVERY_BINDING_ID), null);
+  equal(of({ ...indeterminate, lifecycle: "completed" }, rebound), null);
 });

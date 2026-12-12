@@ -935,13 +935,24 @@ test("launch refuses each failure of the three steps with a stable code and neve
   equal(calls().includes("claude agents"), false);
   clearMarker(current, "bg-garbled");
 
-  // 清单里没有这个 id：等到 --wait 用完仍未出现。
+  // 清单里没有这个 id：等到 --wait 用完仍未出现；后台作业已经起来，尽力停掉它并说停了（1.4.12 E3c，L04 G4）。
   resetLog(current);
   setAgents(current, [interactiveRow(CONTROLLER_SESSION_ID, "busy")]);
   const unlisted = launch(current, intent, ["--wait", "0"]);
   equal(unlisted.json.reason, "launch-session-unlisted");
   equal(unlisted.json.id, SHORT_ID);
-  equal(calls().includes("claude stop"), false);
+  deepEqual(unlisted.json.background, { id: SHORT_ID, stopped: true });
+  deepEqual(calls(), ["ps", "claude --bg", "claude agents", "claude stop"]);
+
+  // 行出现了而读不出会话 id（不是 uuid，短 id 也不是）：同样拒绝 launch-session-unlisted（`field: "sessionId"`），
+  // 起来了的后台作业尽力停掉（1.4.12 E3c，复审 N8）。
+  resetLog(current);
+  setAgents(current, [backgroundRow("running", "not-a-session-id")]);
+  const idless = launch(current, intent);
+  equal(idless.json.reason, "launch-session-unlisted");
+  equal(idless.json.field, "sessionId");
+  deepEqual(idless.json.background, { id: SHORT_ID, stopped: true });
+  deepEqual(calls(), ["ps", "claude --bg", "claude agents", "claude stop"]);
 
   // 首回合超时：尽力 stop 掉后台会话后拒绝，不进入 --desktop。
   resetLog(current);
@@ -963,13 +974,14 @@ test("launch refuses each failure of the three steps with a stable code and neve
   equal(firstTurnFailed.json.state, "failed");
   deepEqual(calls(), ["ps", "claude --bg", "claude agents"]);
 
-  // agents 本身不可用：拒绝，带有界 detail。
+  // agents 本身不可用：拒绝，带有界 detail；起来了的后台作业同样尽力停掉（L04 G4）。
   resetLog(current);
   setAgents(current, [backgroundRow("done")]);
   marker(current, "agents-fail");
   const agentsFailed = launch(current, intent);
   equal(agentsFailed.json.reason, "agents-unavailable");
   equal(agentsFailed.json.detail, "stub: agents failed");
+  deepEqual(agentsFailed.json.background, { id: SHORT_ID, stopped: true });
   clearMarker(current, "agents-fail");
 
   // --desktop 说 app 不在运行 / 未登录：desktop-unavailable（resume 阶段），后台会话已 stop、对话保留。
@@ -1027,6 +1039,60 @@ test("launch refuses each failure of the three steps with a stable code and neve
   equal(stopFailed.status, 0, JSON.stringify(stopFailed.json));
   deepEqual(stopFailed.json.background, { id: SHORT_ID, firstTurn: "done", stopped: false });
   clearMarker(current, "stop-fail");
+});
+
+test("后台作业起来之后清单读不成 JSON（1.4.12 E3c，L04 G4）：拒绝 agents-json-invalid 之前尽力停掉那个作业，拒绝说停没停，不进入 --desktop", async (t) => {
+  const current = await fixture(t);
+  const intent = launchIntent("Product A", "../ProductA");
+  writeFileSync(path.join(current.state, "agents.json"), "agents: not json");
+  const refused = launch(current, intent);
+  equal(refused.status, 1);
+  equal(refused.json.reason, "agents-json-invalid");
+  deepEqual(refused.json.background, { id: SHORT_ID, stopped: true });
+  equal(existsSync(path.join(current.state, `stopped-${SHORT_ID}`)), true);
+  deepEqual(
+    callLog(current).map((entry) => entry.slice(0, 2).join(" ")),
+    ["ps -axo", "claude --bg", "claude agents", "claude stop"],
+  );
+  // 停也失败了：照实说没停。
+  resetLog(current);
+  marker(current, "stop-fail");
+  const unstopped = launch(current, intent);
+  equal(unstopped.json.reason, "agents-json-invalid");
+  deepEqual(unstopped.json.background, { id: SHORT_ID, stopped: false });
+});
+
+test("launch 印出接管之后要设的权限模式（1.4.12 E3c，X41）：交来的 inspect 结果解析出的 launchValues.permissionMode.used；只交意图时取意图里的 --permission-mode；都没有时为 null", async (t) => {
+  const current = await fixture(t);
+  const intent = launchIntent("Product A", "../ProductA");
+  const piped = runHelper(current, ["launch", "--window", PRODUCT_WINDOW_ID, "--wait", "1"], {
+    input: JSON.stringify({
+      kind: "WakeflowWindowBindingInspection",
+      windowId: PRODUCT_WINDOW_ID,
+      launchIntent: intent,
+      launchValues: {
+        permissionMode: {
+          configured: "auto",
+          observed: "default",
+          used: "default",
+          source: "session",
+        },
+        effort: { configured: "xhigh", observed: null, used: "xhigh", source: "configured" },
+      },
+    }),
+    env: { WAKEFLOW_STUB_HOOKS: current.hooks },
+  });
+  equal(piped.status, 0, JSON.stringify(piped.json));
+  deepEqual(piped.json.afterTakeover, { permissionMode: "default" });
+  equal((piped.json.writeDeny as { afterTakeover?: unknown }).afterTakeover, "not-carried");
+  const bare = launch(current, intent);
+  deepEqual(bare.json.afterTakeover, { permissionMode: "auto" });
+  const execution = intent.execution as { arguments: string[] };
+  const withoutMode = launch(current, {
+    ...intent,
+    execution: { ...execution, arguments: execution.arguments.slice(2) },
+  });
+  deepEqual(withoutMode.json.afterTakeover, { permissionMode: null });
 });
 
 test("launch refuses malformed or forbidden intents before touching any host command, and the prompt-position self-check holds", async (t) => {
@@ -1223,7 +1289,7 @@ test("launch admits only a configured window with its configured role and only t
   onlyLanding(productSecondSuccessor, "product window cleared twice");
 });
 
-test("launch refuses while the window's desktop session is still listed, unless forced（locator-live）", async (t) => {
+test("launch refuses while a process of the window's desktop session is still running, unless forced（locator-live）", async (t) => {
   const current = await fixture(t);
   writeLocator(current, PRODUCT_WINDOW_ID, SESSION_ID);
   setAgents(current, [backgroundRow("done"), interactiveRow(SESSION_ID, "idle", "Product A", 777)]);
@@ -1236,7 +1302,8 @@ test("launch refuses while the window's desktop session is still listed, unless 
     callLog(current).map((entry) => entry.slice(0, 2)),
     [["claude", "agents"]],
   );
-  // 会话已不在侧栏（归档或删除）：照常开。
+  // 会话没有进程在跑（一轮结束之后进程退出，或归档、删除）：照常开——助手看不见侧栏，侧栏里还在的窗口由判断先问
+  // （1.4.12 E3c）。
   resetLog(current);
   setAgents(current, [backgroundRow("done")]);
   const gone = launch(current, launchIntent("Product A", "../ProductA"));
@@ -1823,8 +1890,43 @@ test("a hung host command is refused as host-command-timeout instead of being re
     "the refusal arrives at the timeout, not after the stub's 30 s sleep",
   );
   equal(
-    callLog(current).some((entry) => entry[1] === "--desktop" || entry[1] === "stop"),
+    callLog(current).some((entry) => entry[1] === "--desktop"),
     false,
+  );
+  // 后台作业已经起来：拒绝之前尽力停掉它（1.4.12 E3c，L04 G4）。
+  deepEqual(run.json.background, { id: SHORT_ID, stopped: true });
+});
+
+test("a hung `claude stop` does not replace the refusal it cleans up after: the original reason stays and `background.stopped` is false; after a done first turn it still refuses host-command-timeout and reopens nothing（1.4.12 E3c，复审 N2，第二眼 1）", async (t) => {
+  if (loadSensitive(t, "real stub subprocess timing: the hung stop must be the one that times out"))
+    return;
+  const current = await fixture(t);
+  const intent = launchIntent("Product A", "../ProductA");
+  const env = { WAKEFLOW_STUB_HANG: "stop", WAKEFLOW_DESKTOP_COMMAND_TIMEOUT_MS: "3000" };
+  const started = Date.now();
+  writeFileSync(path.join(current.state, "agents.json"), "agents: not json");
+  const invalid = launch(current, intent, [], { env });
+  equal(invalid.json.reason, "agents-json-invalid");
+  deepEqual(invalid.json.background, { id: SHORT_ID, stopped: false });
+  // 首回合超时那一支自己停：停不了时照实说，提示不说"停掉了"，也不让再开一个压在它上面。
+  setAgents(current, [backgroundRow("running")]);
+  const timeout = launch(current, intent, ["--wait", "0"], { env });
+  equal(timeout.json.reason, "launch-first-turn-timeout");
+  deepEqual(timeout.json.background, { id: SHORT_ID, stopped: false });
+  equal(String(timeout.json.hint).includes("was stopped"), false);
+  match(String(timeout.json.hint), /do not launch again on top of it/);
+  // 首回合做完、stop 挂住：成功路径不吞挂住，照旧拒绝 host-command-timeout，不在还在跑的作业上重开（第二眼 1）。
+  setAgents(current, [backgroundRow("done")]);
+  const hung = launch(current, intent, [], { env });
+  equal(hung.json.reason, "host-command-timeout");
+  equal(hung.json.subcommand, "stop");
+  equal(
+    callLog(current).some((entry) => entry.includes("--desktop") && entry.includes("--resume")),
+    false,
+  );
+  ok(
+    Date.now() - started < 30_000,
+    "each refusal arrives at the stop's timeout, not after the stub's 30 s sleep",
   );
 });
 

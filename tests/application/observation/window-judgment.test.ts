@@ -45,6 +45,7 @@ const TMUX: Readonly<WindowTransportFacts> = Object.freeze({
   sessionEndMeansGone: true,
   restartInPlace: "helper",
   windowLaunch: "helper",
+  windowClose: "helper",
 });
 
 /** 一个已登记、在场说不定、什么都正常的 tmux 窗口；每个用例只改它要的那几项。 */
@@ -62,20 +63,30 @@ const NOMINAL: Readonly<WindowFacts> = Object.freeze<WindowFacts>({
   checkoutBranch: "unknown",
   claimHeld: false,
   delivery: null,
-  transport: { restartInPlace: "helper", windowLaunch: "helper", clearedSessionReturn: "helper" },
+  earlierBindingDelivery: false,
+  transport: {
+    restartInPlace: "helper",
+    windowLaunch: "helper",
+    windowClose: "helper",
+    clearedSessionReturn: "helper",
+  },
 });
 
-/** 桌面的三条判断事实（宿主下一条消息换代、助手开窗口、没有量过回到被清空的对话的办法）。 */
+/**
+ * 桌面的四条判断事实（宿主下一条消息换代、助手开窗口、归档要使用者同意、没有量过回到被清空的对话的办法）。
+ */
 const DESKTOP_JUDGMENT_TRANSPORT = Object.freeze({
   restartInPlace: "host-next-message",
   windowLaunch: "helper",
+  windowClose: "user-agreement",
   clearedSessionReturn: "none",
 } as const);
 
-/** Codex 的三条：全部关掉。 */
+/** Codex 的四条：全部关掉。 */
 const CODEX_JUDGMENT_TRANSPORT = Object.freeze({
   restartInPlace: "none",
   windowLaunch: "host-tool",
+  windowClose: "user-agreement",
   clearedSessionReturn: "none",
 } as const);
 
@@ -171,6 +182,30 @@ test("表的每一行：状况与没有认领、手里有认领时的动作（�
     [
       "4 checkout missing, branch still there",
       { checkout: "missing", checkoutBranch: "present" },
+      ["checkout-missing", "ask-user", "checkout-branch-exists"],
+      ["checkout-missing", "ask-user", "checkout-branch-exists"],
+    ],
+    // 助手关不掉还在的窗口（桌面归档要使用者同意）：先请使用者同意关掉；持有落地了的活照旧（1.4.12 E3c，决定 4）。
+    [
+      "4 checkout missing, branch gone, the window is closed only with the user's agreement",
+      { checkout: "missing", checkoutBranch: "absent", transport: DESKTOP_JUDGMENT_TRANSPORT },
+      ["checkout-missing", "ask-user", "checkout-missing-window-open"],
+      ["checkout-missing", "ask-user", "checkout-missing-holding-work"],
+    ],
+    [
+      "4 checkout missing, branch gone, not landed, the window is closed only with the user's agreement",
+      {
+        checkout: "missing",
+        checkoutBranch: "absent",
+        delivery: NOT_LANDED,
+        transport: DESKTOP_JUDGMENT_TRANSPORT,
+      },
+      ["checkout-missing", "ask-user", "checkout-missing-window-open"],
+      ["checkout-missing", "ask-user", "checkout-missing-window-open"],
+    ],
+    [
+      "4 checkout missing, branch still there, the window is closed only with the user's agreement",
+      { checkout: "missing", checkoutBranch: "present", transport: DESKTOP_JUDGMENT_TRANSPORT },
       ["checkout-missing", "ask-user", "checkout-branch-exists"],
       ["checkout-missing", "ask-user", "checkout-branch-exists"],
     ],
@@ -728,6 +763,7 @@ function source(
     checkout: { checkout: "not-applicable", checkoutBranch: "unknown" },
     claimHeld: false,
     delivery: null,
+    earlierBindingDelivery: false,
     observation: null,
     self: false,
     transport: TMUX,
@@ -885,6 +921,66 @@ test("汇集：没有登记、登记表读不出时没有会话事实；版本�
   equal(assembleWindowFacts(source([], { binding: "unobserved" })).binding, "unobserved");
 });
 
+test("换绑之后还没重新准备（1.4.12 E3c，H40）：没有别的事的窗口只差重新准备；窗口不在、等着使用者、版本旧了、被清空时先做那些；持有认领时不成立；汇集只给已登记、不持有认领的窗口", () => {
+  const waits = { earlierBindingDelivery: true } as const;
+  // status 与只凭记录的 inspect（在场说不定）、带观察而空闲或在忙的 inspect：都是重新准备。
+  deepEqual(verdict(waits), ["nominal", "prepare-delivery", null]);
+  deepEqual(verdict({ ...waits, presence: present("idle") }), [
+    "nominal",
+    "prepare-delivery",
+    null,
+  ]);
+  deepEqual(verdict({ ...waits, presence: present("working") }), [
+    "nominal",
+    "prepare-delivery",
+    null,
+  ]);
+  // 先做窗口自己的事；做完再判断才到这里。
+  deepEqual(verdict({ ...waits, presence: ABSENT_GONE }), [
+    "absent-not-resumable",
+    "launch-and-bind",
+    null,
+  ]);
+  deepEqual(verdict({ ...waits, presence: ABSENT_RESUMABLE }), [
+    "absent-resumable",
+    "recover-session",
+    null,
+  ]);
+  deepEqual(verdict({ ...waits, presence: present("dialog") }), [
+    "awaiting-user",
+    "ask-user",
+    "dialog",
+  ]);
+  deepEqual(verdict({ ...waits, stale: true, presence: present("idle") }), [
+    "stale",
+    "restart-in-place",
+    null,
+  ]);
+  deepEqual(verdict({ ...waits, cleared: true }), ["cleared", "adopt-session", null]);
+  // 桌面上版本旧了而没有在做的活：与不过期的窗口一样判断，下一条消息（就是这份投递）让 app 换代。
+  deepEqual(
+    verdict({
+      ...waits,
+      stale: true,
+      presence: present("idle"),
+      transport: DESKTOP_JUDGMENT_TRANSPORT,
+    }),
+    ["nominal", "prepare-delivery", null],
+  );
+  // 认领在手（另一份投递占着窗口）：不重新准备这一份。
+  deepEqual(verdict({ ...waits, claimHeld: true }), ["nominal", "none", null]);
+  // 汇集：没有绑定或持有认领时这件事不成立。
+  equal(assembleWindowFacts(source([STARTED], waits)).earlierBindingDelivery, true);
+  equal(
+    assembleWindowFacts(source([STARTED], { ...waits, binding: null })).earlierBindingDelivery,
+    false,
+  );
+  equal(
+    assembleWindowFacts(source([STARTED], { ...waits, claimHeld: true })).earlierBindingDelivery,
+    false,
+  );
+});
+
 test("检出事实（Y26）：只有开着的 worktree pod、当前绑定那一代的回执说话；unknown 不冒充缺席；分支看得全才说在不在", () => {
   const repository = {
     repositoryId: "repository-1",
@@ -930,19 +1026,21 @@ test("检出事实（Y26）：只有开着的 worktree pod、当前绑定那一�
   });
 });
 
-test("传输的事实取自宿主值：tmux 结束即不在、助手原地重启与开窗口、清空之后接上与回去都由助手；桌面结束不说明不在、宿主下一条消息换代、助手开窗口、清空之后能接上（X37）但回不去；Codex 全关", () => {
+test("传输的事实取自宿主值：tmux 结束即不在、助手原地重启、开与关窗口、清空之后接上与回去都由助手；桌面结束不说明不在、宿主下一条消息换代、助手开窗口而归档要使用者同意、清空之后能接上（X37）但回不去；Codex 全关", () => {
   const pick = (transport: WindowTransportFacts) => [
     transport.sessionEndMeansGone,
     transport.restartInPlace,
     transport.windowLaunch,
     transport.clearedSessionRebind,
     transport.clearedSessionReturn,
+    transport.windowClose,
   ];
   deepEqual(pick(CLAUDE_CODE_HOST.transports.tmux), [
     true,
     "helper",
     "helper",
     "helper-observation",
+    "helper",
     "helper",
   ]);
   deepEqual(pick(CLAUDE_CODE_HOST.transports.desktop), [
@@ -951,6 +1049,7 @@ test("传输的事实取自宿主值：tmux 结束即不在、助手原地重启
     "helper",
     "helper-observation",
     "none",
+    "user-agreement",
   ]);
   deepEqual(pick(CODEX_HOST.transports["project-thread"]), [
     false,
@@ -958,8 +1057,16 @@ test("传输的事实取自宿主值：tmux 结束即不在、助手原地重启
     "host-tool",
     "unsupported",
     "none",
+    "user-agreement",
   ]);
-  deepEqual(pick(NO_WINDOW_TRANSPORT_FACTS), [false, "none", "host-tool", "unsupported", "none"]);
+  deepEqual(pick(NO_WINDOW_TRANSPORT_FACTS), [
+    false,
+    "none",
+    "host-tool",
+    "unsupported",
+    "none",
+    "user-agreement",
+  ]);
   // Codex 的取值交给汇集与判断：结束、清空、换会话与检出没了都只剩"不用动"。
   const codex = CODEX_HOST.transports["project-thread"];
   const clearEnd = record("session-a", "session-end", 20, {

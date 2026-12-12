@@ -191,6 +191,7 @@ const DESKTOP_LIVENESS: Readonly<Record<DesktopSessionStatus, WakeflowWindowLive
     "list-for-other-window": "unknown",
     "present-busy": "alive",
     "present-idle": "alive",
+    "present-needs-input": "alive",
     archived: "absent",
     absent: "absent",
     "not-listed": "unknown",
@@ -262,7 +263,8 @@ function observeTmuxPresence(
 
 /**
  * 分类的状态对窗口判断说了什么（1.4.10；挑错 F2）。在场的行说不出里面跑的是哪个会话：清空之后桌面 id 不变（X37，
- * 1.4.9 的桌面一轮），而行的 `sessionId` 就是桌面 id 去掉前缀，清空前后都一样——换了谁由 hook 记录说。归档的会话可以
+ * 1.4.9 的桌面一轮），而行的 `sessionId` 就是桌面 id 去掉前缀，清空前后都一样——换了谁由 hook 记录说。app 说会话
+ * 等着使用者（`needs_input`）是屏幕上的对话框（1.4.12 E3c，决定 16；没有量过，等桌面一轮）。归档的会话可以
  * 恢复（`unarchive_session`）；为这个窗口查过、查无此会话的是删除了，不能恢复。
  */
 const DESKTOP_PRESENCE: Readonly<
@@ -280,6 +282,12 @@ const DESKTOP_PRESENCE: Readonly<
     hostProcessId: null,
     sessionId: null,
     screen: "idle",
+  }),
+  "present-needs-input": Object.freeze({
+    kind: "present",
+    hostProcessId: null,
+    sessionId: null,
+    screen: "dialog",
   }),
   archived: Object.freeze({ kind: "absent", restorable: "archived" }),
   absent: Object.freeze({ kind: "absent", restorable: "no" }),

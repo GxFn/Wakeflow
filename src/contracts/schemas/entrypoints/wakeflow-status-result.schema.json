@@ -263,7 +263,7 @@
           "$ref": "#/$defs/observedDomain"
         },
         "archives": {
-          "description": "仍在配置里的 worktree pod 的终态 Demand，只为 unmergedAccepted 读；没有 worktree pod 时不读；看板读不出时 unavailable。",
+          "description": "为 unmergedAccepted 读 worktree pod 归档；没有 worktree pod 时只查待并入补充包的目标清单；看板读不出时 unavailable。",
           "$ref": "#/$defs/observedDomain"
         }
       }

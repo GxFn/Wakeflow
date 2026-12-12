@@ -136,7 +136,7 @@ import {
 useDisposableDurability();
 
 /**
- * 两个读工具的读路径（gate-log §13.94 D1、D2、D3、D4）：status 一次观察多域并给出下一步；
+ * 级别 2（能力）：两个读工具的读路径（gate-log §13.94 D1、D2、D3、D4）。status 一次观察多域并给出下一步；
  * 带 demandId 附路由或归档回执；verify 十六门与汇总；hook 观察目录出现非法文件名即
  * host-hook-channel fail；结果不含私有路径与句柄。健康工作区经公共维护工具初始化。
  */
@@ -2205,9 +2205,20 @@ test("unmergedAccepted 跨过归档（§13.130）：worktree pod 的已归档 De
         [primaryLike.demands.length, primaryLike.scanned, { ...primaryLike.podIdByDemandId }],
         [0, 0, { [fixture.demandId]: PLANNING_POD_ID }],
       );
-      // 没有活着的 worktree pod：一个归档都不读。
+      // 没有活着的 worktree pod：只读交来的候选的清单，不读评审快照（1.4.12 E3d：调用方这时只交 supplement 包要
+      // 并入的那几个）；没有候选时一个归档都不读。
       deepEqual(
         { ...(await observeArchivedDemands(ledgerRoot, [candidate], new Set(), undefined)) },
+        {
+          demands: [],
+          podIdByDemandId: { [fixture.demandId]: PLANNING_POD_ID },
+          scanned: 0,
+          skipped: 0,
+          unreadable: 0,
+        },
+      );
+      deepEqual(
+        { ...(await observeArchivedDemands(ledgerRoot, [], new Set(), undefined)) },
         { demands: [], podIdByDemandId: {}, scanned: 0, skipped: 0, unreadable: 0 },
       );
 

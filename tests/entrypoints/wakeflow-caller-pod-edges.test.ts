@@ -35,8 +35,8 @@ useDisposableDurability();
  *   窗口都不在配置里了），第二次调用当作认不出——建 Demand 落在主 pod，status 与快速 Demand 照常，什么都不拒绝。
  * - pod 在关闭：pod 的 Controller 不带 `podId` 建 Demand 落在它自己在关闭的 pod，预览报 `pod-closing`（接受的代价），
  *   它的快速 Demand 的预览也报 `pod-closing`、应用被拒，看板上什么都没多；它的 pod 不能认领，status 的头是没有它的
- *   一步（`NO_NEXT`），认领照列，主 pod 的 Controller 的头是那个认领。在关闭的 pod 的 Controller 该被领去哪里属于
- *   pod 生命周期的路线，不在这一批。
+ *   一步（`NO_NEXT`），认领照列。关闭的下一步（逐窗口的退役，1.4.12 批 E3d）排在认领之前，归主 pod 的 Controller：
+ *   它照列在 pod 的 Controller 的动作里而不作头，是主 pod 的 Controller 的头。
  * - 别的 pod 的窗口路线（U8 的情形）：照旧排在 Demand 前沿之前，是 pod 的 Controller 的头——钉住此前的行为。
  * - Codex 认不出调用者：同样的进程号与绑定，建 Demand 不带 `podId` 仍落在主 pod、预览不说 pod，显式的 `podId` 落在
  *   工作树 pod、预览说出它；status 的头是第一项。
@@ -122,7 +122,7 @@ test("每次调用拿当前配置核对：窗口离开配置之后，同一个�
   deepEqual(own.nextActions, unrecognised.nextActions);
 });
 
-test("pod 在关闭：pod 的 Controller 不带 podId 建 Demand 落在它自己的 pod，预览报 pod-closing；它的 status 头是 NO_NEXT 而认领照列，主 pod 的 Controller 的头是认领", {
+test("pod 在关闭：pod 的 Controller 不带 podId 建 Demand 落在它自己的 pod，预览报 pod-closing；它的 status 头是 NO_NEXT 而退役与认领照列，主 pod 的 Controller 的头是退役", {
   timeout: 60_000,
 }, async (t) => {
   const workspace = await callerWorkspace(t);
@@ -171,15 +171,22 @@ test("pod 在关闭：pod 的 Controller 不带 podId 建 Demand 落在它自己
   deepEqual(await boardCounts(workspace, setup), counts);
   const status = await pod.call<Status>("wakeflow_status", { root: workspace.root });
   deepEqual(status.next, { frontier: null, owner: "none", suggestedTool: null, blockers: [] });
-  const claim = [["requirement-claim", requirementId]];
+  const featureWindows = workspace.windows
+    .filter((window) => window.podName === "feature-x")
+    .map((window) => window.windowId)
+    .sort();
+  const listed = [
+    ...featureWindows.map((windowId) => ["pod-window-decommission", windowId]),
+    ["requirement-claim", requirementId],
+  ];
   deepEqual(
     status.nextActions.map((action) => [action.reason, action.subject]),
-    claim,
+    listed,
   );
   const mainStatus = await main.call<Status>("wakeflow_status", { root: workspace.root });
   deepEqual(
     [mainStatus.next.frontier, mainStatus.next.suggestedTool],
-    ["requirement-claim", "wakeflow_create_demand"],
+    ["pod-window-decommission", "wakeflow_register_window_binding"],
   );
 });
 

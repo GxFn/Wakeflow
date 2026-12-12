@@ -230,6 +230,8 @@ test("参考按 code 给出处理办法与各切片的 reason；注记点名的 
           "claim-held",
           "claim-active",
           "pod-busy",
+          "pod-unknown",
+          "worktree-occupied",
           "hook-evidence-missing",
           "lifecycle-journal-pending",
           "lifecycle-journal-unusable",
@@ -283,4 +285,9 @@ test("参考按 code 给出处理办法与各切片的 reason；注记点名的 
       error instanceof RefusalReferenceCodegenError &&
       error.code === "wakeflow-refusal-reference-note",
   );
+  // pod 预览的阻塞码（1.4.12 E3d）：照印的一张表，不与源码核对；被阻塞的预览不带下一步，三个码由关闭步骤讲。
+  ok(text.includes("## Pod preview blockers\n"));
+  ok(text.includes("The close steps in\n`windows-and-pods.md` cover `demand-active`"));
+  ok(text.includes("- `name-mismatch` - this idempotency key already created a pod"));
+  ok(text.includes("- `worktree-occupied` - the checkout in the observation is still held"));
 });

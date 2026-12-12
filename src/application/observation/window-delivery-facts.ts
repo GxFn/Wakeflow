@@ -31,7 +31,7 @@ import { listActiveDemandIds } from "./workspace-observation.js";
  * 续跑短句的，都不算），对得上续跑短句的又有几条（推的次数有上限，L07 GP3）；会话从最后一条记录起静了多久。全部从 Demand 的事件流与 hook 记录里读，不打开 Ledger。
  *
  * 这只是判断的旁证：任何读取问题都落成 null（说不出），绝不让 inspect 或 status 失败；只有取消上抛。status 只为
- * 检出没了而持有认领的窗口读它——那一行按落没落地归不同的人；"让它继续"不做成路线。
+ * 持有认领而检出没了或在本宿主上版本旧了的窗口读它；"让它继续"不做成路线。
  */
 
 export interface WindowDeliveryObservationInput {

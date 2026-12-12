@@ -207,12 +207,14 @@ const PUBLIC_TOOL_CATALOG = Object.freeze([
 // `needs_input`）。改动后 109,705 B，增加 225 B，超过 107 KiB：预算按说明了的一步提到 108 KiB（110,592 B，
 // 余量 887 B）。E3a、E3c、E3d 三批各让目录变长，放不进 107 KiB；预算按一步放宽，不靠压缩措辞
 // （使用者 2026-11-18 的裁定；这一步使用者 2026-12-11 同意）。
+// 1.4.12 批 E3d（决定 9，L11 D2）：pod 请求 `idempotencyKey` 的说明多一句，提醒每次创建用新键。
+// 改动后 109,784 B，增加 79 B，仍在 108 KiB 之内（余量 808 B）。
 const WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES = 108 * 1024;
 
 // L22：预算只挡住变大，挡不住变了。公开目录规范 JSON 的确切摘要钉在这里：本意不碰 tools/list 的改动（生成器
 // 给类型加品牌）在这里证明它没碰；本意要改它的改动（描述、Schema）同一批把这个摘要一起改掉，并在门日志里写明。
 const WAKEFLOW_PUBLIC_TOOL_LIST_CANONICAL_DIGEST =
-  "sha256:9c487c2482b70a7d515b1d6a5fe1a7b41ea18091461bfbd7ad81f9ce5da79b34";
+  "sha256:0426f0dfe94f289b9c85f2737f5bae522cea652316d48683da9fd0ceb0c2fb3e";
 
 test("官方MCP server只发布二十一个闭合Schema工具", async (t) => {
   const client = await connectWakeflowMcpTestClient(t);
@@ -313,10 +315,10 @@ test("目录的结构事实：名字合规且唯一，请求与结果 Schema 的
 // 1.4.10 批 2 至批 4 改了登记工具的请求 Schema（见上面的预算说明），两个宿主列出的目录与目录投影仍是同一个摘要；
 // 1.4.11 批 B4 改了测试评审决定的请求 Schema 与描述，批 B7b 改了规划与发布两个工具的描述与发布请求的一处
 // 说明，1.4.12 批 E1c 改了测试评审决定请求 `stepIds` 的说明，批 E3a 改了建 Demand 与快速 Demand 的描述和建 Demand
-// 请求 `podId` 的说明，批 E3c 给桌面会话行加了 `state`，同样如此。
+// 请求 `podId` 的说明，批 E3c 给桌面会话行加了 `state`，批 E3d 补了 pod 请求的键的说明，同样如此。
 const LISTED_TOOLS_CANONICAL_DIGEST_BY_HOST = Object.freeze({
-  codex: "sha256:9c487c2482b70a7d515b1d6a5fe1a7b41ea18091461bfbd7ad81f9ce5da79b34",
-  "claude-code": "sha256:9c487c2482b70a7d515b1d6a5fe1a7b41ea18091461bfbd7ad81f9ce5da79b34",
+  codex: "sha256:0426f0dfe94f289b9c85f2737f5bae522cea652316d48683da9fd0ceb0c2fb3e",
+  "claude-code": "sha256:0426f0dfe94f289b9c85f2737f5bae522cea652316d48683da9fd0ceb0c2fb3e",
 });
 const LISTED_TOOL_NAMES_BY_ROLE = Object.freeze({
   design: ["wakeflow_publish_requirement", "wakeflow_inspect_board", "wakeflow_status"],

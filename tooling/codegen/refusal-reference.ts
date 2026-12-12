@@ -34,7 +34,8 @@ import { parseSync } from "@swc/core";
  * 次数必须与扫描完全相同，所以一条不再匹配任何调用点的登记也让生成失败。
  *
  * 不在这里的：维护与 pod 预览的 `blockerCodes`（它们是数据里的字符串，不是拒绝的 reason，各自在参考文档里
- * 讲）；`invalid-request` 的 reason（路径点名字段，`details.schema` 或 `causeReason` 说明错在哪）；
+ * 讲；pod 预览的阻塞码里关闭步骤没有讲的几个，照印在 `POD_BLOCKER_NOTES`，1.4.12 批 E3d）；
+ * `invalid-request` 的 reason（路径点名字段，`details.schema` 或 `causeReason` 说明错在哪）；
  * `io-failure` 与 `unexpected`（那是故障，不是拒绝）。这三类只受上面的检查，不进参考。
  */
 
@@ -182,6 +183,10 @@ const REASON_NOTES: Readonly<Record<string, string>> = Object.freeze({
     "the claim still protects work, so it is not force-released. `details` says what was seen: `orphan`, `expired`, `sessionEnded`, `endedByClear`, and `presence` from your liveness observation. A claim older than two hours is kept while its window is observed alive, and a session ended by `/clear` leaves the window running - bring that session back instead. So does a session the user left with `/resume` while the conversation resumed in its place still runs: that window is theirs to decide (`window-session-switched`), and the end counts once that conversation ends. Under desktop sessions and Codex a session end alone never releases the claim, because it does not close the window; a window observed absent does, and so does a claim older than two hours whose window is not observed alive. An orphan claim is released on every transport. `presence: unknown` with a window you believe gone means the observation did not cover it (a list cut short, or one taken for another window): take it again for this window and inspect, whose steps release the claim when that is the action. Otherwise wait for the result; there is nothing to work around.",
   "pod-busy":
     "the pod already carries an active Demand, or an interrupted Demand publication still reserves it. One Demand per pod: complete, cancel or recover that one, or claim an unrelated package into another pod. A package that corrects the running Demand's requirement is claimed after that Demand is completed or cancelled, never beside it.",
+  "pod-unknown":
+    "the pod in `details.podId`, or after `pod-unknown:` in a preview's `blockers` or in `details.blocker`, is not in the configuration: it was closed, or never was one (check the `podId` you sent). With no pod named, the Demand's own pod could not be read: read `wakeflow_status` with its `demandId`, and without one, which lists an unfinished creation as a recovery. An active Demand is only left in a closed pod by a change made outside Wakeflow - tell the user. A Demand archived there cannot be continued, so a supplement to it is never attached: status names that package with the action `pod-unknown`, owned by the user. The way out is Design's: withdraw the supplement and publish its content as a package of its own, which a pod can then claim. Never edit the configuration to bring the pod back.",
+  "worktree-occupied":
+    "the checkout in the observation is still held by the receipt of another pod (`details.podId`). If status lists that pod in `pods`, it works there: give this window its own checkout, or close that pod first. Otherwise, a close of it was cut short after the pod left the configuration: call `wakeflow_pod` with `mode: recover` and `podId` = `details.podId`, which retires the leftover receipt, then register again. Never delete a receipt yourself.",
   "hook-evidence-missing":
     "no hook record proves the session named in the observation started in that window. Launch or resume the window with the host procedure, then register again - never register a handle the host did not report.",
   "lifecycle-journal-pending":
@@ -239,6 +244,43 @@ const REASON_GROUP_NOTES: readonly Readonly<{ reasons: readonly string[]; note: 
     {
       reasons: ["shared-preview", "contribution"],
       note: "the maintenance preview could not be put together: the host's profile, the recorded request or the host's own contribution does not fit (`causeReason` says which). Previewing again does not change it: run `wakeflow_verify` and tell the user what it reports.",
+    },
+  ]);
+
+/**
+ * `wakeflow_pod` 预览的阻塞码里，`windows-and-pods.md` 的关闭步骤没有讲的那几个（1.4.12 批 E3d，L11 G7）。被阻塞的
+ * 预览不带下一步（前沿与工具都是 null），`demand-active`、`window-bound` 与 `worktree-present` 由关闭步骤讲。这些码
+ * 不是拒绝的 reason，不进上面的扫描，也不与 `src/` 核对：一张照印的表，改了码的人一并改这里。
+ */
+const POD_BLOCKER_NOTES: readonly Readonly<{ codes: readonly string[]; note: string }>[] =
+  Object.freeze([
+    {
+      codes: ["name-reserved:main", "name-taken"],
+      note: "`main` is the primary pod's name, or a pod in the configuration already has this one. Ask the user for another name.",
+    },
+    {
+      codes: ["name-mismatch"],
+      note: "this idempotency key already created a pod under another name. A new pod takes a new key; the original name with that key only replays the creation.",
+    },
+    {
+      codes: ["repository-unavailable"],
+      note: "the configuration has no product repository, so the pod would have no checkout. Add one with `wakeflow_maintain_workspace` (`reconfigure`) first.",
+    },
+    {
+      codes: ["pod-primary"],
+      note: "the primary pod is never closed; only worktree pods are.",
+    },
+    {
+      codes: [
+        "branch-disposition-missing",
+        "branch-disposition-duplicate",
+        "branch-disposition-unknown",
+      ],
+      note: "the first close gives exactly one disposition for each repository the pod registered a checkout for, and names only configured repositories (the repository id follows the colon). Record `merged` only for a branch you saw merged; otherwise ask the user.",
+    },
+    {
+      codes: ["worktree-checkout-unknown"],
+      note: "Wakeflow could not read that repository's checkout path (permissions, a broken link), so it neither counts the checkout removed nor retires its receipt; status shows it `checkout-unknown` in `pods[].worktrees`, and the close waits for the user. Once they have made the path readable or removed it, preview the close again.",
     },
   ]);
 
@@ -809,6 +851,17 @@ export function renderRefusalReference(scanned: Readonly<ScannedRefusals>): stri
   }
   for (const group of REASON_GROUP_NOTES) {
     lines.push(`- ${group.reasons.map((reason) => `\`${reason}\``).join(", ")} - ${group.note}`);
+  }
+  lines.push(
+    "",
+    "## Pod preview blockers",
+    "",
+    "A blocked `wakeflow_pod` preview lists these in `blockers`, some with a value after the colon. The close steps in",
+    "`windows-and-pods.md` cover `demand-active`, `window-bound` and `worktree-present`; `pod-unknown` is noted above.",
+    "",
+  );
+  for (const group of POD_BLOCKER_NOTES) {
+    lines.push(`- ${group.codes.map((code) => `\`${code}\``).join(", ")} - ${group.note}`);
   }
   return `${lines.join("\n")}\n`;
 }

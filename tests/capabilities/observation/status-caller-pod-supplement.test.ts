@@ -162,13 +162,20 @@ test("pending 的 supplement 包属于它要并入的已归档 Demand 的 pod：
   const head = (result: Status) => [result.next.frontier, result.next.suggestedTool];
   const listed = (result: Status) =>
     result.nextActions.map((action) => [action.reason, action.subject]);
+  // 刚建出的 worktree pod 四个窗口都没登记：它的登记排在 Demand 前沿之前，是主 pod 的 Controller 的事（1.4.12 E3d，
+  // L11 G1；此前不列，头是规划）。
+  const registrations = listed(unrecognised).filter(
+    ([reason]) => reason === "pod-window-registration",
+  );
+  equal(registrations.length, 4);
   const both = [
+    ...registrations,
     ["implementation-task-planning", created.publication.demandId],
     ["supplement-attach", SUPPLEMENT_ID],
   ];
-  deepEqual(head(unrecognised), ["implementation-task-planning", "wakeflow_plan_target_task"]);
+  deepEqual(head(unrecognised), ["pod-window-registration", "wakeflow_register_window_binding"]);
   deepEqual(head(main), head(unrecognised));
-  // 两项都是主 pod 的事：worktree pod 的 Controller 没有它的一步。包若没有 pod，并入会作它的头。
+  // 都是主 pod 的事：worktree pod 的 Controller 没有它的一步。包若没有 pod，并入会作它的头。
   deepEqual(head(featureStatus), [null, null]);
   deepEqual([listed(unrecognised), listed(main), listed(featureStatus)], [both, both, both]);
 });

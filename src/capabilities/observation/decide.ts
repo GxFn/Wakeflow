@@ -121,6 +121,11 @@ export interface NextActionInput {
     readonly podId?: string;
     /** 父需求已撤回：这个 supplement 包永远并不进去，下一步归 Design（1.4.12 批 E2a）。 */
     readonly stranded?: boolean;
+    /**
+     * 并入的那个已归档 Demand 的清单写着的 pod 已不在配置里（1.4.12 批 E3d，L11 E1）：续接会以 `pod-unknown` 拒绝，
+     * 动作改成 `pod-unknown`，归使用者。只在读到了清单且它的 pod 不在配置里时为 true；读不到清单不算。
+     */
+    readonly podUnknown?: boolean;
   }>[];
   /**
    * 现在能认领一个需求包的 pod（开着、就绪、没有 Demand 根），按 podId；pod 或 Demand 读不出时为 null（不知道，
@@ -133,6 +138,13 @@ export interface NextActionInput {
    * 动作与头都照旧。
    */
   readonly callerPodId?: string | null;
+  /**
+   * 创建或关闭到一半的 worktree pod（1.4.12 批 E3d，L11 G1），每个 pod 一步，取自 pod 工具自己的 `next` 的同一个函数
+   * （`podNext`）。它们是 primary pod 的 Controller 的事：认出的别的 pod 的 Controller 照列而不取作头。
+   */
+  readonly podLifecycle?: readonly Readonly<PodLifecycleStep>[];
+  /** primary pod 的标识：pod 生命周期的一步归它的 Controller。 */
+  readonly primaryPodId?: string;
   /** 活动集合里读不出的 Demand（根打不开或没有路线），又没有恢复记录：各出一条 `demand-unavailable`。 */
   readonly unavailableDemands?: readonly string[];
   /** 读不出的 demands / board 域：各出一条 `domain-unavailable`，subject 是域名。 */
@@ -176,6 +188,18 @@ export interface NextActionInput {
    * 端点会以 `claim-active` 拒绝的孤儿不在里面。活动 Demand 集合读不出时为空。
    */
   readonly orphanClaimWindows?: readonly string[];
+}
+
+/**
+ * 一个 pod 的下一步：前沿、责任方与工具照 `podNext` 给的抄，主语逐窗口（要登记或退役的窗口）或是 pod 本身（处置检出、
+ * 第二段 close）。
+ */
+export interface PodLifecycleStep {
+  readonly podId: string;
+  readonly frontier: string;
+  readonly owner: NextActionOwner;
+  readonly tool: WakeflowToolName | null;
+  readonly subjects: readonly string[];
 }
 
 export interface DemandRecoveryAction {
@@ -257,7 +281,8 @@ function tableAction(
  * 看板上 pending 的需求包，按看板自己的顺序（优先级，再发布时间；service 排好）一遍定下每个包的一步：普通的包在
  * 有 pod 能认领时去认领；supplement 包并入完成了它父需求的 Demand（subject 是这个包，要续接的 Demand 在看板视图
  * 同一条目的 `attachTo` 里），父需求还没有完成的 Demand 时等；父需求撤回了的归 Design（`supplement-stranded`），
- * 它从不被点名认领或并入。
+ * 它从不被点名认领或并入；要并入的 Demand 所在的 pod 已不在配置里的归使用者（`pod-unknown`：Design 撤回它、单独
+ * 发布）。两者互不遮盖：撤回了的父需求没有 `attachTo`，`pod-unknown` 只在有 `attachTo` 时判。
  */
 function pendingPackageActions(
   pendingPackages: NextActionInput["pendingPackages"],
@@ -268,6 +293,7 @@ function pendingPackageActions(
     if (entry.stranded === true) return [tableAction("supplement-stranded", entry.requirementId)];
     if (entry.attachToDemandId === null) return [];
     if (entry.attachToDemandId !== undefined) {
+      if (entry.podUnknown === true) return [tableAction("pod-unknown", entry.requirementId)];
       return [tableAction(SUPPLEMENT_ATTACH, entry.requirementId)];
     }
     return claimable ? [tableAction("requirement-claim", entry.requirementId)] : [];
@@ -290,7 +316,7 @@ const WINDOW_CONDITION_FRONTIERS = Object.freeze({
  * `window-launch` 或 `stale-window-relaunch`；先记下没发送的投递再重开的也是 `window-launch`（只在检出没了时有），
  * 点名记下投递结果的工具——认领放掉之前登记工具不收重开；换绑之后只差重新准备的也是 `window-launch`，点名准备投递
  * 的工具（那串步骤的最后一步，1.4.12 E3c，H40）；认下接替的会话是重新接上；回到原来的对话（带不带继续的那一句）
- * 不带工具；等这一轮、不用动与接着做（要投递事实，status 没有）没有路线——等这一轮没有哪个工具收。
+ * 不带工具；等这一轮、不用动与接着做（要在场观察，status 没有）没有路线——等这一轮没有哪个工具收。
  */
 function windowActionRoute(window: Readonly<WindowRouteInput>): NextAction | null {
   const own = WINDOW_CONDITION_FRONTIERS[window.condition];
@@ -451,6 +477,20 @@ function podWindowRegistrationActions(
     .map((window) => tableAction("pod-window-registration", window.windowId));
 }
 
+/** 创建或关闭到一半的 pod 的一步，按 podId，保留每个 pod 的登记或退役次序。 */
+function podLifecycleActions(steps: readonly Readonly<PodLifecycleStep>[]): readonly NextAction[] {
+  return [...steps]
+    .sort((left, right) => left.podId.localeCompare(right.podId))
+    .flatMap((step) =>
+      step.subjects.map((subject) => ({
+        owner: step.owner,
+        tool: step.tool,
+        reason: step.frontier,
+        subject,
+      })),
+    );
+}
+
 /**
  * 活动 Demand 前沿：认出的 Controller 自己 pod 的在前，再 primary 先、再按 demandId；正在恢复的 Demand 不在这里。
  */
@@ -489,7 +529,7 @@ function demandFrontierActions(
  * 过期与持有认领的不在场窗口、被清空、检出没了、换绑之后还没重新准备、换了对话；在投递之前，投递会落进一个证明不了
  * 落地或使用者的另一段对话的窗口；归使用者的那几条不挡 Controller 自己的事）> 维护（只在维护修得了时，L12 D1）> 被打断的 Demand 事务的恢复
  * （认出的 Controller 自己 pod 的先，再按 demandId）> 孤儿工作认领的恢复（按 windowId，R25）> 活动 pod 的未登记窗口 >
- * 活动 Demand 前沿（认出的 Controller 自己 pod 的先，再 primary 先，再按 demandId）> 读不出的 Demand 与域 > 不在场
+ * 创建或关闭到一半的 pod 的一步（按 podId，L11 G1）> 活动 Demand 前沿（认出的 Controller 自己 pod 的先，再 primary 先，再按 demandId）> 读不出的 Demand 与域 > 不在场
  * 而不持有认领的窗口 > 待认领需求包（看板顺序）> 空闲时的起草 > 派生页面的提醒；去重，上限 64。除 Demand 前沿外，
  * 每一条的责任方与工具都取自 `next` 表（`tableAction`）。使用者在窗口里有意改的东西（模型、权限模式）不出动作：
  * status 只在窗口的 `session` 里如实报出它们（使用者 2026-12-01）。
@@ -498,8 +538,13 @@ export function deriveNextActions(
   input: Readonly<NextActionInput>,
 ): readonly Readonly<NextAction>[] {
   const actions: NextAction[] = [];
+  // 制品读不出与过期同一个责任方：换代本进程的是宿主画像说的那一方（1.4.12 批 E3d，L02 G1）。
   if (input.artifactServerUnavailable) {
-    actions.push(tableAction("runtime-artifact-unavailable", null));
+    actions.push(
+      tableAction("runtime-artifact-unavailable", null, {
+        owner: input.artifactServerRefreshOwner,
+      }),
+    );
   }
   if (input.artifactServerOutdated) {
     actions.push(
@@ -520,6 +565,7 @@ export function deriveNextActions(
   const recovering = new Set(recoveries.map((recovery) => recovery.subject));
   actions.push(...orphanClaimActions(input.orphanClaimWindows ?? []));
   actions.push(...podWindowRegistrationActions(input.unregisteredWindows));
+  actions.push(...podLifecycleActions(input.podLifecycle ?? []));
   actions.push(...demandFrontierActions(input.demands, recovering, input.callerPodId));
   // 读不出的 Demand 与域不是"空闲"（1.4.12 批 E2a，L12 D2）：去 verify 看哪一处读不出。
   for (const demandId of [...(input.unavailableDemands ?? [])].sort()) {
@@ -580,8 +626,10 @@ export function capStatusList<Entry>(
 /**
  * 认出的 Controller 的 `next`：动作里它自己 pod 的第一项。别的 pod 的 Demand 的事（前沿、决定、恢复，以及并入别的 pod
  * 已归档 Demand 的 supplement 包）照列而不作头；需求包的认领只在它的 pod 能认领时作头（`claimablePodIds` 有它，或
- * 名单读不出）；pod 不知道的事与其余动作（制品、维护、窗口路线、认领恢复、登记、读不出的、起草）对谁都可以作头。
- * 没有这样一项时是没有它的一步（`NO_NEXT`）。别的调用者取头项（`nextFromActions`）。
+ * 名单读不出）；创建或关闭到一半的 pod 的一步只作 primary pod 的 Controller 的头（1.4.12 批 E3d）；并入已不在配置里的
+ * pod 的 supplement 包（`pod-unknown`）、pod 不知道的事与
+ * 其余动作（制品、维护、窗口路线、认领恢复、活动 pod 的登记、读不出的、起草）对谁都可以作头。没有这样一项时是没有
+ * 它的一步（`NO_NEXT`）。别的调用者取头项（`nextFromActions`）。
  */
 export function callerNextFromActions(
   input: Readonly<NextActionInput>,
@@ -593,16 +641,24 @@ export function callerNextFromActions(
     ...[...input.demands, ...(input.recoveries ?? [])]
       .filter((entry) => !ownPod(callerPodId, entry.podId))
       .map((entry) => entry.demandId),
+    // 并入已不在配置里的 pod 的 supplement 包不属于任何活着的 pod：对谁都可以作头（1.4.12 批 E3d，L11 E1）。
     ...input.pendingPackages
-      .filter((entry) => !ownPod(callerPodId, entry.podId))
+      .filter((entry) => entry.podUnknown !== true && !ownPod(callerPodId, entry.podId))
       .map((entry) => entry.requirementId),
   ]);
   const claimable = input.claimablePodIds ?? null;
   const canClaim = claimable === null || claimable.includes(callerPodId);
+  const key = (action: Readonly<NextAction>) => `${action.reason}|${action.subject}`;
+  const primaryOnly = new Set(
+    callerPodId === input.primaryPodId
+      ? []
+      : podLifecycleActions(input.podLifecycle ?? []).map(key),
+  );
   return nextFromActions(
     actions.filter(
       (action) =>
         !(action.subject !== null && others.has(action.subject)) &&
+        !primaryOnly.has(key(action)) &&
         (action.reason !== "requirement-claim" || canClaim),
     ),
   );
@@ -1700,7 +1756,7 @@ export function verifyNext(
     )
     .flatMap((entry) => entry.code?.split(",") ?? []);
   if (artifactCodes.includes("manifest-unavailable")) {
-    return nextAt("runtime-artifact-unavailable", { blockers });
+    return nextAt("runtime-artifact-unavailable", { owner: artifactServerRefreshOwner, blockers });
   }
   const recovering = new Set(recoveries.map((recovery) => recovery.demandId));
   const launchable = new Set(launches);

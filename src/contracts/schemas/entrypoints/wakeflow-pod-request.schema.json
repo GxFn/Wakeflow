@@ -41,7 +41,7 @@
       "minLength": 1,
       "maxLength": 128,
       "pattern": "^[A-Za-z0-9._:-]{1,128}$",
-      "description": "Client key the podId derives from; the same key replays the same pod as already-created."
+      "description": "Client key the podId derives from; the same key replays the same pod as already-created. Use a new key per creation: a closed pod's key revives its podId and archives."
     },
     "createIntent": {
       "type": "object",

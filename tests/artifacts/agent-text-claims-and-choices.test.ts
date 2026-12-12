@@ -208,6 +208,8 @@ test("1.4.11 批 B7a：过期而持有已落地投递的窗口、强制释放与
     "When the tool refuses or the user declines the card, do not retry: name the window and the mode it should have",
     "`unconfirmed` means the session has not started on it yet but still may",
     "so record it as sent, run `landing` with `--wait-landing`, and never send it again for that",
+    // status 为这种窗口读投递事实并给出路线（1.4.12 批 E3d，H48；`status-stale-delivery-route.test.ts`）。
+    "When the judgment is `stale`, status names it `stale-window-resume` for the user, and its outdated server refuses that import",
     `so the inspect you run when its delivery stays silent judges it ${staleHoldingWork} unless it is working`,
     "it gets the installed plugin once its session is archived and restored - by the user in the sidebar, or archived by you on their word and inspected again - and an archived window holding work is restored with its continue phrase",
     "and one whose outdated server refuses a write reports that and stops",

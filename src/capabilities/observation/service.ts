@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import type { WakeflowConfigWindow } from "../../configuration/wakeflow-config.js";
 import {
   callerControllerPodId,
   readWakeflowConfigAuthoritySnapshot,
@@ -43,6 +44,10 @@ import {
   type VerifyReport,
 } from "../../governance/demand/demand-verify-gates.js";
 import { DemandEventSourcingRepository } from "../../governance/demand/event-sourcing/demand-event-sourcing-repository.js";
+import {
+  listStagedDemandCreations,
+  type StagedDemandCreation,
+} from "../../governance/demand/publication/demand-active-guard.js";
 import { loadDemandEventSourcingRootAuthority } from "../../governance/demand/event-sourcing/demand-event-sourcing-root-authority.js";
 import { inspectLedgerAuthorityLayout } from "../../governance/ledger/ledger-authority-layout.js";
 import { LedgerAuthorityStore } from "../../governance/ledger/ledger-authority-store.js";
@@ -59,6 +64,7 @@ import {
   type ObservationHost,
   type ObservedDemand,
   type ObservedDomain,
+  type ObservedPod,
   observeWorkspace,
   orphanWorkClaims,
   releasableOrphanWorkClaims,
@@ -101,6 +107,7 @@ import {
   nextAt,
   type NextProjection,
 } from "../../kernel/next-projection.js";
+import { podNext } from "../../governance/pod/pod-state.js";
 import type { WorktreeCheckoutObservation } from "../../governance/pod/pod-worktree-receipts.js";
 import { worktreeDisposalGuidance } from "../../governance/pod/worktree-disposal.js";
 import {
@@ -153,6 +160,7 @@ import {
   hostAssetsNeedRepair,
   callerNextFromActions,
   type NextActionInput,
+  type PodLifecycleStep,
   projectionFreshness,
   STATUS_LIST_MAXIMUMS,
   summarizeGates,
@@ -628,6 +636,7 @@ function loadedRootNeedsAsking(
 async function demandRecoveries(
   context: SliceContext,
   journals: Readonly<LifecycleJournalDirectory> | null,
+  staged: StagedCreations,
 ): Promise<DemandRecoveries> {
   const domain = context.observation.demands;
   if (context.detached || domain.status !== "observed") return NO_DEMAND_RECOVERIES;
@@ -677,7 +686,42 @@ async function demandRecoveries(
   for (const demandId of [...withoutRoot].sort()) {
     if (!active.has(demandId)) await ask(demandId, { root: "absent" }, null, null);
   }
+  addStagedCreationRecoveries(recoveries, active, staged);
   return recoveries;
+}
+
+/**
+ * 在最后一次改名之前被打断的创建只留下暂存根（1.4.12 批 E3d，H45）：create 的 recover 从任何调用者都收它，把 Demand
+ * 落进标记记下的 pod。
+ */
+function addStagedCreationRecoveries(
+  recoveries: Map<string, Readonly<DemandRecovery>>,
+  active: ReadonlySet<string>,
+  staged: StagedCreations,
+): void {
+  const publication = { kind: "publication" } as const;
+  const tool = demandRecoveryTool(publication);
+  const reason = demandRecoveryReason(publication);
+  for (const { demandId, podId } of staged ?? []) {
+    if (active.has(demandId) || recoveries.has(demandId)) continue;
+    recoveries.set(
+      demandId,
+      Object.freeze({ demandId, tool, reason, streamRevision: null, podId }),
+    );
+  }
+}
+
+/** 只有暂存根的创建；终态的工作区没有，读不出为 null（不知道：认领照旧列出，由认领的预览说）。 */
+type StagedCreations = readonly Readonly<StagedDemandCreation>[] | null;
+
+async function stagedCreationsOf(context: SliceContext): Promise<StagedCreations> {
+  if (context.detached) return [];
+  try {
+    return await listStagedDemandCreations(context.root, context.options.signal);
+  } catch (error: unknown) {
+    failIfAborted(error);
+    return null;
+  }
 }
 
 /**
@@ -1068,14 +1112,18 @@ function checkoutSourceOf(
   };
 }
 
-/** status 读的投递事实：只为检出没了而持有认领的窗口读（理由见 `windowJudgmentsOf`）。 */
+/**
+ * status 读的投递事实：只为持有认领而检出没了或在本宿主上版本旧了的窗口读（见 `windowJudgmentsOf`）。每个这样的窗口一次
+ * Demand 根的打开、两次事件查找、至多一条 hook 记录与一次有界的清单读、一次推动记录的列举；别的窗口不读。
+ */
 async function statusDeliveryOf(
   context: SliceContext,
   hostId: WakeflowHostId,
   claim: Readonly<WorkClaim> | null,
   checkout: WindowFacts["checkout"],
+  stale: boolean,
 ): Promise<WindowFacts["delivery"]> {
-  if (claim === null || checkout !== "missing") return null;
+  if (claim === null || (checkout !== "missing" && !stale)) return null;
   return await observeWindowDelivery({
     root: context.root,
     hostId,
@@ -1124,8 +1172,9 @@ function routedConditionOf(
  * 每个配置窗口的事实与判断，按拓扑顺序。事实的汇集在 `assembleWindowFacts`：绑定（任一宿主）、该宿主的会话事实、
  * 运行身份、检出、认领，以及传输的行为事实——绑定在本宿主上的窗口用选出的那种传输的，对端宿主的窗口用
  * `NO_WINDOW_TRANSPORT_FACTS`。status 不带观察，所以要观察的那几行（在场、屏幕、让它继续）这里不成立。投递事实只为
- * 检出没了而持有认领的窗口读（与 inspect 同一个读法）：那一行按投递落没落地分成请使用者与 Controller 重开，路线随之
- * 归不同的人；别的行里投递事实只改步骤，不改路线。
+ * 持有认领而检出没了或在本宿主上版本旧了的窗口读（与 inspect 同一个读法）：检出没了的那一行按投递落没落地分成请使用者与
+ * Controller 重开；版本旧了的那一行在助手不能原地重启的传输上只在手里有已落地的活时成立（1.4.12 批 E3d，H48），
+ * 路线随之出现；别的行里投递事实只改步骤，不改路线。
  */
 async function windowJudgmentsOf(
   context: SliceContext,
@@ -1155,6 +1204,9 @@ async function windowJudgmentsOf(
       binding,
       context.current.hostId,
     );
+    const stale =
+      binding?.hostId === context.current.hostId &&
+      windowRuntimeOf(context, binding, bindingsObserved, runtime).status === "stale";
     const facts = assembleWindowFacts({
       binding:
         binding !== null
@@ -1164,10 +1216,10 @@ async function windowJudgmentsOf(
             : "unobserved",
       boundSessionIds: boundByHost.get(hostId) ?? new Set(),
       sessions: hooks?.status === "observed" ? hooks.sessions : NO_WINDOW_SESSION_FACTS,
-      stale: windowRuntimeOf(context, binding, bindingsObserved, runtime).status === "stale",
+      stale,
       checkout,
       claimHeld: claim !== null,
-      delivery: await statusDeliveryOf(context, hostId, claim, checkout.checkout),
+      delivery: await statusDeliveryOf(context, hostId, claim, checkout.checkout, stale),
       earlierBindingDelivery: earlier !== null,
       observation: null,
       self: false,
@@ -1187,7 +1239,7 @@ interface WindowRoutes {
   readonly named: ReadonlySet<string>;
 }
 
-/** 判断的状况落到 status 的路线组上；别的状况只在版本旧了而由 Controller 重启时算作 `stale`。 */
+/** 判断的状况落到 status 的路线组上；别的状况只在版本旧了而由 Controller 重启时也算作 `stale`。 */
 const ROUTED_CONDITIONS: Readonly<Partial<Record<string, WindowRouteInput["condition"]>>> =
   Object.freeze({
     "absent-resumable": "absent",
@@ -1195,11 +1247,12 @@ const ROUTED_CONDITIONS: Readonly<Partial<Record<string, WindowRouteInput["condi
     "checkout-missing": "checkout-missing",
     cleared: "cleared",
     switched: "switched",
+    stale: "stale",
   });
 
 /**
  * 路线的动作：判断点名的照判断的动作。重启集合里的窗口判断说不用动：status 的判断没有对端宿主的传输事实
- * （`NO_WINDOW_TRANSPORT_FACTS`），也不读投递，由重启集合定（与此前相同：对话过的恢复、没对话过的重开）。
+ * （`NO_WINDOW_TRANSPORT_FACTS`），对端窗口的过期路线由重启集合定（对话过的恢复、没对话过的重开）。
  */
 function routeActionOf(
   routed: WindowRouteInput["condition"] | undefined,
@@ -1216,7 +1269,7 @@ function routeActionOf(
  *
  * - 不在场（第 2、3 行；记录说窗口不在的传输上，即窗格被关掉的 tmux 窗口，故障表 R1）、检出没了（第 4 行，Y26）、
  *   被清空（第 5 行，Y22）、换了会话（第 6 行，L37；status 不带观察，只有记录认得出的才有，`switchedByRecords`）
- *   总被点名；
+ *   总被点名；版本旧了的那一行（第 7 行）成立时也点名：助手能原地重启，或手里有已落地的活（H48）；
  * - 其余状况只在版本旧了而由 Controller 重启时点名（`surfaces.runtimeRefresh`，W41），记作 `stale`。
  *
  * 不在场的窗口没有在跑的服务：它的 `artifactStale` 恒为 false（E1）。
@@ -1573,6 +1626,7 @@ function nextActionInput(
   recoveries: DemandRecoveries,
   lifecycleResidue: boolean,
   routes: Readonly<WindowRoutes>,
+  staged: StagedCreations,
 ): Readonly<NextActionInput> {
   const { observation, snapshot } = context;
   const blocked = maintenancePlanBlocked(context);
@@ -1639,6 +1693,8 @@ function nextActionInput(
               };
             })
         : [],
+    podLifecycle: podLifecycleOf(pods, snapshot.model.topology.windows),
+    primaryPodId: snapshot.indexes.primaryPod.pod.podId,
     demands,
     recoveries: recoveryActions(recoveries),
     // 比 `claims[].orphan` 窄：只点 release-claim 也会放行的孤儿（`releasableOrphanWorkClaims`），否则这一步会以
@@ -1646,8 +1702,11 @@ function nextActionInput(
     orphanClaimWindows: releasableOrphanWorkClaims(observation, context.current.hostId).map(
       (claim) => claim.windowId,
     ),
-    pendingPackages: pendingPackagesOf(observation),
-    claimablePodIds: claimablePodIdsOf(observation),
+    // 暂存根要认领的包不再列出：它的出口是那一项恢复（H45）。
+    pendingPackages: pendingPackagesOf(observation, snapshot).filter(
+      (entry) => !(staged ?? []).some((creation) => creation.requirementId === entry.requirementId),
+    ),
+    claimablePodIds: claimablePodIdsOf(observation, staged),
     // 读不出的活动 Demand（又没有恢复记录）与域：不是空闲（L12 D2）。
     unavailableDemands: (observation.demands.value ?? [])
       .filter(
@@ -1664,11 +1723,44 @@ function nextActionInput(
 }
 
 /**
+ * 创建或关闭到一半的 worktree pod 的一步（1.4.12 批 E3d，L11 G1）：与 pod 工具变更之后的 `next` 同一个函数
+ * （`podNext`）。创建中的 pod 只在名下还没有活动 Demand 时算，一步是登记它未登记的窗口（有了 Demand 的照旧走
+ * `unregisteredWindows`）；退役逐个绑定的窗口；处置检出与第二段 close 以 pod 为主语。绑定没观察到时状态是 null，
+ * 没有这一步。
+ */
+function podLifecycleOf(
+  pods: readonly Readonly<ObservedPod>[],
+  windows: readonly WakeflowConfigWindow[],
+): PodLifecycleStep[] {
+  // Test 的启动目录取自产品窗口登记的回执（windows-and-pods.md）。
+  const group = { controller: 0, design: 0, product: 1, test: 2 };
+  return pods.flatMap((pod) => {
+    const next = podNext(pod);
+    if (pod.pod.placement !== "worktree" || next.frontier === null) return [];
+    const registration = next.frontier === "pod-window-registration";
+    const subjects = registration
+      ? pod.activeDemandId === null
+        ? windows
+            .filter((w) => w.podId === pod.pod.podId && !pod.boundWindowIds.includes(w.windowId))
+            .sort((a, b) => group[a.role] - group[b.role] || a.windowId.localeCompare(b.windowId))
+            .map((w) => w.windowId)
+        : []
+      : next.frontier === "pod-window-decommission"
+        ? pod.boundWindowIds.toSorted()
+        : [pod.pod.podId];
+    if (subjects.length === 0) return [];
+    const { frontier, owner, suggestedTool: tool } = next;
+    return [{ podId: pod.pod.podId, frontier, owner, tool, subjects }];
+  });
+}
+
+/**
  * 看板顺序里的 pending 包，各带并入的目标与父需求是否撤回了（L12 D5、H37）；并入的目标的 pod 取自归档观察已经读过的
  * 清单（`podIdByDemandId`），没读到就不带——不知道。
  */
 function pendingPackagesOf(
   observation: Readonly<WorkspaceObservation>,
+  snapshot: SliceContext["snapshot"],
 ): NextActionInput["pendingPackages"] {
   const states = observation.board.value?.states ?? [];
   const podIdByDemandId = observation.archives.value?.podIdByDemandId ?? {};
@@ -1678,26 +1770,38 @@ function pendingPackagesOf(
       typeof attachTo === "string" && Object.hasOwn(podIdByDemandId, attachTo)
         ? podIdByDemandId[attachTo]
         : undefined;
+    // 续接读同一份清单的 `podId`（`archivedPodId`）：它不在配置里时续接以 `pod-unknown` 拒绝（L11 E1，决定 15）。
+    const podUnknown = podId !== undefined && !Object.hasOwn(snapshot.indexes.podById, podId);
     return {
       requirementId: state.requirementId,
       ...(attachTo === undefined ? {} : { attachToDemandId: attachTo }),
       ...(podId === undefined ? {} : { podId }),
       ...(parentWithdrawalOf(states, state) === null ? {} : { stranded: true }),
+      ...(podUnknown ? { podUnknown: true } : {}),
     };
   });
 }
 
 /**
  * 现在能认领一个需求包的 pod，逐 pod 算（L12 D5；批 E3 可以收窄到调用者的 pod）：开着、primary 或已就绪、名下没有
- * 活动集合里的 Demand 根（`pod-busy` 的同一条：根还在就占着 pod）。pod 或 Demand 读不出、有 Demand 读不出它的 pod
- * 时为 null——不知道，认领照旧列出，由认领的预览说。比认领的预览窄一处：预览也收还在 `creating` 的 worktree
+ * 活动集合里的 Demand 根（`pod-busy` 的同一条：根还在就占着 pod），也没有只留下暂存根的创建。pod、Demand 或暂存
+ * 读不出、有 Demand 读不出它的 pod 时为 null——不知道，认领照旧列出，由认领的预览说。生命周期日志不在这里看：它的
+ * 恢复没有根时不带 pod，对谁都排在认领之前。比认领的预览窄一处：预览也收还在 `creating` 的 worktree
  * pod（`deriveCreationBlockers` 不看就绪），这里要它已就绪，所以认领在它就绪之后才列出。
  */
-function claimablePodIdsOf(observation: Readonly<WorkspaceObservation>): readonly string[] | null {
-  if (observation.pods.status !== "observed" || observation.demands.status !== "observed") {
+function claimablePodIdsOf(
+  observation: Readonly<WorkspaceObservation>,
+  staged: StagedCreations,
+): readonly string[] | null {
+  if (
+    observation.pods.status !== "observed" ||
+    observation.demands.status !== "observed" ||
+    staged === null
+  ) {
     return null;
   }
-  const occupied = new Set<string>();
+  // 只有暂存根的创建占着标记记下的 pod（`pod-busy` 的同一份标记，H45）。
+  const occupied = new Set<string>(staged.map((creation) => creation.podId));
   for (const demand of observation.demands.value ?? []) {
     if (demand.loaded === null) return null;
     occupied.add(demand.loaded.identity.podId);
@@ -1841,9 +1945,10 @@ async function assembleStatus(context: SliceContext, request: StatusRequest) {
   const runtime = readRuntime(context);
   // 终态没有下一步动作：工作区已停用，next 无 owner（ADR-0024）。
   const journals = context.detached ? null : await journalDirectory(context);
+  const staged = await stagedCreationsOf(context);
   const recoveries = context.detached
     ? NO_DEMAND_RECOVERIES
-    : await demandRecoveries(context, journals);
+    : await demandRecoveries(context, journals, staged);
   const routes = windowRoutesOf(context, await windowJudgmentsOf(context, runtime));
   const unscoped = context.detached
     ? null
@@ -1853,6 +1958,7 @@ async function assembleStatus(context: SliceContext, request: StatusRequest) {
         recoveries,
         await lifecycleResidueNeedsMaintenance(context, journals),
         routes,
+        staged,
       );
   // 认出的 Controller 的 pod（ADR-0010 D3）：它自己 pod 的事排在前面、`next` 取它自己 pod 的第一项；别的调用者照旧。
   const input =
@@ -2364,7 +2470,7 @@ async function assembleVerify(context: SliceContext, request: VerifyRequest) {
   for (const demand of demands)
     readings.set(demand.demandId, await readDemandForVerify(context, demand));
   const journals = context.detached ? EMPTY_JOURNAL_DIRECTORY : await journalDirectory(context);
-  const recoveries = await demandRecoveries(context, journals);
+  const recoveries = await demandRecoveries(context, journals, await stagedCreationsOf(context));
   // 窗口的路线与 status 同一份判断：verify 数的重启集合与开窗口的出路都取自它。
   const routes = windowRoutesOf(context, await windowJudgmentsOf(context, readRuntime(context)));
   const launches = launchCheckoutsOf(context, routes);

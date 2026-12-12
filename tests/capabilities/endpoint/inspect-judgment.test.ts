@@ -276,7 +276,8 @@ test("tmux：inspect 对每个窗口给出状况与唯一的动作，与 status 
       [cleared, ["cleared", "adopt-session", null], ["window-session-cleared"]],
       // 换进来的对话可能是使用者自己的：请使用者；status 给它归使用者的路线（1.4.11，open-items L37）。
       [switched, ["switched", "ask-user", "session-switched"], ["window-session-switched"]],
-      [unregistered, ["unregistered", "launch-and-bind", null], []],
+      // 建到一半的 feature-x 的未登记窗口：status 点名它的登记（1.4.12 E3d，L11 G1；此前没有路线）。
+      [unregistered, ["unregistered", "launch-and-bind", null], ["pod-window-registration"]],
       [
         neverConversed,
         ["absent-not-resumable", "launch-and-bind", null],

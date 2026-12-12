@@ -29,7 +29,7 @@ import { assertNoActiveDemand } from "../../governance/demand/publication/demand
 import { worktreeDisposalGuidance } from "../../governance/pod/worktree-disposal.js";
 import type { CommandExecution } from "../../kernel/command-shell.js";
 import { fail, WakeflowError } from "../../kernel/error.js";
-import type { NextProjection } from "../../kernel/next-projection.js";
+import { type NextProjection, NO_NEXT } from "../../kernel/next-projection.js";
 import {
   listPodWorktreeReceiptsAnyHost,
   type PodWorktreeReceipt,
@@ -63,11 +63,14 @@ import {
   derivePodWindows,
   derivePodWorktrees,
   deriveRelativePathDependencyAdvisory,
-  POD_NEXT_BLOCKERS_MAXIMUM,
   POD_PLAN_FRONTIER,
-  podMutationNext,
 } from "./decide.js";
-import { derivePodState, type PodState } from "../../governance/pod/pod-state.js";
+import {
+  derivePodState,
+  POD_NEXT_BLOCKERS_MAXIMUM,
+  type PodState,
+  podNext,
+} from "../../governance/pod/pod-state.js";
 import { signalOptions } from "../../foundation/node/abort-signal.js";
 
 /**
@@ -696,14 +699,7 @@ async function currentViews(
       pod: null,
       windows: Object.freeze([]),
       worktrees: Object.freeze([]),
-      next: podMutationNext({
-        state: null,
-        unboundWindowIds: [],
-        boundWindowIds: [],
-        missingReceiptRepositoryIds: [],
-        presentCheckoutRepositoryIds: [],
-        unknownCheckoutRepositoryIds: [],
-      }),
+      next: NO_NEXT,
     });
   }
   const facts = await loadPodFacts(fresh, pod);
@@ -738,22 +734,9 @@ async function currentViews(
     pod: { podId: pod.podId, name: pod.name, placement: pod.placement, state: facts.state },
     windows: Object.freeze(windows),
     worktrees: Object.freeze(worktrees),
-    next: podMutationNext({
-      state: facts.state,
-      unboundWindowIds: facts.windowIds.filter((id) => !facts.bindingIdByWindowId.has(id)),
+    next: podNext({
+      ...facts,
       boundWindowIds: facts.windowIds.filter((id) => facts.bindingIdByWindowId.has(id)),
-      missingReceiptRepositoryIds: pod.worktrees
-        .filter(
-          (worktree) =>
-            !facts.receipts.some((entry) => entry.receipt.repositoryId === worktree.repositoryId),
-        )
-        .map((worktree) => worktree.repositoryId),
-      presentCheckoutRepositoryIds: facts.receipts
-        .filter((entry) => entry.checkout === "present")
-        .map((entry) => entry.receipt.repositoryId),
-      unknownCheckoutRepositoryIds: facts.receipts
-        .filter((entry) => entry.checkout === "unknown")
-        .map((entry) => entry.receipt.repositoryId),
     }),
   });
 }

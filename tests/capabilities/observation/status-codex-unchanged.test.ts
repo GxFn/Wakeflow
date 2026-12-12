@@ -1,4 +1,4 @@
-import { equal } from "node:assert/strict";
+import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 
 import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
@@ -96,7 +96,7 @@ async function bindThread(
   );
 }
 
-test("Codex 工作区：结束、清空、换会话、检出被删、孤儿认领与未登记窗口都在场时，status 的 nextActions 与 next 与 1.4.10 之前逐字节相同", {
+test("Codex 工作区：结束、清空、换会话、检出被删、孤儿认领与未登记窗口都在场时，status 的 next 与窗口的 nextActions 与 1.4.10 之前逐字节相同，pod 的登记按集合比对", {
   timeout: 90_000,
 }, async (t) => {
   const workspace = await createJudgmentWorkspace(t, CODEX);
@@ -173,10 +173,26 @@ test("Codex 工作区：结束、清空、换会话、检出被删、孤儿认�
     JUDGMENT_CLOCK,
   );
   // 改动之前的代码对这个夹具给出的字节（2026-12-01，在 1.4.10 批 1 动 status 之前跑出来钉住）：只有孤儿认领
-  // 的恢复；结束、清空、换会话与检出被删都不出路线。
+  // 的恢复；结束、清空、换会话与检出被删都不出路线。1.4.12 批 E3d（L11 G1）起建到一半的 feature-x 还有三条登记：
+  // pod 的路线，不是窗口判断的，Codex 上一样；它们按窗口标识排，标识每次初始化都是新的，所以另外按集合比对。
+  const pod = (action: Readonly<{ reason: string }>) => action.reason === "pod-window-registration";
   equal(
-    labelIdentifiers(workspace, { next: status.next, nextActions: status.nextActions }),
+    labelIdentifiers(workspace, {
+      next: status.next,
+      nextActions: status.nextActions.filter((action) => !pod(action)),
+    }),
     '{"next":{"frontier":"work-claim-recovery","owner":"controller","suggestedTool":"wakeflow_register_window_binding","blockers":[]},"nextActions":[{"owner":"controller","tool":"wakeflow_register_window_binding","reason":"work-claim-recovery","subject":"<main/design>"}]}',
+  );
+  deepEqual(
+    JSON.parse(
+      labelIdentifiers(
+        workspace,
+        status.nextActions.filter(pod).map((a) => a.subject),
+      ),
+    )
+      .slice()
+      .sort(),
+    ["<feature-x/controller>", "<feature-x/design>", "<feature-x/test>"],
   );
   equal(
     labelIdentifiers(workspace, summary.nextActions),

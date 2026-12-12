@@ -269,6 +269,15 @@ async function pendingPublicationPodId(
   name: string,
   signal: AbortSignal | undefined,
 ): Promise<string | null> {
+  return (await pendingPublication(root, containerRef, name, signal))?.identity.podId ?? null;
+}
+
+async function pendingPublication(
+  root: RootedDirectory,
+  containerRef: string,
+  name: string,
+  signal: AbortSignal | undefined,
+) {
   const id = parseWakeflowDurableIdOfKind(name, "demand");
   const markerRef = parsePortableResourcePath(
     `${containerRef}/${id}/${DEMAND_PUBLICATION_MARKER_REF}`,
@@ -278,7 +287,39 @@ async function pendingPublicationPodId(
   const stored = await readPublicationTransactionAt(root, markerRef, node, signal);
   if (stored.transaction.demandId !== id)
     fail("precondition-failed", "pod-publication-residue", "$pod");
-  return stored.transaction.identity.podId;
+  return stored.transaction;
+}
+
+/** 一次在最后一次改名之前被打断的创建：它的 Demand、标记记下的 pod 与它要认领的包。 */
+export interface StagedDemandCreation {
+  readonly demandId: WakeflowDurableId<"demand">;
+  readonly podId: string;
+  readonly requirementId: string;
+}
+
+/**
+ * 只有暂存根的创建（1.4.12 批 E3d，H45）：暂存目录里带标记、`current/` 里还没有根的每一个，按 demandId 排序。它占着
+ * 记下的 pod（与 `assertNoPendingPodMutation` 同一份标记），包在看板上仍是 pending，出口是 create 的 recover。只读。
+ */
+export async function listStagedDemandCreations(
+  root: RootedDirectory,
+  signal: AbortSignal | undefined,
+): Promise<readonly Readonly<StagedDemandCreation>[]> {
+  const creations: Readonly<StagedDemandCreation>[] = [];
+  for (const entry of await pendingEntries(root, DEMAND_PUBLICATION_STAGES_ROOT_REF, signal)) {
+    if (!DEMAND_DIRECTORY_NAME.test(entry.name)) continue;
+    const pending = await pendingPublication(
+      root,
+      DEMAND_PUBLICATION_STAGES_ROOT_REF,
+      entry.name,
+      signal,
+    );
+    if (pending === null || (await resourceExists(root, demandFinalRootRef(pending.demandId))))
+      continue;
+    const { demandId, requirementId } = pending;
+    creations.push(Object.freeze({ demandId, podId: pending.identity.podId, requirementId }));
+  }
+  return creations.sort((left, right) => left.demandId.localeCompare(right.demandId));
 }
 
 /**

@@ -211,9 +211,13 @@ test("(c) tmux：绑定会话以清空以外的方式结束、此后没有再开
     false,
     "no window's artifact is stale",
   );
-  // 两条路线紧挨着、按 windowId 排在最前（制品与维护都没有事）。
+  // 两条路线紧挨着、按 windowId 排在最前（制品与维护都没有事）；建到一半的 feature-x 的登记排在它们之前，与主 pod
+  // 的登记同一处（1.4.12 E3d，L11 G1；下一条用例钉住那个次序）。
   deepEqual(
-    after.rows.slice(0, 2).map((row) => row[3]),
+    after.rows
+      .filter((row) => row[2] !== "pod-window-registration")
+      .slice(0, 2)
+      .map((row) => row[3]),
     [design.windowId, testWindow.windowId].sort(),
   );
   const summary = await statusOf(workspace, CLAUDE, "summary");

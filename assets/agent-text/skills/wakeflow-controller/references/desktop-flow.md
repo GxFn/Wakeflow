@@ -296,7 +296,8 @@ gate: a session runs on the current artifact once its old process has ended
 and its next message has started a new one, and that process may live for
 hours. You restart none of them and send none a message to clear the state; status
 lists no action for them, and one whose outdated server refuses a write reports that and stops. One that holds a landed delivery whose result is not
-in is the exception: its outdated server refuses that import, so the inspect
+in is the exception. When the judgment is `stale`, status names it `stale-window-resume` for the user, and
+its outdated server refuses that import, so the inspect
 you run when its delivery stays silent judges it `ask-user`
 (`stale-holding-work`) unless it is working. Tell the user which
 window it is: it gets the installed plugin once its session is archived and restored - by the user in the sidebar, or archived by you on their word and inspected

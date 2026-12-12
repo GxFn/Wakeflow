@@ -10,21 +10,20 @@ import {
   derivePodWorktrees,
   deriveRelativePathDependencyAdvisory,
   POD_PLAN_FRONTIER,
-  podMutationNext,
 } from "../../../src/capabilities/pod/decide.js";
 import {
   buildWakeflowConfigIndexes,
   parseWakeflowConfig,
 } from "../../../src/configuration/wakeflow-config.js";
 import { parseWakeflowDurableIdOfKind } from "../../../src/contracts/identity/wakeflow-durable-id.js";
-import { derivePodState } from "../../../src/governance/pod/pod-state.js";
+import { derivePodState, podMutationNext } from "../../../src/governance/pod/pod-state.js";
 import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 
 useDisposableDurability();
 
 /**
- * pod 切片的纯决定（§13.91 D1 到 D3、D6）：身份与窗口集派生、状态派生、创建与两段关闭的阻塞项、next。
+ * 级别 0（纯逻辑）：pod 切片的纯决定（§13.91 D1 到 D3、D6）。身份与窗口集派生、状态派生、创建与两段关闭的阻塞项、next。
  */
 
 const PROGRAM_ID = "program_11111111-1111-4111-8111-111111111111";

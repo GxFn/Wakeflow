@@ -52,6 +52,7 @@ import {
   type RequirementClaimState,
   type RequirementBoardIndexLanguage,
   renderRequirementBoardIndex,
+  supplementAttachTarget,
 } from "../../governance/ledger/requirement-board.js";
 import { newestWakeflowArtifactVersion } from "../../kernel/wakeflow-artifact-identity.js";
 import {
@@ -1122,6 +1123,26 @@ function terminalCandidateOf(
   return null;
 }
 
+/**
+ * 要读清单的候选：有 worktree pod 时全部（它们的归档进 `unmergedAccepted`）；没有时只读 pending 的 supplement 包要并入的
+ * 那几个（1.4.12 批 E3d，L11 E1：status 要知道它重开的 pod 还在不在配置里），一个 pod 的工作区照旧几乎什么都不读。
+ */
+function archivedCandidatesToRead(
+  board: ObservedDomain<Readonly<ObservedBoard>>,
+  demands: ObservedDomain<readonly Readonly<ObservedDemand>[]>,
+  worktreePodIds: ReadonlySet<string>,
+): readonly Readonly<ArchivedDemandCandidate>[] {
+  const candidates = archivedDemandCandidates(board, demands);
+  if (worktreePodIds.size > 0) return candidates;
+  const states = board.value?.states ?? [];
+  const targets = new Set(
+    states
+      .filter((state) => state.status === "pending")
+      .map((state) => supplementAttachTarget(states, state)),
+  );
+  return candidates.filter((candidate) => targets.has(candidate.demandId));
+}
+
 function worktreePodIdsOf(
   snapshot: Readonly<WakeflowConfigAuthoritySnapshot>,
 ): ReadonlySet<string> {
@@ -1197,7 +1218,7 @@ export async function observeWorkspace(
       ? await observeDomain("archives", () =>
           observeArchivedDemands(
             ledgerRoot,
-            archivedDemandCandidates(board, demands),
+            archivedCandidatesToRead(board, demands, worktreePodIdsOf(snapshot)),
             worktreePodIdsOf(snapshot),
             signal,
           ),

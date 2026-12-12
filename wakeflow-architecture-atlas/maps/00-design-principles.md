@@ -9,11 +9,11 @@ audience: ["reader", "maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "manual-review"
 testEvidence: "anchored"
-sourcePaths: ["src/application/observation/active-projection-refresh.ts", "src/capabilities/delivery/decide.ts", "src/capabilities/result-review/decide.ts", "src/governance/demand/demand-append.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts", "src/governance/result/target-result-callback.ts", "src/hosts/claude-code/claude-code-host.ts", "src/hosts/codex/codex-host.ts"]
+sourcePaths: ["src/application/command/demand-append-tool.ts", "src/application/observation/active-projection-refresh.ts", "src/application/observation/cleared-session-chain-read.ts", "src/application/observation/target-completion-sessions.ts", "src/capabilities/delivery/decide.ts", "src/capabilities/result-review/decide.ts", "src/governance/demand/demand-append.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts", "src/governance/result/target-result-callback.ts", "src/hosts/claude-code/claude-code-host.ts", "src/hosts/codex/codex-host.ts"]
 schemaPaths: ["src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/demand/demand-event-sourcing-snapshot.schema.json", "src/contracts/schemas/governance/demand/demand-event-stream-commit.schema.json", "src/contracts/schemas/governance/result/target-result-v2.schema.json"]
-testPaths: ["tests/application/observation/active-projection-facts.test.ts", "tests/capabilities/delivery/decide.test.ts", "tests/capabilities/result-review/completion-after-replace.test.ts", "tests/capabilities/tasking/service.test.ts", "tests/governance/demand/demand-append.test.ts"]
+testPaths: ["tests/application/observation/active-projection-facts.test.ts", "tests/application/observation/target-completion-sessions.test.ts", "tests/capabilities/delivery/decide.test.ts", "tests/capabilities/result-review/completion-after-replace.test.ts", "tests/capabilities/tasking/service.test.ts", "tests/governance/demand/demand-append.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:584cb23554c4e3fb214ee3105dc3515f747bb187f509f7f8762e578044274702"
+sourceFingerprint: "sha256:d50cb4991e9e8baf22097a6a89d4300afe4d96418b0a120a859647ee279ef9e5"
 ---
 
 # 四个设计取舍如何影响一次交付
@@ -33,10 +33,11 @@ sourceFingerprint: "sha256:584cb23554c4e3fb214ee3105dc3515f747bb187f509f7f8762e5
 
 ## 2　换了会话，谁能证明原来的工作已结束
 
-假设 Alpha 的报告已经导入，产品窗口随后换了会话。此时检查的是**原来执行任务的会话**。结束记录必须不早于报告时间。
+假设 Alpha 的报告已经导入，产品窗口随后换了会话。先查这次投递落在哪个会话，再判断新会话和原会话有没有可验证的接替关系。结束记录必须不早于报告时间。
 
 - **旧会话留下了结束记录。** 旧会话的 `stop`、`turn-complete` 或 `session-end` 都能确认完成。控制窗口仍要独立核对报告和证据，再记录决定。
-- **只有新会话停了下来。** 它只能说明新会话结束了这一轮。旧报告的完成状态为 `session-replaced`，接受请求被拒。对应测试里，控制窗口记录返工，新会话重新提交并结束后才接受。
+- **新会话与原会话没有接替关系。** 如果只有新会话停下来，这只能说明它结束了自己的一轮。旧报告的完成状态为 `session-replaced`，接受请求被拒。对应测试里，控制窗口记录返工，新会话重新提交并结束后才接受。
+- **清空后有可验证的接替链。** 系统从当前会话回查到落地会话，读取链上各会话的记录。链不明时只读落地会话，不能据此认定已替换。详见[完成证据选择图](07-review-rework-completion/callback-trust-and-review.md#换绑后哪些会话的结束记录算数)。
 
 还有一种消息常被混淆。**回调**通知控制窗口有报告可看。回调送达证明的是提醒已到达控制窗口，工作是否完成要看产品窗口一侧的记录。
 
@@ -50,7 +51,7 @@ sourceFingerprint: "sha256:584cb23554c4e3fb214ee3105dc3515f747bb187f509f7f8762e5
 
 | 对照情境 | 已知事实 | 可以确定什么 | 继续查证 |
 | --- | --- | --- | --- |
-| 原样重试 | 同一份工作、同一个键，请求摘要一致，原提交的首个事件也属于当前工具。 | **找回原提交。** 即使历史已推进，也只重放原回执。规划服务测试在提交后制造读取失败，恢复读取后重试，提交数只增加一次。 | [同键重放](00-design-principles.md#E-WHY-02) |
+| 原样重试 | 同一份工作、同一个键，请求摘要一致，原提交的首个事件也属于当前工具。 | **找回原提交。** 即使历史已推进，提交回执也取自原提交。下一步按本轮取得的进度计算。规划服务测试在提交后制造读取失败，恢复读取后重试，提交数只增加一次。 | [同键重放](00-design-principles.md#E-WHY-02) |
 | 同键改内容 | 原键已经对应一条提交，这次传入的请求摘要不同。 | **拒绝复用这个键。** 返回 `idempotency-mismatch`。旧提交保持原样。 | [请求摘要冲突](00-design-principles.md#E-WHY-03) |
 | 新键旧修订 | 使用新键，显式给出的修订与当前修订不一致。 | **在业务判断前停止。** 返回 `stream-revision` 和观察到的修订。如果没有传修订，初次检查使用打开工作时的当前值。 | [修订检查](00-design-principles.md#E-WHY-05) |
 
@@ -100,7 +101,7 @@ flowchart TB
 
 假设 Alpha 已经通过，页面却还显示“等待评审”。记录决定和刷新页面分两步执行。写入成功后才开始刷新，刷新被取消时，已提交的决定仍然生效。
 
-**先查历史，再解释页面。** 有可用的快照时，从快照接着读后面的提交。缺少可用快照时，从头重放。快照缩短读取过程，页面便于人阅读，提交历史保存当时发生了什么。
+**先查历史，再解释页面。** 有可用的快照时，从快照接着读后面的提交。缺少可用快照时，从头重放。快照缩短读取过程，页面便于人阅读，提交历史保存当时发生了什么。普通加载成功只说明本次读取路径成立。[完整审计](04-governance-event-sourcing/state-and-recovery.md)还会重读快照之前的提交。
 
 | 读者看到的现象 | 先查什么 | 对应设计 |
 | --- | --- | --- |

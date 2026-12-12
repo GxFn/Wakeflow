@@ -18,31 +18,37 @@ sourceFingerprint: "sha256:556faa4d06daef17568a020ade02027045bb4eed74c955b570797
 
 # 报告与收尾分别依赖什么
 
-评审切片取决策与回调模块，Demand 生命周期另取日志和归档。
+报告导入和需求归档使用两组依赖。A 需要构造回调、读取完成证据、判断评审条件。M 需要生命周期日志与归档操作。两者都依赖已提交历史，但一次结果导入并不会直接执行归档。
 
 ```mermaid
 flowchart TB
   accTitle: 报告与收尾分别依赖什么
-  accDescr: 评审切片取决策与回调模块，Demand 生命周期另取日志和归档。
-  subgraph G0["共享源码"]
+  accDescr: 结果服务依赖判断与回调模块，生命周期服务依赖日志与归档。
+  subgraph ROOTS["结果导入与检查"]
     A["[源码] A 导入报告 · service.ts"]
+  end
+  subgraph DOMAIN["决定与回调"]
     H["[源码] H [观察]完成 · decide.ts"]
     C["[源码] C 回调提示 · prompt.ts"]
     J["[源码] J [视图]回调状态 · target-result-callback.ts"]
+  end
+  subgraph SHARED["生命周期与归档"]
     M["[源码] M 收尾入口 · lifecycle.ts"]
     N["[源码] N [权威]步骤日志 · lifecycle-journal.ts"]
     S["[源码] S 恢复根 · archive.ts"]
   end
-  A -->|"E-0702-01 导入"| H
-  A -->|"E-0702-02 导入"| C
-  A -->|"E-0702-03 导入"| J
-  M -->|"E-0702-04 导入"| N
-  M -->|"E-0702-05 导入"| S
+  A -->|"E-0702-01 导入值与类型"| H
+  A -->|"E-0702-02 导入值"| C
+  A -->|"E-0702-03 导入值与类型"| J
+  M -->|"E-0702-04 导入值"| N
+  M -->|"E-0702-05 导入值与类型"| S
 ```
 
 ### 本图术语说明
 
-箭头只表示直接模块引用，含类型。节点编号区分同名文件。按本题折叠未展开的公共模块与生成文件，[完整 TS 邻接表](../../plans/review-2026-12-12-1.4.12/import-graph.json)保留其余内部边。测试列说明所用行为入口，导入本身由 SWC 解析。
+结果服务依赖判断与回调模块，生命周期服务依赖日志与归档。A → H 同时覆盖评审读取和决定写入。M → S 包含封存、恢复、移除等不同阶段的函数，不能按导入清单的顺序推导生命周期。
+
+图中只保留这条路径涉及的直接引用。图上的**值**包括函数、类和常量，**类型**只参与编译检查。文件箭头不表示调用次序。表中列出导入成员，测试列标明相邻行为的断言。 [完整静态引用](../../plans/review-2026-12-12-1.4.12/import-graph.json)
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
@@ -58,11 +64,11 @@ flowchart TB
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-0702-01` | A → H | 导入 | 直接引用 `collectEvidenceReferences, deriveAnchorResultBlockers, deriveCallbackLanding, deriveCompletionQuiet, deriveCredentialBlockers, deriveDelegatedItemBlockers, deriveImplementationAllowedDecisions, deriveImplementationDecisionBlockers, derivePrivacyRules, deriveResumptionBlockers, deriveTargetCompletion, deriveTestAllowedDecisions, deriveTestDecisionBlockers, type EvidenceReference, findReviewEscalationEventId, type ImplementationAdmissionView, type ImplementationDecisionType, implementationPhaseForDecision, locateEvidenceReference, planEvidenceLocator, type ReportEvidenceView, type ResumptionSourceView, type ReviewUnitStatus, reportTexts, type SessionRecordView, stringLeavesOf, summarizeResultForCallback, type TargetCompletionView, type TestAdmissionView, testContractDecisionOptions, type TestDecisionType, testPhaseForDecision` | 间接覆盖：`tests/capabilities/result-review/completion-after-replace.test.ts#inspectFixtureReview`，对照旧会话的结束、仅新会话停止及替换后再次报告 |
-| `E-0702-02` | A → C | 导入 | 直接引用 `renderWakeControllerPrompt` | 间接覆盖：`tests/capabilities/result-review/service-import-and-callback.test.ts#importFixtureImplementationResult`，通过导入夹具对照旧代围栏、幂等与评审前取代 |
-| `E-0702-03` | A → J | 导入 | 直接引用 `deriveTargetResultCallbackId, deriveTargetResultCallbackStatus, createTargetResultCallbackRecord, type TargetResultCallbackRecord, type TargetResultEvidenceResolution` | 间接覆盖：`tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts#inspectFixtureReview`，读取结果与回调后比较允许的决定 |
-| `E-0702-04` | M → N | 导入 | 直接引用 `deleteLifecycleJournal, writeLifecycleJournal` | 间接覆盖：`tests/capabilities/demand/lifecycle-journal-replay.test.ts#recoverCompletion`，中断后按旧日志重放，对照损坏日志下的工作区收尾 |
-| `E-0702-05` | M → S | 导入 | 直接引用 `archiveManifestIssue, createArchiveManifest, findLatestDemandArchive, listDemandArchiveRefs, mapFoundationError, readArchivePayload, readDemandArchiveAt, readDemandRootSnapshot, readPayloadFiles, restoreDemandRoot, retireDemandRoot, sealDemandArchive, settleAbsentDemandRoot, settleSealedArchive, payloadTexts, type ArchiveManifestBasis, type DemandArchiveManifest, type LocatedArchive, type PayloadFile` | 间接覆盖：`tests/capabilities/demand/lifecycle-journal-replay.test.ts#recoverContinuation`，复验续接在根恢复之前中断的场景 |
+| `E-0702-01` | A → H | 导入值与类型 | 结果服务在读取时推导候选决定，提交时带上请求里的实际检查再判断。值　`collectEvidenceReferences`、`deriveAnchorResultBlockers`、`deriveCallbackLanding`、`deriveCompletionQuiet`、`deriveCredentialBlockers`、`deriveDelegatedItemBlockers`、`deriveImplementationAllowedDecisions`、`deriveImplementationDecisionBlockers`、`derivePrivacyRules`、`deriveResumptionBlockers`、`deriveTargetCompletion`、`deriveTestAllowedDecisions`、`deriveTestDecisionBlockers`、`findReviewEscalationEventId`、`implementationPhaseForDecision`、`locateEvidenceReference`、`planEvidenceLocator`、`reportTexts`、`stringLeavesOf`、`summarizeResultForCallback`、`testContractDecisionOptions`、`testPhaseForDecision`。类型　`EvidenceReference`、`ImplementationAdmissionView`、`ImplementationDecisionType`、`ReportEvidenceView`、`ResumptionSourceView`、`ReviewUnitStatus`、`SessionRecordView`、`TargetCompletionView`、`TestAdmissionView`、`TestDecisionType` | 间接覆盖：`tests/capabilities/result-review/completion-after-replace.test.ts#inspectFixtureReview`，对照旧会话的结束、仅新会话停止及替换后再次报告 |
+| `E-0702-02` | A → C | 导入值 | 回调提示的文本由模板渲染，目标地址由服务从工作区读取。值　`renderWakeControllerPrompt` | 间接覆盖：`tests/capabilities/result-review/service-import-and-callback.test.ts#importFixtureImplementationResult`，通过导入夹具对照旧代围栏、幂等与评审前取代 |
+| `E-0702-03` | A → J | 导入值与类型 | 签发回调使用创建函数，读取评审单元使用状态推导函数。值　`deriveTargetResultCallbackId`、`deriveTargetResultCallbackStatus`、`createTargetResultCallbackRecord`。类型　`TargetResultCallbackRecord`、`TargetResultEvidenceResolution` | 间接覆盖：`tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts#inspectFixtureReview`，读取结果与回调后比较允许的决定 |
+| `E-0702-04` | M → N | 导入值 | 完成、取消与续接围绕日志写入和移除安排恢复。值　`deleteLifecycleJournal`、`writeLifecycleJournal` | 间接覆盖：`tests/capabilities/demand/lifecycle-journal-replay.test.ts#recoverCompletion`，中断后按旧日志重放，对照损坏日志下的工作区收尾 |
+| `E-0702-05` | M → S | 导入值与类型 | 封存归档与从归档恢复活动根在不同分支使用同一模块。值　`archiveManifestIssue`、`createArchiveManifest`、`findLatestDemandArchive`、`listDemandArchiveRefs`、`mapFoundationError`、`readArchivePayload`、`readDemandArchiveAt`、`readDemandRootSnapshot`、`readPayloadFiles`、`restoreDemandRoot`、`retireDemandRoot`、`sealDemandArchive`、`settleAbsentDemandRoot`、`settleSealedArchive`、`payloadTexts`。类型　`ArchiveManifestBasis`、`DemandArchiveManifest`、`LocatedArchive`、`PayloadFile` | 间接覆盖：`tests/capabilities/demand/lifecycle-journal-replay.test.ts#recoverContinuation`，复验续接在根恢复之前中断的场景 |
 
 ## 合同定位
 

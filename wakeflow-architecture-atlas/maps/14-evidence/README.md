@@ -1,133 +1,77 @@
 ---
-diagramId: ts-14-evidence-overview
-viewType: vertical-slice
-truthKind: in-progress-worktree
-reviewDepth: L5
-verifiedAt: 2026-10-03
-baselineCommit: d8fafff33919c728e3a9b91ec04aa50ec5e07f0c
-testEvidence: anchored
-audience:
-  - maintainer
-  - reviewer
-documentationOwner: Wakeflow Architecture Atlas
-generatedBy: manual-review
-sourcePaths:
-  - src/capabilities/evidence/service.ts
-  - src/governance/evidence/managed-evidence-capture-planning-service.ts
-  - src/governance/evidence/managed-evidence-manifest.ts
-  - src/governance/evidence/managed-evidence-source-projection.ts
-  - src/governance/evidence/managed-evidence-source-selection.ts
-  - src/kernel/privacy-scan.ts
-schemaPaths:
-  - src/contracts/schemas/entrypoints/wakeflow-record-evidence-request.schema.json
-  - src/contracts/schemas/entrypoints/wakeflow-record-evidence-result.schema.json
-  - src/contracts/schemas/governance/evidence/managed-evidence-manifest.schema.json
-testPaths:
-  - tests/capabilities/evidence/service.test.ts
-  - tests/governance/evidence/managed-evidence-capture-planning-service.test.ts
-  - tests/kernel/privacy-scan.test.ts
-refreshTriggers:
-  - src/capabilities/evidence/service.ts
-  - src/governance/evidence/managed-evidence-capture-planning-service.ts
-  - src/governance/evidence/managed-evidence-manifest.ts
-  - src/governance/evidence/managed-evidence-source-projection.ts
-  - src/governance/evidence/managed-evidence-source-selection.ts
-  - src/kernel/privacy-scan.ts
-sourceFingerprint: sha256:d0f0d7ee4d0dae83dff4598701f0e2faeb7ec08fcf735a9655df0b8fa1405193
+diagramId: "ts-14-readme"
+viewType: "vertical-slice"
+truthKind: "current-code"
+reviewDepth: "L2"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
+documentationOwner: "Wakeflow Architecture Atlas"
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/capabilities/evidence/service.ts", "src/capabilities/result-review/service.ts", "src/governance/evidence-publication/managed-evidence-capture-planning-service.ts", "src/governance/evidence-publication/managed-evidence-publication-application-service.ts", "src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts", "src/governance/evidence/managed-evidence-record-reader.ts"]
+schemaPaths: ["src/contracts/schemas/governance/evidence/managed-evidence-manifest.schema.json", "src/contracts/schemas/governance/evidence/managed-evidence-publication-transaction.schema.json", "src/contracts/schemas/governance/demand/managed-evidence-recorded-event-data-v1.schema.json"]
+testPaths: ["tests/capabilities/evidence/service.test.ts", "tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts"]
+refreshTriggers: []
+sourceFingerprint: "sha256:587bed106782db5fb216a5f16b8918164d54e783d650f909106c5f6899ed22f5"
 ---
 
-# 受管证据：内容身份、来源与验收边界
+# 从选择来源到可引用记录
 
-> 核验于 2026-10-03，基线 `d8fafff` 加当前未提交工作树。图表达实际源码分支，未提交实现标为进行中；不把开发阶段计划当作运行事实。来源与测试锚点按本文精确范围列出。
-
-受管证据把被捕获的内容与来源保存为不可变记录，并在Demand事件流追加完整Manifest。真实性、充分性和Controller验收仍须独立评审。
-
-## 捕获主线：选择、零写观察、内容门、发布
+捕获计划确定内容身份，应用后由证据事件和最终记录共同支持报告中的引用。
 
 ```mermaid
 flowchart TB
-  accTitle: 捕获主线：选择、零写观察、内容门、发布
-  accDescr: 四类来源分别读取真实字节或渲染引用投影，经内容门和权威复验形成计划，apply才产生发布效果。
-  a["selection：kind＋逻辑source＋contentReview"]
-  b["Config＋活动Demand权威"]
-  c["managed-path：稳定文件／树"]
-  d["observation：本地hook脱敏投影"]
-  r["link／commit：引用投影"]
-  v["内容分类与确认门"]
-  p["Manifest＋零写捕获plan"]
-  f["apply：重放或新事务"]
-  a -->|"E-EVMAIN-01 解析选择并打开权威"| b
-  b -->|"E-EVMAIN-02 配置根或pod-worktree回执根"| c
-  b -->|"E-EVMAIN-03 按host和recordId读本地记录"| d
-  b -->|"E-EVMAIN-04 不抓链接、不读提交对象"| r
-  c -->|"E-EVMAIN-05 稳定字节做内容分类"| v
-  d -->|"E-EVMAIN-06 只留脱敏字段"| v
-  r -->|"E-EVMAIN-07 链接文本仍扫凭证"| v
-  v -->|"E-EVMAIN-08 无阻塞且权威仍当前"| p
-  p -->|"E-EVMAIN-09 公开内容摘要相等才apply"| f
+  accTitle: 从选择来源到可引用记录
+  accDescr: 捕获计划确定内容身份，应用后由证据事件和最终记录共同支持报告中的引用。
+  subgraph G0["① 入口"]
+    A["规划入口"]
+    B["捕获预览"]
+  end
+  subgraph G1["② 处理"]
+    F["应用入口"]
+    G["写事务"]
+  end
+  subgraph G2["③ 结果"]
+    I["[权威]证据事件"]
+    J["收尾"]
+  end
+  A -->|"E-1401-01 生成计划"| B
+  B -->|"E-1401-02 重算"| F
+  F -->|"E-1401-03 执行"| G
+  G -->|"E-1401-04 追加"| I
+  G -->|"E-1401-05 完成"| J
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| managed-path | repository、support-surface或pod-worktree逻辑根下的相对文件/树。 |
-| opaque | 无效UTF8，或去CSI后仍含未知控制字符；可解码者仍扫描，未解码者只经内容确认门。 |
-| 引用投影 | payload/content存定位元数据，不复制外部正文。 |
-| Manifest | 绑定Program、Demand、Authority、来源、载荷identity和内容审阅标记。 |
+载荷是可供报告引用的字节，清单记录来源与摘要。文件引用给出成员与摘要对，目录结果最多展示前三十二对，另报总数与截断。
 
-### 节点与源码定位
-
-| 节点 | 文件 / 符号 | 职责 |
-| --- | --- | --- |
-| a | `src/governance/evidence/managed-evidence-source-selection.ts#parseManagedEvidenceSourceSelection` | selection：kind＋逻辑source＋contentReview |
-| b | `src/governance/evidence/managed-evidence-capture-planning-service.ts#ManagedEvidenceCapturePlanningService.preview` | Config＋活动Demand权威 |
-| c | `src/governance/evidence/managed-evidence-capture-planning-service.ts#captureManagedPath` | managed-path：稳定文件／树 |
-| d | `src/governance/evidence/managed-evidence-capture-planning-service.ts#captureObservation` | observation：本地hook脱敏投影 |
-| r | `src/governance/evidence/managed-evidence-source-projection.ts#encodeManagedEvidenceSourceProjection` | link／commit：引用投影 |
-| v | `src/governance/evidence/managed-evidence-capture-planning-service.ts#deriveManagedEvidenceContentBlockers` | 内容分类与确认门 |
-| p | `src/governance/evidence/managed-evidence-capture-planning-service.ts#ManagedEvidenceCapturePlanningService.preview` | Manifest＋零写捕获plan |
-| f | `src/capabilities/evidence/service.ts#applyEvidence` | apply：重放或新事务 |
-
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系依据 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-EVMAIN-01 | `src/governance/evidence/managed-evidence-capture-planning-service.ts#ManagedEvidenceCapturePlanningService.preview` | `tests/capabilities/evidence/service.test.ts#executeRecordEvidenceRequest` | 解析选择并打开权威 |
-| E-EVMAIN-02 | `src/governance/evidence/managed-evidence-capture-planning-service.ts#captureSelectedSource` | `tests/capabilities/evidence/service.test.ts#executeRecordEvidenceRequest` | 配置根或pod-worktree回执根 |
-| E-EVMAIN-03 | `src/governance/evidence/managed-evidence-capture-planning-service.ts#captureSelectedSource` | `tests/capabilities/evidence/service.test.ts#executeRecordEvidenceRequest` | 按host和recordId读本地记录 |
-| E-EVMAIN-04 | `src/governance/evidence/managed-evidence-capture-planning-service.ts#captureSelectedSource` | `tests/capabilities/evidence/service.test.ts#executeRecordEvidenceRequest` | 不抓链接、不读提交对象 |
-| E-EVMAIN-05 | `src/governance/evidence/managed-evidence-capture-planning-service.ts#captureManagedPath` | `tests/capabilities/evidence/service.test.ts#executeRecordEvidenceRequest` | 稳定字节做内容分类 |
-| E-EVMAIN-06 | `src/governance/evidence/managed-evidence-capture-planning-service.ts#captureObservation` | `tests/capabilities/evidence/service.test.ts#executeRecordEvidenceRequest` | 只留脱敏字段 |
-| E-EVMAIN-07 | `src/governance/evidence/managed-evidence-capture-planning-service.ts#captureProjection` | `tests/capabilities/evidence/service.test.ts#executeRecordEvidenceRequest` | 链接文本仍扫凭证 |
-| E-EVMAIN-08 | `src/governance/evidence/managed-evidence-capture-planning-service.ts#ManagedEvidenceCapturePlanningService.preview` | `tests/capabilities/evidence/service.test.ts#executeRecordEvidenceRequest` | 无阻塞且权威仍当前 |
-| E-EVMAIN-09 | `src/capabilities/evidence/service.ts#executeRecordEvidenceRequest` | `tests/capabilities/evidence/service.test.ts#executeRecordEvidenceRequest` | 公开内容摘要相等才apply |
+| A | `src/capabilities/evidence/service.ts#planEvidence` | 规划入口 | 从公共选择生成计划和已记录状态 |
+| B | `src/governance/evidence-publication/managed-evidence-capture-planning-service.ts#ManagedEvidenceCapturePlanningService.preview` | 捕获预览 | 校验来源与内容，在构造清单前复核 Demand |
+| F | `src/capabilities/evidence/service.ts#applyEvidence` | 应用入口 | 已有证据返回原引用，否则交应用服务 |
+| G | `src/governance/evidence-publication/managed-evidence-publication-application-service.ts#ManagedEvidencePublicationApplicationService.apply` | 写事务 | 先建日志，再物化暂存 |
+| I | `src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts#appendManagedEvidencePublicationEvent` | 【权威】证据事件 | 执行绑定当前流的证据命令 |
+| J | `src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts#completeManagedEvidencePublicationTransaction` | 收尾 | 复核提交与最终记录，退休日志，再读健康权威 |
 
-## 公共入口范围
+### 逐边证据
 
-`executeRecordEvidenceRequest` 的preview保持只读；apply/recover先入工作区 `shared` 范围再加载配置上下文，Event/CAS/日志的证据权威规则保持独立。该范围防止维护同时替换配置，不证明采集内容充分，也不替代Controller验收。
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-1401-01` | A → B | 生成计划 | 工具将选择与 Demand 标识交给捕获服务 | 间接覆盖：`tests/capabilities/evidence/service.test.ts#RECORD_EVIDENCE_TOOL`，公共入口比较同内容重放、摘要变化与可引用的成员对 |
+| `E-1401-02` | B → F | 重算 | 应用重跑计划，同内容已记返回 already-recorded | 间接覆盖：`tests/capabilities/evidence/service.test.ts#RECORD_EVIDENCE_TOOL`，公共入口比较同内容重放、摘要变化与可引用的成员对 |
+| `E-1401-03` | F → G | 执行 | 新记录进入发布应用服务 | 间接覆盖：`tests/capabilities/evidence/service.test.ts#RECORD_EVIDENCE_TOOL`，公共入口比较同内容重放、摘要变化与可引用的成员对 |
+| `E-1401-04` | G → I | 追加 | 日志与完整暂存先于证据事件 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较事件前完整暂存、事件后源改变和过期清退 |
+| `E-1401-05` | G → J | 完成 | 事件后才发布最终记录、删日志并回读 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较事件前完整暂存、事件后源改变和过期清退 |
 
-## 七种kind与四类来源
+评审读取 `src/governance/evidence/managed-evidence-record-reader.ts#loadManagedEvidenceRecord` 和 `src/governance/evidence/managed-evidence-record-reader.ts#readManagedEvidencePayloadMember`。结果导入的 `src/capabilities/result-review/service.ts#readEvidenceMember` 对照成员身份和引用。
 
-| 来源 | 允许kind | 实际保存 | 不做的判断 |
-| --- | --- | --- | --- |
-| managed-path | test-output、diff、document | 文件或目录树字节 | 任意绝对路径；保留根.git/.wakeflow-active/.wakeflow-local |
-| observation | hook-observation、transcript | hook脱敏来源投影 | 复制handle/cwd或transcript正文 |
-| link | link | https URL和可选调用方digest | 网络抓取或验证链接内容 |
-| commit | commit | 已知repositoryId和40/64位OID | Git命令、对象存在性或祖先证明 |
+## 合同定位
 
-transcript要求hook记录声明transcript存在。凭证类命中始终阻塞；非凭证路径/UUID和opaque成员只能显式controller-confirmed进入记录，隐私命中最多64项。内容确认不是业务验收。
+- `src/contracts/schemas/governance/evidence/managed-evidence-manifest.schema.json`
+- `src/contracts/schemas/governance/evidence/managed-evidence-publication-transaction.schema.json`
+- `src/contracts/schemas/governance/demand/managed-evidence-recorded-event-data-v1.schema.json`
 
-## 内容门与来源复验下钻
-
-[隐私与来源一致性](./privacy-and-source-consistency.md)补齐两张分支图：可解码 opaque 文本仍检查凭证，无效UTF8只标待审阅；文件/树/投影的身份分别核验，apply重新读取来源后才判断已有记录。`controller-confirmed` 不覆盖任何已识别凭证，但也不证明未解码的二进制没有秘密。完整 stage 的恢复是另一条由持久事实推进的路径。
-
-## 身份与摘要
-
-Evidence ID按Demand、来源稳定键、payload artifactDigest派生。同内容同身份；公开planDigest不含capturedAt和流位置，治理capture plan仍绑定expectedDemand四项执行CAS。Event与Commit身份从Evidence派生。Manifest业务摘要与manifest.json文档摘要不能混用。
-
-`src/governance/evidence/managed-evidence-manifest.ts#ManagedEvidenceRecorder`中的recordedBy是配置Controller记录权威，不是经认证的调用窗口或采集来源。
-
-## 继续阅读
-
-[内容门与来源复验](./privacy-and-source-consistency.md) · [文件导入](./file-dependencies.md) · [运行分支](./runtime-call-flow.md) · [本模块总览](./README.md) · [全局入口](../README.md) · [本轮增量审阅](../../plans/review-2026-10-03/coordination.md) · [前轮完整审阅](../../plans/review-2026-10-02/coordination-evidence.md)
+[图谱目录](../README.md) · [捕获、事务和结算的依赖](./file-dependencies.md) · [中断后何时重读来源](./runtime-call-flow.md) · [确认能解除哪些内容阻塞](./privacy-and-source-consistency.md) · [事件与权威](../04-governance-event-sourcing/README.md) · [评审与生命周期](../07-review-rework-completion/README.md) · [内核与命令](../11-kernel/README.md)

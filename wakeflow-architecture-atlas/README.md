@@ -17,7 +17,9 @@
 
 ## 在例子中换个条件
 
-在网页首页选择“情境对照”，可以搜索 5 组共 19 种情况。例如搜索 `accepted`，从[返回字段](maps/00-core-objects.md#两次-accepted-分别接受了什么)区分送达和验收。再看[重试](maps/00-design-principles.md#3-规划已经提交答复却没回来)如何区分原请求和新操作。点“全部对照”可并排查表，点“继续查证”下的链接可打开原页，浏览器后退可回到对应情境。
+从首页选择“情境对照”，可以比较 8 组共 33 种情况。先选“消息送达”和“实现通过”，看两次 [`accepted`](maps/00-core-objects.md#两次-accepted-分别接受了什么) 分别落在哪个字段。再看[旧信封的换代条件](maps/06-implementation-delivery-review/state-and-recovery.md#原信封的换代请求停在哪里)和[全通过后何时重做](maps/08-real-environment-testing/runtime-call-flow.md#全部步骤有效通过后还能选哪些决定)。选“在图中查看”定位对应分支，点“对照证据表”可回到原文。浏览器后退保留原情境。
+
+[六条业务旅程](maps/README.md#跨专题阅读)按问题组织，可从送达追到验收，也可以直接查投递无结果、规划停滞、提交中断、测试重做或验证来源。网页中的“文件索引”支持按模块、完整路径、图中符号和证据编号搜索。输入 `E-0202-01`，选择发起引用的文件，就能沿直接依赖读到锁的实现。索引只覆盖基线中的内部 TS 静态引用。
 
 [两锁时序](maps/02-foundation/read-write-admission.md)和[业务主线](maps/10-end-to-end-business-flow/README.md)的四张时序图共 31 步。选择“分步讲解”或直接点消息，可查看交接双方、当前动作和依据。点上一步、下一步或用左右方向键切换。窄屏默认显示步骤列表。
 
@@ -31,11 +33,11 @@
 
 | 阅读入口 | 这份基线的范围 |
 | --- | --- |
-| [逐图台账](maps/01-diagram-review-ledger.md) | 17 个专题，93 份 Markdown。104 张图含 4 张时序图、4 张状态图和 96 张流程或关系图 |
+| [逐图台账](maps/01-diagram-review-ledger.md) | 17 个专题，93 份 Markdown。106 张图含 4 张时序图、4 张状态图和 98 张流程或关系图 |
 | [逐文件索引](maps/02-file-review-index.md) | 471 份运行时手写 TS/MJS，101 份工具 TS/MJS/CJS。100 份 Schema、103 份派生 TS、622 份测试相关 TS 另列 |
 | [静态引用](plans/review-2026-12-12-1.4.12/import-graph.json) | 657 个 TS 模块的 4,945 条直接内部引用，18 张文件依赖图中精选 92 条 |
-| [逐页来源](plans/review-2026-12-12-depth/validation-provenance.md) | 90 份来源指纹。499 条实现关系中，197 条直接给出测试锚点，299 条标明间接覆盖，3 条外部动作标为未覆盖。另有 7 条绘图方法示例 |
-| [本地浏览器回执](plans/evidence/current-mermaid-render.json) | 以锁定的 Mermaid 11.17.2 渲染全部 104 张图 |
+| [本轮复核](plans/review-2026-12-12-paths/ledger.md) | 90 份来源指纹。509 条实现关系中，208 条直接给出测试锚点，298 条标明间接覆盖，3 条外部动作标为未覆盖。另有 7 条绘图方法示例 |
+| [本地浏览器回执](plans/evidence/current-mermaid-render.json) | 以锁定的 Mermaid 11.17.2 渲染全部 106 张图 |
 
 ## 常用下钻
 
@@ -47,7 +49,7 @@
 
 `maps/` 是图谱内容正典，Wakeflow 行为以生产源码、Schema 与测试为准。每张实现图的节点表定位文件与符号，边表区分直接、间接与未覆盖。库存只记录文件及字节身份。本轮阅读了相关测试，未执行仓库根测试、构建或宿主实验。
 
-[技术复核计划](plans/review-2026-12-12-depth/plan.md) · [逐文档台账](plans/review-2026-12-12-depth/ledger.md) · [交付说明](plans/review-2026-12-12-depth/handoff.md) · [首次重审与源码问题表](plans/review-2026-12-12-1.4.12/handoff.md) · [局部规则](AGENTS.md) · [绘图标准](maps/00-agentic-diagram-standard.md)
+[本次交付说明](plans/review-2026-12-12-paths/handoff.md) · [逐文档台账](plans/review-2026-12-12-depth/ledger.md) · [上一轮技术复核](plans/review-2026-12-12-depth/handoff.md) · [首次重审与源码问题表](plans/review-2026-12-12-1.4.12/handoff.md) · [局部规则](AGENTS.md) · [绘图标准](maps/00-agentic-diagram-standard.md)
 
 **FigJam 未同步，仍为旧快照。** [旧派生清单](plans/review-2026-10-03-rc4/figjam-derivation.json)和已有审阅目录保留原基线。
 

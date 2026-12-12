@@ -7,4 +7,5 @@
 | 06 | 设计原则、落地判定、换代与重新准备。对照 delivery 的 decide、service、delivery-rearm 和 delivery-outcome 合同及两份同名测试 | 已重审 | 06 对照换代、换绑与发送证据 |
 | 07 | 会话接替与完成判定。核对 target-completion-sessions、result-review 服务和判断、评审检查结果 Schema、会话选择和换绑后评审测试 | 已重审 | 07 区分清空接替、链外换绑与证据缺失 |
 | 08 | 重跑范围与静默时间。核对 result-review 的判断与服务、test-step-view、评审决定与测试尝试 Schema、completion-redo 和 decide 两组测试 | 已重审 | 08 对照静默边界、步骤范围和尝试上限 |
+| 10 | 业务时序按交接标出实际工具入口。对照 delivery、result-review、demand 的服务及工具、投递结局与两份评审 Schema、双产品实验、场景链和实验矩阵 | 已重审 | 10 区分参与者、逐步入口与实验回读 |
 | 阅读器 | 情境、证据往返、文件索引与移动端 | 待审 | |

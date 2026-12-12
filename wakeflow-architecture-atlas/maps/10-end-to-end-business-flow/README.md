@@ -63,9 +63,9 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `E-CLAIM-01` | D → U | 展示两项验收要求 | 设计窗口展示验收要求。Alpha 和 Beta 各有一条，用户能分别核对输入和预期。 | 间接覆盖：`tests/capabilities/requirement/service.test.ts#PUBLISH_REQUIREMENT_TOOL`，用缺确认请求读取摘要 |
 | `E-CLAIM-02` | U → D | 确认内容 | 用户确认范围。设计窗口提交确认时间，实验用构造的确认字段代表这一步。 | 未覆盖：确认由用户作出，自动用例只提供输入 |
-| `E-CLAIM-03` | D → W | 发布需求包 | 发布后，看板上出现一份待认领的需求包。到这里还没有产品任务。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过publishLabDemand检查本例上板 |
-| `E-CLAIM-04` | C → W | 认领并创建工作 | 控制窗口选择需求包，创建一次有独立标识的工作。认领记录将二者关联起来。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，实验核对认领回执指向原需求 |
-| `E-CLAIM-05` | C → W | 规划当前仓库的目标 | 先规划 Alpha，任务指向第一条验收要求。Beta 稍后另行规划，指向第二条。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过implementLabProduct检查目标生成 |
+| `E-CLAIM-03` | D → W | 发布需求包 | 发布后，看板上出现一份待认领的需求包。到这里还没有产品任务。见 `src/capabilities/requirement/service.ts#PUBLISH_REQUIREMENT_SPEC`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过publishLabDemand检查本例上板 |
+| `E-CLAIM-04` | C → W | 认领并创建工作 | 控制窗口选择需求包，创建一次有独立标识的工作。认领记录将二者关联起来。见 `src/capabilities/demand/service.ts#CREATE_DEMAND_SPEC`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，实验核对认领回执指向原需求 |
+| `E-CLAIM-05` | C → W | 规划当前仓库的目标 | 先规划 Alpha，任务指向第一条验收要求。Beta 稍后另行规划，指向第二条。见 `src/capabilities/tasking/tool.ts#PLAN_TARGET_TASK_TOOL`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过implementLabProduct检查目标生成 |
 
 ## 2　跟着 Alpha 的一次投递
 
@@ -105,17 +105,27 @@ sequenceDiagram
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-SEND-01` | C → W | 申请投递 | 控制窗口指定 Alpha 的目标、工作重点和边界，申请一次发送许可。 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#prepareDelivery`，场景核对准备提交 |
-| `E-SEND-02` | W → C | 签发许可 | 许可带有要发的提示和工作声明摘要。现在可以发送，尚无送达证据。 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，核对首次签发和重放 |
+| `E-SEND-01` | C → W | 申请投递 | 控制窗口指定 Alpha 的目标、工作重点和边界，申请一次发送许可。见 `tooling/lab/workflow-target.ts#deliverLabTarget` 第 137 行。 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#prepareDelivery`，场景核对准备提交 |
+| `E-SEND-02` | W → C | 签发许可 | 许可带有要发的提示和工作声明摘要。现在可以发送，尚无送达证据。见 `src/capabilities/delivery/service.ts#PREPARE_DELIVERY_SPEC`。 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，核对首次签发和重放 |
 | `E-SEND-03` | C → H | 按许可发送 | 控制窗口的智能体按许可调用宿主。合成实验跳过了这次原生发送。 | 未覆盖：测试驱动替代外部发送，未运行原生宿主 |
 | `E-SEND-04` | H → P | 目标收到提示 | 在这条成功路径里，Alpha 所绑定的会话收到了本次任务的提示。 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#landPrompt`，用目标会话的合成提示事件表示收到 |
-| `E-SEND-05` | H → W | 记录收到的提示 | 观察器记录目标会话收到的提示，给下一步判定投递提供依据。 | 间接覆盖：`tests/entrypoints/wakeflow-hook-observer.test.ts#runWakeflowHookObserver`，检查绑定和事件匹配 |
-| `E-SEND-06` | C → W | 提交发送情况 | 本例的提示与许可匹配，投递结局为 accepted。此时还没有 Alpha 的工作报告。 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#acceptImplementation`，此分支先有提示记录再调用recordOutcome |
-| `E-SEND-07` | P → W | 导入报告与证据 | Alpha 报告样本有 3 个数、总和为 6，并带回可核对的证据引用。报告已导入，评审尚未完成。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过importLabResult校验结果和回调目标 |
-| `E-SEND-08` | C → W | 读取结果与完成证据 | 控制窗口读取报告、工作会话的结束记录和回调状态，取得当前评审单元的摘要。 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-lifecycle.test.ts#callTool`，核对评审单元指向导入结果 |
-| `E-SEND-09` | C → W | 记录接受决定 | 控制窗口复算样本并核对证据，用本次评审摘要提交接受决定。此时 Alpha 的实现才通过。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，实验核对实现目标进入accepted |
+| `E-SEND-05` | H → W | 记录收到的提示 | 观察器记录目标会话收到的提示，给下一步判定投递提供依据。见 `src/entrypoints/wakeflow-hook-observer.ts#runWakeflowHookObserver`。 | 间接覆盖：`tests/entrypoints/wakeflow-hook-observer.test.ts#runWakeflowHookObserver`，检查绑定和事件匹配 |
+| `E-SEND-06` | C → W | 提交发送情况 | 本例的提示与许可匹配，投递结局为 accepted。此时还没有 Alpha 的工作报告。见 `src/capabilities/delivery/service.ts#RECORD_DELIVERY_OUTCOME_SPEC`。 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#acceptImplementation`，此分支先有提示记录再调用recordOutcome |
+| `E-SEND-07` | P → W | 导入报告与证据 | Alpha 报告样本有 3 个数、总和为 6，并带回可核对的证据引用。报告已导入，评审尚未完成。见 `src/capabilities/result-review/service.ts#IMPORT_TARGET_RESULT_SPEC`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过importLabResult校验结果和回调目标 |
+| `E-SEND-08` | C → W | 读取结果与完成证据 | 控制窗口读取报告、工作会话的结束记录和回调状态，取得当前评审单元的摘要。见 `src/capabilities/result-review/service.ts#INSPECT_TARGET_RESULT_REVIEW_SPEC`。 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-lifecycle.test.ts#callTool`，核对评审单元指向导入结果 |
+| `E-SEND-09` | C → W | 记录接受决定 | 控制窗口复算样本并核对证据，用本次评审摘要提交接受决定。此时 Alpha 的实现才通过。见 `src/capabilities/result-review/service.ts#IMPLEMENTATION_REVIEW_DECISION_SPEC`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，实验核对实现目标进入accepted |
 
-**为什么两次都看到了 `accepted`？** 第 6 步的主语是投递，第 9 步的主语是 Alpha 这个实现目标。中间还差一份报告、工作会话结束的证据和控制窗口的独立复核。[按返回字段对照这两次接受](../00-core-objects.md#两次-accepted-分别接受了什么)。
+## 同一个 accepted，在哪一步改变了含义
+
+第 6 步的主语是投递，第 9 步的主语是 Alpha 这个实现目标。中间还差一份报告、工作会话结束的证据和控制窗口的独立复核。时序图里的同一条泳道代表一个参与者，每次交接使用的入口见该步的代码依据。
+
+| 实验中读取的字段 | 能确认的事实 | 看哪一步 |
+| --- | --- | --- |
+| `outcome.disposition` | 目标收到提示。实验用合成记录代替宿主发送，回读仍是 `pending` | [第 6 步](README.md#E-SEND-06) · `tooling/lab/workflow-target.ts#deliverLabTarget` 第 150–169 行 |
+| `imported.status` | `committed` 表示报告写入。实验随后才补入工作会话结束和控制窗口收到回调的记录 | [第 7 步](README.md#E-SEND-07) · `tooling/lab/workflow-target.ts#importLabResult` 第 194–218 行 |
+| `decided.target.phase` | 控制窗口复算样本、核对摘要，提交独立评审后才有实现目标的 `accepted` | [第 9 步](README.md#E-SEND-09) · `tooling/lab/workflow-target.ts#implementLabProduct` 第 323–341 行 |
+
+[切换四种返回结果](../00-core-objects.md#两次-accepted-分别接受了什么) · [如果提交后换了会话](../07-review-rework-completion/callback-trust-and-review.md#新会话停下了能为旧报告作证吗)
 
 Alpha 通过后，实验才规划 Beta 的目标并重复这段交接。Beta 的输入有一个负数，控制窗口复算的总和是 11。两个仓库各有一份评审决定。
 
@@ -158,12 +168,12 @@ sequenceDiagram
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-TEST-01` | C → W | 规划两步测试 | 控制窗口把两条验收要求写成两步测试，分别指向 Alpha 和 Beta。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过双产品实验核对独立测试 |
-| `E-TEST-02` | C → T | 经宿主投递测试任务 | 测试目标也要取得投递许可。图中把上一段的申请、发送和落地核对合在这一步。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过deliverLabTarget生成合成观察 |
-| `E-TEST-03` | T → W | 导入两步的观察和证据 | 测试窗口分别复算 6 和 11。两步各有独立的观察和证据，一起进入测试报告。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，实验核对每一步的test-step依据 |
-| `E-TEST-04` | C → W | 复核并接受测试 | 控制窗口核对样本和测试文件摘要，接受测试结果。此时测试目标进入 test-accepted。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，驱动检查测试目标为test-accepted |
-| `E-TEST-05` | C → W | 申请完成并归档 | 完成工具核对验收覆盖及其余完成条件。条件满足后，记录终态并封存归档。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，读取归档清单并核对看板状态 |
-| `E-TEST-06` | W → C | 返回归档引用 | 实验从完成回执得到归档引用，随后按同一个 Demand 查询，确认已经没有活动路线。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，复核归档并比较恢复后的终态事件身份 |
+| `E-TEST-01` | C → W | 规划两步测试 | 控制窗口把两条验收要求写成两步测试，分别指向 Alpha 和 Beta。见 `tooling/lab/workflow-test.ts#testLabProducts` 第 40 行。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过双产品实验核对独立测试 |
+| `E-TEST-02` | C → T | 经宿主投递测试任务 | 测试目标也要取得投递许可。图中把上一段的申请、发送和落地核对合在这一步。见 `tooling/lab/workflow-target.ts#deliverLabTarget`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过deliverLabTarget生成合成观察 |
+| `E-TEST-03` | T → W | 导入两步的观察和证据 | 测试窗口分别复算 6 和 11。两步各有独立的观察和证据，一起进入测试报告。见 `tooling/lab/workflow-test.ts#testLabProducts` 第 95 行。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，实验核对每一步的test-step依据 |
+| `E-TEST-04` | C → W | 复核并接受测试 | 控制窗口核对样本和测试文件摘要，接受测试结果。此时测试目标进入 test-accepted。见 `src/capabilities/result-review/service.ts#TEST_REVIEW_DECISION_SPEC`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，驱动检查测试目标为test-accepted |
+| `E-TEST-05` | C → W | 申请完成并归档 | 完成工具核对验收覆盖及其余完成条件。条件满足后，记录终态并封存归档。见 `src/capabilities/demand/lifecycle.ts#COMPLETE_DEMAND_SPEC`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，读取归档清单并核对看板状态 |
+| `E-TEST-06` | W → C | 返回归档引用 | 实验从完成回执得到归档引用，随后按同一个 Demand 查询，确认已经没有活动路线。见 `tooling/lab/workflow-demand.ts#completeLabDemand` 第 112–133 行。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，复核归档并比较恢复后的终态事件身份 |
 
 ## 4　事后怎样复查
 

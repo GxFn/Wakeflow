@@ -65,10 +65,12 @@ preview before the user ever sees the package.
   confirmation.
 - `landing.md`: code facts, landing plan, testing decision.
 - `supplements` (required): the `requirementId` of the requirement it adds to -
-  the package the original Demand was claimed from, not another supplement.
+  the package the original Demand was claimed from - a requirement or a bug,
+  never another supplement or a research package.
   Find it with `wakeflow_inspect_board`. The supplement does not become a
   Demand of its own: once that requirement's Demand is completed, the
-  Controller continues it with this package, and its acceptance criteria join
+  Controller continues it with this package (while its pod is open; otherwise
+  withdraw the supplement and publish it on its own), and its acceptance criteria join
   the original ones. Write only the delta, and number its criteria from the
   top - they are the supplement's own `ac-1`, `ac-2`. The testing decision's
   mode must be the parent's (`supplements-testing-mode:<mode>` otherwise); a
@@ -233,8 +235,9 @@ to re-investigate from scratch.
 **Landing plan or fix plan.** Where the change lands and what it affects.
 Enough for the Controller to split it into tasks; not a line-by-line design.
 
-**Testing decision.** The mode - `controller-only`, `real-environment` or
-`not-applicable` - and how each criterion is checked. Recommend
+**Testing decision.** The mode - `controller-only` or `real-environment`
+(`not-applicable` is the research package's mode and no other type's) - and
+how each criterion is checked. Recommend
 `real-environment` when the change has runtime behavior or behavior across
 repositories. The Controller writes the test contract from this section, so
 vagueness here becomes an untestable contract later. With real-environment
@@ -319,7 +322,7 @@ the original package led to the difference.
 **Known facts and method** (research only). What is already established, and
 how the question will be answered.
 
-## The summary and confirmation point 1
+## The summary and its confirmation
 
 Preview returns a one-page summary drawn from the goal-level sections, the
 completion definition, the non-goals, the scope, the acceptance criteria as
@@ -400,7 +403,7 @@ they did not say; the skeleton leaves both out on purpose.
 Which repository and area the change lands in, and what it touches.
 
 ## Testing decision
-controller-only | real-environment | not-applicable - for a real environment
+controller-only | real-environment - for a real environment
 also where the steps run, who installs what, what is reset and how, what is
 shared.
 - ac-1: what is observed, how, and against what.

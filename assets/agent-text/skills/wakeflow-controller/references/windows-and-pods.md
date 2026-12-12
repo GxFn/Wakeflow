@@ -37,8 +37,8 @@ Launching and registering:
    want of that record means the window did not start, started elsewhere, or
    the host's hook channel is not trusted yet - check the README's install
    steps before you retry.
-5. Replaying the same registration is idempotent and returns the first result:
-   the safe response to an ambiguous launch.
+5. Replaying the same registration is idempotent: it keeps the binding and
+   returns it with `disposition: replayed` - the safe response to an ambiguous launch.
 
 Other actions on the same tool:
 
@@ -80,7 +80,7 @@ Inspect judges it: `judgment.condition` says what is the case,
 `judgment.action` is the one thing to do, and `judgment.steps` are the calls
 that do it on this host, in order. It reads the same facts as
 `wakeflow_status`, whose `nextActions` name the windows that need it
-(`window-registration`, `window-launch`, `window-session-cleared`,
+(`pod-window-registration`, `window-launch`, `window-session-cleared`,
 `window-session-switched`, the stale-window routes, `work-claim-recovery`); a
 delivery that stays silent, or a send the host refused, is the other reason to
 inspect.
@@ -107,8 +107,8 @@ Do the steps as given, one call each, then inspect again:
   `inspect-result`.
 - `registration`: call this tool's `operation` with the helper's printed
   observation (`helper-output`) or the liveness you gave this inspect
-  (`inspect-liveness`), and the `expectedBindingId` / `expectedBindingDigest`
-  this inspect returned.
+  (`inspect-liveness`, as `evidence.liveness`); `replace` and `relocate` take this inspect's `binding.bindingId` / `binding.bindingDigest` as
+  `expectedBindingId` / `expectedBindingDigest`, `release-claim` its `claim.claimDigest` as `expectedClaimDigest`, `register` neither.
 - `tool`: that Wakeflow tool, for the delivery this window's claim names, or
   for the target inspect's `next.subject` names when there is no claim; a
   recorded outcome that keeps the claim ends the steps there: inspect the
@@ -125,7 +125,7 @@ Do the steps as given, one call each, then inspect again:
 | `cleared` | `/clear` was typed there: the same process runs a session the binding does not name, so no delivery to it can be shown to land | `adopt-session`; holding work, where the host can go back to the bound conversation, `return-to-session` (with the continue phrase) for a landed delivery whose result is not in, `return-to-session-quietly` otherwise, `wait-for-turn` while it works, `ask-user` for a dialog, menu or typed input; `ask-user` where it cannot go back |
 | `switched` | another conversation was resumed in that window | `ask-user` |
 | `stale` | it started under an older plugin | `restart-in-place` once idle, `return-to-session` when it holds a landed delivery whose result is not in (its outdated server refuses that import, so the continue phrase goes with the restart), `wait-for-turn` while it works, `launch-and-bind` when it never held a conversation (`wait-for-turn` while it holds a claim), `ask-user` for a dialog, menu or typed input. Where the host restarts a session on its next message, only while it holds such a delivery: `wait-for-turn` while it works, `ask-user` for a dialog, menu or typed input, otherwise `ask-user` (`stale-holding-work`); without one it is judged as if it were current |
-| `stalled` | its delivery landed, no result came back, it sits idle and nobody else has prompted it for ten minutes | `continue`; `ask-user` (`nudges-exhausted`) once it was pushed three times |
+| `stalled` | its delivery landed, no result came back, nobody else has prompted it since, and it has sat idle for ten minutes | `continue`; `ask-user` (`nudges-exhausted`) once it was pushed three times |
 | `awaiting-user` | a dialog, a menu, typed input, or the host waiting for the user there | `ask-user` |
 | `nominal` | none of these | `none`; `prepare-delivery` when it holds no claim and its target still waits on a delivery issued to the window's earlier binding - steps that stopped after the window was replaced; when it was replaced other than by the steps an inspection gave and that delivery landed or stayed indeterminate, ask the user first whether the earlier conversation is gone (`binding-changed` in the refusals reference) |
 
@@ -244,9 +244,10 @@ lacks is this mismatch, not a fault in the workspace.
 A window's `lastObservation.observerManifestDigest` identifies the hook observer
 only. SessionStart can occur on resume or compaction; Stop also does not prove
 that the window's MCP or instructions reloaded. Each bound window's `runtime`
-therefore carries one of three states. `stale` means its latest `session-start`
-record was written by an observer older than the installed artifact: that
-session started under the previous plugin and has not restarted since. Where you
+is therefore `stale` or `unverified`. `stale` means the latest start of its
+session that loaded the runtime (a `/clear` or a compaction does not) came
+from an older artifact: that session started under the previous plugin and has
+not restarted since. Where you
 restart windows, strict verification counts those you restart as `windows-stale:<n>`, fails the
 `runtime-artifact` gate and names `window-artifact-stale` in `next`. Status `nextActions` routes
 each stale window, so do not probe them: `stale-window-resume` (its session holds a prompt record:
@@ -324,7 +325,7 @@ left unmerged (`source: archived`).
 
 `wakeflow_pod` close, after the user has merged or abandoned the branch:
 
-1. The pod's Demand must already be archived.
+1. No Demand may be active on the pod: archive its Demand first, if it has one.
 2. Record the branch dispositions. This is the phase that says what happened to
    the work - do not record "merged" for a branch you have not seen merged.
    A branch status still lists as unmerged proves nothing either way: Wakeflow
@@ -337,11 +338,12 @@ left unmerged (`source: archived`).
    checkout while its session runs; once that window is retired the lock is
    stale, so `git worktree unlock` it first, then remove and
    `git worktree prune`. Wakeflow never removes a checkout itself. What stays
-   behind is the user's to tidy: the pod branch (`worktree-<name>`), on Claude
-   Code a `.claude/worktrees/` line in each repository's `.git/info/exclude`,
+   behind is the user's to tidy: the pod branch (`execution.worktree.hostBranch` in
+   that window's inspect result), on Claude Code a `.claude/worktrees/` line
+   in each repository's `.git/info/exclude`,
    and an empty `.claude/worktrees/` directory. Suggest `git branch -d <branch>`
-   for a merged branch, ask before `git branch -D` for an abandoned one, and
-   say that the same pod name is refused (`worktree-branch-exists`) while that
+   for a merged branch, ask before `git branch -D` for an abandoned one, and,
+   on Claude Code, say that the same pod name is refused (`worktree-branch-exists`) while that
    branch still exists.
 4. Remove the pod. Closing in this order is what keeps the config and the
    worktrees from disagreeing.
@@ -369,15 +371,17 @@ and when a delivery looked sent but no evidence came - the hook channel gate
 is the usual cause; the README names the host actions. A completion runs only
 the Demand's own gates - verify's `demand` section, given a Demand id.
 
-Projections are deterministic rewrites. A projection file edited by hand is no
-longer overwritten but reported: not a failure to repair, the edit respected. A
+Projections are deterministic rewrites. A file under `.wakeflow-active/` whose
+Wakeflow marker line was removed is reported, not rewritten; an edited file
+that keeps the marker is replaced at the next refresh. A
 window's runtime projection that is missing or stale is different - verify
 names the window in its `window-runtime-projection` gate and reconcile rebuilds
 it; an unreadable one is only reported, and it holds the whole reconcile back.
 
-`hostAssets` lists the files Wakeflow published per host (on Claude Code the
-window helper of the workspace's transport, `tmux.mjs` or `desktop.mjs`, and
-under tmux the status line) and whether their bytes are still the artifact's.
+`hostAssets` reports, per host, whether the files Wakeflow published (on
+Claude Code the window helper of the workspace's transport and, under tmux,
+the status line) still have the artifact's bytes: `status`, `settings`, and in
+`companion` the helper that does not.
 A helper that is `drift`, `missing` or `mode` is not yours to run:
 `wakeflow_prepare_delivery` refuses with `host-asset-<status>` until a
 reconcile republishes it - never repair it by hand, and tell the user something rewrote the file unless the plugin was just updated (then the drift is the update).
@@ -390,6 +394,6 @@ workspace root, the present repository roots and the support-surface roots:
 window run shell commands or edit the parent directory without a prompt),
 `root-marker` and `ledger-directory`. They are user-owned files: report each
 one with its root, path and line and let the user delete them; Wakeflow never
-edits a product repository. `unreadable` counts files it could not check,
+removes them. `unreadable` counts files it could not check,
 which is not an absence. A fresh initialization refuses while the workspace
 root itself carries one (`fresh-legacy-residue-present`).

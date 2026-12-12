@@ -21,7 +21,8 @@ lists only the windows that need handling and counts the others in
 Before each step, say in one sentence which safe operation you are about to
 perform; the urge to act is a hard stop until that sentence exists. Then do the
 step and continue from the `next` its result returned: it names the following
-tool and `next.subject` carries the identifiers that call needs. Read
+tool and `next.subject` the Demand, task and delivery it concerns; for a review
+decision, inspect the unit first (Step 10) for its `targetResultId` and `reviewUnitDigest`. Read
 `wakeflow_status` again only when you were woken, hold no identifier for what
 comes next, or a call was refused.
 
@@ -29,7 +30,7 @@ Keep going while the owner of `next` is the Controller. Stop and report at the
 first of these: the owner changes and nothing you own is ready (after the last
 pending delivery lands it is the target windows; before a claim it is Design or
 the user); the skill asks for the user's confirmation or decision; a preview
-reports a blocker you cannot resolve; a call is refused with a
+reports a blocker you cannot resolve; `next` names you with no `suggestedTool` (a result parked on a condition): say what it waits for; a call is refused with a
 `details.nextOwner` other than you (`window-session-switched`: ask the user
 about that window, do not retry the call). A recorded decision or a recorded
 delivery outcome is a step boundary, not a stop: go on from its `next`

@@ -79,13 +79,13 @@ const HOST_EFFECT_RULE =
  * 对应动作，分步在 `references/desktop-flow.md`，拒绝码与给用户的话在 `references/desktop-transport.md`。
  */
 const WINDOW_LAUNCH =
-  "pipe the intent (the `launchIntent` that `wakeflow_register_window_binding` inspect " +
-  "returns, or the maintenance result's entry for that window) into the published helper's " +
+  "pipe that window's `wakeflow_register_window_binding` inspect result (or its " +
+  "`launchIntent`) into the published helper's " +
   `\`launch\`, run from the workspace root: \`${TMUX_HELPER} launch --window <windowId>\` ` +
   `under the tmux transport, \`${DESKTOP_HELPER} launch --window <windowId>\` under desktop ` +
   "sessions. The workspace's transport is `hosts.claude-code.windowTransport` (`tmux` unless " +
   "the config says `desktop`); maintenance publishes only that transport's helper and " +
-  `\`wakeflow_status\` lists it under \`hostAssets\`. ${ONE_CALL_RULE} Either helper starts ` +
+  `\`wakeflow_status\` reports its state under \`hostAssets\`. ${ONE_CALL_RULE} Either helper starts ` +
   "`claude` with the intent's parameters, waits for the session-start hook record of the " +
   "session it started and prints the creation observation with `observationFile`, a " +
   "reference to it: pass that object as the registration's `observation` instead of copying " +
@@ -601,10 +601,11 @@ const PLUGIN_UPDATE_STEPS_EN = [
   "changed, and every Wakeflow release changes it. Running sessions keep the old hooks and",
   "MCP server until `/reload-plugins` or a new session, so the Controller's",
   "`wakeflow_status` then reports `runtime-artifact-outdated` for its own server and",
-  "`windows-stale:<n>` for peer windows started under the previous artifact. Under the tmux",
-  "transport the Controller first reconciles, which reinstalls the tmux helper this version ships, and",
-  'then refreshes them itself through that helper (its skill section "After a',
-  "plugin update\"); under desktop sessions a session's process may keep the old Wakeflow",
+  "`window-artifact-stale` for peer windows started under the previous artifact (verify counts",
+  "them as `windows-stale:<n>`). Under the tmux transport the Controller restarts its own",
+  "window in place first, then reconciles, which reinstalls the tmux helper this version ships,",
+  'and refreshes the peers through that helper (its skill section "After a plugin update");',
+  "under desktop sessions a session's process may keep the old Wakeflow",
   "server for hours - when the Controller says its own is still outdated, archive the",
   "Controller session, restore it and send it a message, which restarts its process on the",
   "current artifact - and the Controller then verifies and reconciles. Expect `wakeflow_verify` to pass",
@@ -618,8 +619,9 @@ const PLUGIN_UPDATE_STEPS_ZH = [
   "Claude Code 只在插件清单的版本号变化时替换已安装的副本，Wakeflow 每次发布都会改它。正在运行的",
   "会话在 `/reload-plugins` 或新会话之前仍用旧的 hook 与 MCP server，所以 Controller 的",
   "`wakeflow_status` 会对自己的 server 报 `runtime-artifact-outdated`、对在旧制品下启动的同伴窗口报",
-  '`windows-stale:<n>`。tmux 传输下 Controller 按技能的 "After a plugin update" 一节先对账——重装这一版',
-  "带的 tmux 助手——再用它自己刷新这些窗口；桌面会话传输下一个会话的进程可能几个小时都跑着旧的 Wakeflow 服务——Controller",
+  "`window-artifact-stale`（verify 计作 `windows-stale:<n>`）。tmux 传输下 Controller 按技能的",
+  '"After a plugin update" 一节先就地重启自己的窗口，再对账——重装这一版带的 tmux 助手——然后用它刷新这些窗口；',
+  "桌面会话传输下一个会话的进程可能几个小时都跑着旧的 Wakeflow 服务——Controller",
   "说它自己的服务仍然过期时，把 Controller 会话归档、恢复，再给它发一条消息，它的进程就以当前制品重起——然后 Controller",
   "校验并对账。没有窗口再是 stale 之后，",
   "`wakeflow_verify` 的 `runtime-artifact` 门重新通过；`unverified` 不是失败。",

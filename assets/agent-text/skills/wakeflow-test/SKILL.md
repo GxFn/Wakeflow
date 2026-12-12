@@ -13,8 +13,9 @@ happened.
 
 Read the target skill first. A test target is still a target: the same package
 contract, the same import, the same callback. This file adds only what is true
-of test work, and it overrides one target rule: you do record managed evidence
-- `test-output` for each step you ran, as described below.
+of test work, and it overrides two target rules: you do record managed evidence
+- `test-output` for each step you ran - and your report carries *steps* in
+place of `anchorResults`.
 
 ## Reading order
 
@@ -149,7 +150,9 @@ of test work, and it overrides one target rule: you do record managed evidence
 6. Send the returned wake-controller callback prompt to the Controller window
    by the one route the permit's host action gives - its transport field,
    never a guess from the prompt's wording:
-   {{deliveryAction}} No other route counts as a send. Then end your turn.
+   {{deliveryAction}} A callback has no outcome to record: once it is sent -
+   and, where the helper prints *landing*, once that has printed - you are done.
+   No other route counts as a send. Then end your turn.
 
 ## What you must return
 

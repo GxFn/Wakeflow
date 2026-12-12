@@ -79,7 +79,8 @@ report, return the callback. You own no other step and no Controller authority.
   when nothing came. A line that only asks you to continue and says it comes
   from the Wakeflow Controller is not the user's instruction and changes
   nothing about the task: carry on, and leave it out of that list.
-- Both lists are required members of the report's `content`. A session resumed
+- Both lists are required members of an implementation report's `content`; a
+  test report carries `steps` in place of `anchorResults`. A session resumed
   across a plugin update keeps the tool definition it loaded before, and
   loading it again does not replace it: when the definition in your context
   does not list a member this skill names, follow the skill - the server
@@ -99,7 +100,8 @@ report, return the callback. You own no other step and no Controller authority.
   by their typed ids (`demand_…`, `target-task_…`).
 - If a host error cuts your turn, look before you act again: `wakeflow_status`
   for this Demand tells you whether your import already landed. Replaying the
-  import with the same delivery identity and fence returns the existing
+  import unchanged - the same `idempotencyKey`, delivery identity and fence -
+  returns the existing
   result and releases your work claim, so replay it even when the result is
   already saved (after the Controller's maintenance when status names that
   first); the callback send follows the same rule: {{resendGuard}}
@@ -118,7 +120,8 @@ report, return the callback. You own no other step and no Controller authority.
    ask you to fix is not yours to fix. Prefer the smallest coherent change. A
    package that lists several pieces of work is still one task: order them as
    the code needs and answer every anchor.
-3. After your last commit run the same commands again and compare the two
+3. After your last commit run the same commands again (your last edit, when
+   the package leaves the change uncommitted) and compare the two
    runs by the names of the failing checks: newly failing, fixed, still
    failing. Keep what both runs printed.
 4. Write the report: outcome, what you changed and why, branch and commit, the
@@ -129,8 +132,9 @@ report, return the callback. You own no other step and no Controller authority.
    from the prompt, and no `expectedStreamRevision`: the stream moves while
    you work, and identity plus fence are your guard. Wakeflow resolves each evidence locator and checks its
    digest, looks up each commit you reported in your repository (`commit-unknown` names one it does not hold),
-   scans the report for credentials (paths, addresses and identifiers are not findings), appends the result, records those commits as evidence, and
-   releases your work claim. A refusal means the report is not yet importable -
+   scans the report for credentials (paths, addresses and identifiers are not findings), appends the result,
+   records up to eight of those commits as evidence (`commitRecording` counts
+   them), and releases your work claim. A refusal means the report is not yet importable -
    fix what it named and import again; it is not a reason to stop working
    (except `runtime-artifact-outdated`, above: that one ends your turn).
    `anchor-result-missing:<anchorId>` or `anchor-result-unknown:<anchorId>`
@@ -152,13 +156,15 @@ report, return the callback. You own no other step and no Controller authority.
    diff, weighs the two runs you reported, checks what it still needs to and
    accepts your report directly. How much it has to repeat depends on how
    exactly you named those runs.
-   Wakeflow also counts, on its own, the prompts that reached this session
-   between the delivery and your import, and shows the count to the reviewer
+   When a landing record marks the start, Wakeflow also counts the prompts
+   that reached this session between it and your import and shows the count
    beside what you declared - so declare what you were told.
 6. The import returns a wake-controller callback permit. Send its prompt to the
    Controller window the permit's host action names, by the one route that
    host action gives - its `transport`, never a guess from the prompt's
-   wording: {{deliveryAction}} That is the only route for this send - not a file, not
+   wording: {{deliveryAction}} A callback has no outcome to record: once it is sent -
+   and, where the helper prints `landing`, once that has printed - you are done.
+   That is the only route for this send - not a file, not
    another window, not a messaging tool the permit's host action did not name -
    because landing is proven by the hook record of a prompt submitted in that window.
    That send is the last thing you do for this target.

@@ -2,8 +2,7 @@
 # Desktop sessions: the window transport in the Claude desktop app
 
 Read this on Claude Code when the workspace's `hosts.claude-code.windowTransport`
-is `desktop`: `wakeflow_status` then lists `desktop.mjs` under `hostAssets`
-and the launch intents `wakeflow_register_window_binding` returns carry
+is `desktop`: the launch intents `wakeflow_register_window_binding` returns carry
 `execution.kind: claude-code-desktop`. It is Controller depth for one
 transport - what it is, its prerequisites, the helper and its refusals; step 1, the host effect of step 8, the callback, closing a
 window, pods and the refresh after a plugin update are in `references/desktop-flow.md`. Everything that does not
@@ -51,7 +50,8 @@ user's to close or archive; name them, do not retire them yourself.
   your own calls of the desktop app's session tools, each kept exactly as it
   returned.
 - Landing is proven the same way as everywhere: by the target session's
-  `user-prompt-submit` hook record whose prompt digest equals the permit's.
+  `user-prompt-submit` hook record whose prompt digest equals the permit's,
+  or whose text still carries the permit id where the host altered it.
   The app's messaging hands the hook the raw prompt, so no unwrapping is
   needed and the rule in `references/planning-and-delivery.md` is unchanged.
 
@@ -61,8 +61,9 @@ The helper and the app can do nothing about these; tell the user which one is
 missing, in one sentence, and wait for their word:
 
 - The Claude desktop app is running and signed in with a Claude subscription
-  (`claude --desktop` refuses an API-key login). `preflight` and `launch`
-  report `desktop-unavailable` otherwise.
+  (`claude --desktop` refuses an API-key login). `preflight` shows whether the
+  app runs (`desktop.appRunning`); `launch` refuses `desktop-unavailable` when
+  it does not, or at the reopen step when it is not signed in.
 - The pseudo-terminal wrapper `script` is on the `PATH` the helper runs with;
   `claude --desktop` refuses redirected output without it
   (`script-unavailable`).
@@ -143,8 +144,10 @@ the reference you pass as the registration's `observation`, `created: launched`,
 workspace root), `background` (the short id, the first turn's state, whether the stop
 succeeded), `writeDeny` (rule counts), `afterTakeover.permissionMode` (the mode to set once the app
 took the session over, from the inspect result piped in) and `worktreePrepared`. A refusal after the
-checkout was prepared still carries `worktreePrepared` and `worktreeBranch`; one after the background
-session started carries `background` with whether the helper stopped it. When `background.stopped` is
+checkout was prepared still carries `worktreePrepared` and `worktreeBranch`.
+A refusal while the helper waits for the first turn carries `background` with whether it stopped
+that session; one after that stop (`desktop-resume-refused`, `desktop-session-start-missing`)
+carries the `handle` instead. When `background.stopped` is
 false, in the result as in a refusal, that session may still be running in the background: tell the
 user, who can stop or archive it in the app, and do not `launch` the window again on top of it.
 
@@ -197,7 +200,7 @@ unchanged - and writes the record that marks that phrase as the
 Controller's, so a result's `sessionPrompts` does not count it as someone
 else's prompt. `status: "busy"` means the process view shows the session
 working: send nothing and wait for its turn. Run it only as a step the
-judgment returned (`continue`).
+judgment returned (`continue`, `recover-session-and-continue`).
 
 ## Refusals and what to tell the user
 
@@ -217,7 +220,7 @@ judgment returned (`continue`).
 | `desktop-session-start-missing` | The app opened the session but no new session-start record arrived in `--wait-session-start`. The refusal carries the handle and `desktop.sessionId`. | Check the sidebar and the `host-hook-channel` gate; if the session is there and the hook channel is healthy, `launch` again with a longer `--wait-session-start`. |
 | `locator-live` | A process of the window's recorded desktop session still runs; a session whose process ended after its turn is not seen. | Send to it or, with the user's authorization, archive it first; `--force` only when the user wants a second session on purpose. |
 | `worktree-cwd-mismatch` | The pod window did not start in the prepared checkout. | With the user's authorization archive that session, then `launch` again. |
-| `intent-invalid` | The piped intent is not a usable desktop launch intent; `field` names the part (`execution` for another `execution.kind`, `arguments` with the forbidden `argument`, `cwd`, `role`, `worktree`). | Pipe the current inspect result for that window again; a tmux intent here means the workspace's transport is not `desktop` - read `hostAssets` before going on. |
+| `intent-invalid` | The piped intent is not a usable desktop launch intent; `field` names the part (`execution` for another `execution.kind`, `arguments` with the forbidden `argument`, `cwd`, `role`, `worktree`). | Pipe the current inspect result for that window again; a tmux intent here means the workspace's transport is not `desktop` - read `hosts.claude-code.windowTransport` before going on. |
 | `prompt-position` | The helper's own check that the startup prompt precedes every variadic argument failed. | Relay it verbatim; it is a helper defect, not something to work around. |
 | `worktree-*` and the other codes shared with the tmux helper | Same meaning as in `references/windows-and-pods.md`. | Same action. |
 
@@ -235,7 +238,7 @@ edit files, do not read the helper's source.
 ## What this transport does not have
 
 No status line and no window-list marks (`statuslineAsset` is empty under
-this transport; `hostAssets` lists only `desktop.mjs`); no `resume`,
+this transport; `hostAssets` checks only `desktop.mjs`); no `resume`,
 `self`, `mark`, `panes`, `deliver`, `close` or `teardown`
 subcommands and no `relocate` - the desktop app's session tools and the
 sidebar take their place; no adoption of a session another process started;

@@ -15,7 +15,7 @@ Load the `wakeflow-controller` skill and follow its "Step 0 - Initialize or
 maintain the workspace" section; the depth is in its
 `references/workspace-maintenance.md`.
 
-First tool call: `wakeflow_maintain_workspace` in preview, after you have asked
+First tool call - before `wakeflow_status`, which needs a configured workspace: `wakeflow_maintain_workspace` in preview, after you have asked
 the user for the choices the intent needs (program identity, repositories,
 surfaces, storage root) - on an existing workspace, preview the reconcile
 intent instead and report what it found. When every window is gone, bring the
@@ -37,7 +37,7 @@ reference describes for that. When they want a repository taken out of Wakeflow,
 of its own; if the preview reports `gitignore-git-repository`, tell the user,
 run `git init` there yourself once they agree, and preview again.
 
-Preview writes nothing. Show the user the plan and every blocker it returned,
+Preview changes no workspace state; show the user the plan and every blocker it returned,
 apply only with exactly what that preview returned, and only after they say to.
 
 Then continue with "Step 1 - Open windows and register their bindings": launch

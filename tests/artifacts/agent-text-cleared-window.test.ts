@@ -81,7 +81,7 @@ test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给
       "is judged `unobservable`, never guessed around",
       // 步骤的五种，各说怎么做。
       "pipe this inspect result into it when `input` is `inspect-result`",
-      "the helper's printed observation (`helper-output`) or the liveness you gave this inspect (`inspect-liveness`)",
+      "the helper's printed observation (`helper-output`) or the liveness you gave this inspect (`inspect-liveness`, as `evidence.liveness`)",
       "`ask-user`: nothing to run - tell the user which window and the `reason`",
       // 被清空：没有活认下接替的会话；有活回到原来的对话（宿主做不到时请使用者）；Controller 自己的窗口；之后仍判过期。
       // 1.4.12 E3b：继续的那一句只给已落地而结果没导入的投递，屏幕等着使用者时先请使用者。

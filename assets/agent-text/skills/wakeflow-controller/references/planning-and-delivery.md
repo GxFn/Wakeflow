@@ -35,7 +35,7 @@ lineage, not a correction.
   completion gate you must then satisfy with a record; the kinds of a package
   that was replaced, or of a closed test generation, stop counting. For
   committed work leave it out or name `commit` alone: the import records each
-  reported commit with its changed paths. Name `diff`, `test-output` or
+  reported commit it can observe (up to eight) with its changed paths. Name `diff`, `test-output` or
   `document` only when a criterion cannot be shown by the commit.
 
 Size the package to the task and state each fact once. The target reads the
@@ -93,7 +93,10 @@ test window is not allowed to revise it. The contract must carry exactly one
 step for every acceptance criterion - put every check a criterion needs into
 its one step; a second step on the same criterion is refused as `task-package`
 with the step's place in `path`, a criterion without a step as
-`test-contract-uncovered:<item>`, and `step-item-unknown` names the real count as `acceptance-items:<n>` -
+`test-contract-uncovered:<item>` (a supplement's criterion shows only
+`test-contract-uncovered`: compare the steps with its package's list), and
+`step-item-unknown` names the real count as `acceptance-items:<n>` (a
+supplement's as `acceptance-items:<requirementId>:<n>`) -
 because a Demand gets one test contract per generation and completion requires
 that contract to cover the whole list.
 
@@ -279,7 +282,8 @@ basis or resends the same test attempt. Anything else is refused because the
 target already has work in flight.
 
 Replaying the same preparation key returns the first permit and the same
-fence. That is the correct response to "did my last call go through" - replay,
+fence while the window keeps that binding and conversation (otherwise the
+refusal says what to do). That is the correct response to "did my last call go through" - replay,
 do not prepare a second delivery.
 
 ## Step 8 - The host effect and its evidence
@@ -323,7 +327,7 @@ to `wakeflow_record_delivery_outcome` in place of `attempt`, `readback` and
 `observedAt` - nothing to copy, no time to write. Under desktop sessions
 the send is your own `send_message` call: its return value is
 `attempt.sendReturn` with `status: "sent"`, your report of the send
-(`host-send-return`), and the desktop helper's `landing` carries the same
+(it never accepts on its own), and the desktop helper's `landing` carries the same
 lookup before you record it - `landed: true` with the record id and an
 `outcomeFile` to pass as `outcome`, or `landed: false`, where you record
 `attempt` yourself; `references/desktop-flow.md` has the steps. A session
@@ -331,8 +335,9 @@ that holds the message behind a permission prompt is waiting for the user,
 not failed.
 
 An indeterminate delivery is not a dead end. When the landing evidence arrives
-later, call `wakeflow_record_delivery_outcome` again with a new idempotency
-key and the same delivery; it will accept then.
+before the target has imported, call `wakeflow_record_delivery_outcome` again
+with a new idempotency key and the same delivery; it will accept then. Once
+the target has imported, review its result: the outcome needs no second record.
 
 Resolving an indeterminate delivery whose evidence never comes: a later
 `wakeflow_record_delivery_outcome` is refused with `landing-evidence-missing`,
@@ -351,7 +356,7 @@ refused while the delivery is not indeterminate.
 
 `wakeflow_rearm_delivery` (its `deliveryId` is on the route's rearm frontier in `wakeflow_status` with the Demand id - never search Wakeflow's files for it) re-issues the permit for a rejected-before-send
 delivery with a fresh claim and fence, at most three times per envelope. After
-that, prepare the target again for a new envelope. A window replaced since the permit was issued is the exception: its old envelope cannot be re-armed (`binding-changed`), so prepare the target again at once - `rearm-available` does not block that, and the new prompt names the current binding and Controller. Do not probe windows before preparing: a session that is gone refuses the send, nothing was sent, and you restore the window then; a window whose hook records show it running another conversation is refused by prepare itself (`window-session-switched`, the user's to resolve - `references/windows-and-pods.md`), since Wakeflow reads the records for you; the callback's destination is taken at import, not from the prompt. Given the callback delivery
+that, prepare the target again for a new envelope. A window replaced since the permit was issued is the exception: its old envelope cannot be re-armed (`binding-changed`), so prepare the target again at once - `rearm-available` does not block that, and the new prompt names the current binding. Do not probe windows before preparing: a session that is gone refuses the send, nothing was sent, and you restore the window then; a window whose hook records show it running another conversation is refused by prepare itself (`window-session-switched`, the user's to resolve - `references/windows-and-pods.md`), since Wakeflow reads the records for you; the callback's destination is taken at import, not from the prompt. Given the callback delivery
 of a result-reported target instead, it re-issues the wake-controller callback
 permit against the current Controller binding, with no claim or fence. A
 re-armed target permit carries the first generation's prompt byte for byte -
@@ -385,9 +390,11 @@ imported, nobody else has prompted that session since, and it has sat idle
 for ten minutes; its steps send one short continue phrase and leave the
 record that marks the phrase as yours. A continue is not a second delivery -
 the task package is already in that session. `wait-for-turn` or `none` means
-it is still working or not yet quiet long enough: leave it. `ask-user` means
-the window waits for the user - a dialog, a menu, typed input, a permission
-or a login (status shows its `attention` as `needed`) - so tell them which
+there is nothing to push - still working, not yet quiet long enough, or
+someone else prompted that session since: leave it, and when it stays quiet
+without a result, ask the user whether they spoke in that window. `ask-user` means
+the window waits for the user - a dialog, a menu, typed input, or a permission
+or login prompt (that last kind also shows in status as `attention` `needed`) - so tell them which
 window and what it asks for; never push text at such a window. After three
 pushes it reads `ask-user` (`nudges-exhausted`): tell the user that window
 stays idle without a result and let them look at it.

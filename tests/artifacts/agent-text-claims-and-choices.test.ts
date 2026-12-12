@@ -102,7 +102,7 @@ test("汇报状态：搁置的需求包带触发条件点名；窗口的模型�
     );
     ok(
       rendered.includes(
-        "A window's model, permission mode or other launch value differing from the configured one (`launchIntent` `drifted`) is the user's choice in that session: do not report it unless they ask.",
+        "A window's `launchIntent` `drifted` (its registered launch values differ from the configuration now) and the model or permission mode its `session` shows are information, not faults: do not report them unless they ask.",
       ),
     );
     ok(!rendered.includes("`session.permissionMode.status` is `mismatch`"));
@@ -115,7 +115,7 @@ test("汇报状态：搁置的需求包带触发条件点名；窗口的模型�
     );
     ok(
       rendered.includes(
-        "A window status does not name was not looked at: say that no other window is named, not that the others are fine.",
+        "A window status does not name was judged from its records only, not inspected: say that no other window is named, not that the others are fine.",
       ),
     );
   }
@@ -125,7 +125,7 @@ test("汇报状态：搁置的需求包带触发条件点名；窗口的模型�
     ok(
       rendered.includes(
         // 1.4.10 的 tmux 现场一轮：一个会话在 `/wakeflow:next` 的汇报里主动提了两个窗口的启动取值漂移，这里一并说上。
-        "A window's model, permission mode or `launchIntent` drift is the user's choice in that session: never set it back, and do not mention it unless they ask.",
+        "A window's `launchIntent` drift (registered values differ from config) and `session` model or permission mode are information, not faults: never set them back, and mention them only when the user asks.",
       ),
     );
   }

@@ -1056,7 +1056,7 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "the steps below name both, and `references/desktop-transport.md` details desktop sessions",
       "on Claude Code also `windowTransport`, `tmux` or `desktop`",
       "a later `reconfigure` can switch the transport when no Demand is active and no worktree pod is open",
-      "`tmux.mjs` or `desktop.mjs`, and under tmux the status line",
+      "`hostAssets` reports, per host, whether the files Wakeflow published (on Claude Code the window helper of the workspace's transport and, under tmux, the status line) still have the artifact's bytes: `status`, `settings`, and in `companion` the helper that does not.",
       "the desktop helper returns once the session has started",
     ],
     WORKSPACE_REFERENCES.join(" + "),
@@ -1124,7 +1124,7 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "when it asks to be sent again with a label it quotes, send it once more that way; when the host refuses it, do not retry or look for another way",
       // 1.4.12 E3c（L04 C1）：助手的守卫只看得见在跑的进程，不是侧栏。
       "refuses `locator-live` while a process of the window's recorded desktop session still runs",
-      "one after the background session started carries `background` with whether the helper stopped it",
+      "A refusal while the helper waits for the first turn carries `background` with whether it stopped that session; one after that stop (`desktop-resume-refused`, `desktop-session-start-missing`) carries the `handle` instead.",
       // 复审 N3：没停掉时那个后台会话可能还在跑——告诉使用者，不在它上面再开一个；结果与拒绝都一样（第二眼）。
       "When `background.stopped` is false, in the result as in a refusal, that session may still be running in the background: tell the user, who can stop or archive it in the app, and do not `launch` the window again on top of it.",
       // 1.4.12 E3c（决定 4）："开着的 pod 里不归档它的窗口"唯一的例外：检出已经没了，使用者同意过。复审 S3：两个
@@ -1617,7 +1617,7 @@ test("1.4.11 B5：Design 把每条标准的检查写在测试决策里、按 ac-
   deepEqual(modes, ["controller-only", "real-environment", "not-applicable"]);
   ok(
     reference.includes(
-      `**Testing decision.** The mode - \`${modes[0]}\`, \`${modes[1]}\` or \`${modes[2]}\` - and how each criterion is checked`,
+      `**Testing decision.** The mode - \`${modes[0]}\` or \`${modes[1]}\` (\`${modes[2]}\` is the research package's mode and no other type's) - and how each criterion is checked.`,
     ),
   );
 

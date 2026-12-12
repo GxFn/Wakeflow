@@ -93,8 +93,11 @@ confirms your choices knowingly rather than by not noticing them.
 Call `wakeflow_publish_requirement` in preview. It reads your drafts and text
 attachments, checks that the sections the demand type requires are present,
 scans for privacy problems, and returns a one-page summary. Give that summary
-to the user and ask them to confirm it. This is the first of the flow's two
-confirmation points and it is not yours to skip or to answer on their behalf.
+to the user and ask them to confirm it. This confirmation is not yours to
+skip or to answer on their behalf. If the user also wants to approve the task
+plan before implementation starts, set `package.taskPlanReview` to `user` in
+`wakeflow_publish_requirement` with `action: "publish"`; otherwise there is no
+later confirmation.
 
 If preview reports a blocker other than `user-confirmation-missing`, fix the
 draft and preview again. Do not argue with the check; it is reading the same
@@ -121,9 +124,10 @@ stop - claiming is not your step.
 ### Correcting, parking and withdrawing
 
 A published record never changes, so every later move is a board action, and
-each one starts from `wakeflow_inspect_board` in the `package` view: it returns
-the package's `stateDigest`, which is the `expectedStateDigest` the action
-needs. A `claim-state-drift` blocker means the board moved; inspect again.
+each one starts from `wakeflow_inspect_board` in the `package` view. Activate
+and withdraw send its `stateDigest` as `expectedStateDigest`, while a
+correction's publish sends none because its `supersedes` names the old package.
+A `claim-state-drift` blocker means the board moved; inspect again.
 
 - **Correction**: publish the corrected package with `supersedes` set to the
   old `requirementId`. If the old package is still pending or parked, the same
@@ -134,7 +138,9 @@ needs. A `claim-state-drift` blocker means the board moved; inspect again.
 - **Adding to finished work**: a `supplement` package sets `supplements` to
   the requirement it adds to (`supplements-required` otherwise). It is not
   claimed as a new Demand: the Controller attaches it to the Demand that
-  completed that requirement, so the history stays in one place. The reference
+  completed that requirement while that Demand's pod is open. If status
+  names the supplement `pod-unknown`, withdraw it and publish its content as
+  a package of its own. The reference
   has the rules.
 - **Parking**: a package that must wait for something is published with
   `parked.trigger` - the condition that must become true. It lands `parked`

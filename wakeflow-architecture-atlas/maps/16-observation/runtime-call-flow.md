@@ -16,13 +16,13 @@ refreshTriggers: []
 sourceFingerprint: "sha256:6f9ddee91b09c3838565afb7cf5469739ff6dd83822db8bd7e2813ab119d1cf8"
 ---
 
-# 核验汇总的分母
+# 哪些检查共同决定 verify 的结果
 
 正常工作区有十六个门，退役工作区单列终态门。ok 只在门非空且全部通过时成立。
 
 ```mermaid
 flowchart TB
-  accTitle: 核验汇总的分母
+  accTitle: 哪些检查共同决定 verify 的结果
   accDescr: 正常工作区有十六个门，退役工作区单列终态门。
     V["核验"]
     D["逐项读取"]

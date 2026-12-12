@@ -1,6 +1,6 @@
 # 逐文档进度台账
 
-基线 `095d1466`。下一份从 `maps/05-tasking-slice/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
+基线 `095d1466`。下一份从 `maps/06-implementation-delivery-review/README.md` 继续。下表列定位入口，逐页完整的源码、Schema 与测试清单在各页头部和证据表。已删除行列出现行替代入口。
 
 | maps 下路径 | 范围 | 状态 | 源文件 | 提交 |
 | --- | --- | --- | --- | --- |
@@ -22,14 +22,14 @@
 | `03-configuration-workspace/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/workspace/maintain-workspace.ts`、`src/workspace/maintenance/wakeflow-maintenance-execution-preview.ts`、`src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts` | b20bd767 |
 | `03-configuration-workspace/operation-scope-and-config-baseline.md` | 原页 | 已重审 | `src/workspace/maintenance/wakeflow-static-materialization-step-executor.ts`、`src/configuration/wakeflow-config-authority-replacement.ts`、`src/workspace/managed-integration/wakeflow-managed-text-history.ts` | b20bd767 |
 | `03-configuration-workspace/runtime-call-flow.md` | 原页 | 已重审 | `src/workspace/maintenance/wakeflow-maintenance-execution-transaction.ts`、`src/workspace/maintenance/wakeflow-maintenance-execution-intent-store.ts` | b20bd767 |
-| `04-governance-event-sourcing/README.md` | 原页 | 已重审 | `src/capabilities/demand/service.ts`、`src/governance/demand/publication/demand-event-sourcing-publication-service.ts`、`src/governance/demand/publication/demand-event-sourcing-publication-stage.ts` | 本次 |
-| `04-governance-event-sourcing/file-dependencies.md` | 原页 | 已重审 | `src/governance/demand/demand-append.ts`、`src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts`、`src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts` | 本次 |
-| `04-governance-event-sourcing/runtime-call-flow.md` | 原页 | 已重审 | `src/governance/demand/demand-append.ts`、`src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts`、`src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts` | 本次 |
-| `04-governance-event-sourcing/state-and-recovery.md` | 原页 | 已重审 | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts`、`src/governance/demand/event-sourcing/demand-event-stream-commit.ts`、`src/governance/demand/event-sourcing/demand-file-event-store.ts` | 本次 |
-| `05-tasking-slice/README.md` | 原页 | 待审 | `src/capabilities/tasking/decide.ts` | — |
-| `05-tasking-slice/file-dependencies.md` | 原页 | 待审 | `src/capabilities/tasking/decide.ts` | — |
-| `05-tasking-slice/planning-frontier.md` | 新增 | 待审 | `src/capabilities/tasking/decide.ts` | — |
-| `05-tasking-slice/runtime-call-flow.md` | 原页 | 待审 | `src/capabilities/tasking/decide.ts` | — |
+| `04-governance-event-sourcing/README.md` | 原页 | 已重审 | `src/capabilities/demand/service.ts`、`src/governance/demand/publication/demand-event-sourcing-publication-service.ts`、`src/governance/demand/publication/demand-event-sourcing-publication-stage.ts` | 5589b9fe |
+| `04-governance-event-sourcing/file-dependencies.md` | 原页 | 已重审 | `src/governance/demand/demand-append.ts`、`src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts`、`src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts` | 5589b9fe |
+| `04-governance-event-sourcing/runtime-call-flow.md` | 原页 | 已重审 | `src/governance/demand/demand-append.ts`、`src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts`、`src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts` | 5589b9fe |
+| `04-governance-event-sourcing/state-and-recovery.md` | 原页 | 已重审 | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts`、`src/governance/demand/event-sourcing/demand-event-stream-commit.ts`、`src/governance/demand/event-sourcing/demand-file-event-store.ts` | 5589b9fe |
+| `05-tasking-slice/README.md` | 原页 | 已重审 | `src/capabilities/tasking/tool.ts`、`src/capabilities/tasking/service.ts`、`src/governance/demand/task-package-projection-store.ts` | 本次 |
+| `05-tasking-slice/file-dependencies.md` | 原页 | 已重审 | `src/capabilities/tasking/tool.ts`、`src/capabilities/tasking/service.ts`、`src/capabilities/tasking/decide.ts` | 本次 |
+| `05-tasking-slice/planning-frontier.md` | 新增 | 已重审 | `src/governance/controller/demand-controller-route.ts`、`src/governance/demand/demand-planning-facts.ts` | 本次 |
+| `05-tasking-slice/runtime-call-flow.md` | 原页 | 已重审 | `src/capabilities/tasking/service.ts`、`src/capabilities/tasking/decide.ts` | 本次 |
 | `06-implementation-delivery-review/README.md` | 原页 | 待审 | `src/capabilities/delivery/decide.ts` | — |
 | `06-implementation-delivery-review/file-dependencies.md` | 原页 | 待审 | `src/capabilities/delivery/decide.ts` | — |
 | `06-implementation-delivery-review/runtime-call-flow.md` | 原页 | 待审 | `src/capabilities/delivery/decide.ts` | — |

@@ -1,69 +1,69 @@
 ---
-diagramId: "ts-tasking-slice-file-dependencies"
+diagramId: "ts-05-file-dependencies"
 viewType: "file-dependency"
-truthKind: "in-progress-worktree"
-reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-sourceFingerprint: "sha256:798631ef9b092206643152e2b5f8aa5d1be0c9e8c718957e64e287888d0761c3"
-testEvidence: "anchored"
-audience: ["maintainer", "reviewer"]
+truthKind: "current-code"
+reviewDepth: "L3"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/capabilities/tasking/decide.ts", "src/capabilities/tasking/service.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts", "src/governance/tasking/task-package-projection-store.ts", "src/governance/tasking/task-package.ts"]
-schemaPaths: []
-testPaths: []
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/capabilities/tasking/decide.ts", "src/capabilities/tasking/service.ts", "src/capabilities/tasking/tool.ts", "src/governance/controller/demand-controller-route.ts", "src/governance/demand/demand-planning-facts.ts", "src/governance/demand/task-package-projection-store.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-target-task-planning-request.schema.json", "src/contracts/schemas/governance/tasking/task-package.schema.json", "src/contracts/schemas/governance/demand/target-task-planned-event-data-v1.schema.json"]
+testPaths: ["tests/capabilities/tasking/decide.test.ts", "tests/capabilities/tasking/service.test.ts", "tests/governance/controller/demand-controller-route-dependency-order.test.ts"]
 refreshTriggers: []
+sourceFingerprint: "sha256:265786ce614f0fd3fc3136471d7fc2eb802576c154be57d2ed759ced93389574"
 ---
 
-# 任务规划：直接导入与职责分离
+# 任务规划与路线读取的依赖
 
-> 2026-10-03 当前工作树语义复核；含未提交实现。HEAD 只定位已提交基线，来源指纹覆盖本页实际引用的文件。图谱不拥有业务状态。本页仅声明静态导入，由 AST 核验；不把导入存在作为运行分支已覆盖的证明。
+任务切片使用纯决策及投影存储，治理层路线另读规划事实。
 
 ```mermaid
 flowchart TB
-  accTitle: 规划切片的精选直接导入
-  accDescr: 图中连线仅表示当前 TypeScript 直接导入，不表示调用顺序或持久状态；完整路径与符号在表中定位。
-  S["[源码] 规划服务"]
-  D["[源码] 纯决定"]
-  P["[源码] TaskPackage 合同"]
-  M["[源码] 投影存储"]
-  H["[源码] 命令处理器"]
-  S -->|"E-TSK03-01 导入"| D
-  S -->|"E-TSK03-02 导入"| P
-  S -->|"E-TSK03-03 导入"| M
-  S -->|"E-TSK03-04 导入"| H
-  D -->|"E-TSK03-05 导入"| P
+  accTitle: 任务规划与路线读取的依赖
+  accDescr: 任务切片使用纯决策及投影存储，治理层路线另读规划事实。
+  subgraph G0["共享源码"]
+    A["[源码] A 规划入口 · tool.ts"]
+    B["[源码] B 追加规格 · service.ts"]
+    U["[源码] U 过目条件 · decide.ts"]
+    Q["[源码] Q [视图]任务包 · task-package-projection-store.ts"]
+    L["[源码] L 路线读取 · demand-controller-route.ts"]
+    F["[源码] F 规划事实 · demand-planning-facts.ts"]
+  end
+  A -->|"E-0502-01 导入"| B
+  B -->|"E-0502-02 导入"| U
+  B -->|"E-0502-03 导入"| Q
+  L -->|"E-0502-04 导入"| F
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| [代码] | 确定性服务、守卫或纯决定；失败会拒绝转换。 |
-| [权威] | 持久事实；只能由指定写入者改变。 |
-| [视图] | 由权威派生的可重建数据，不授权写入。 |
+箭头只表示直接模块引用，含类型。节点编号区分同名文件。按本题折叠未展开的公共模块与生成文件，[完整 TS 邻接表](../../plans/review-2026-12-12-1.4.12/import-graph.json)保留其余内部边。测试列说明所用行为入口，导入本身由 SWC 解析。
 
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系与边界 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-TSK03-01 | `src/capabilities/tasking/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-TSK03-02 | `src/capabilities/tasking/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-TSK03-03 | `src/capabilities/tasking/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-TSK03-04 | `src/capabilities/tasking/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-TSK03-05 | `src/capabilities/tasking/decide.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
+| A | `src/capabilities/tasking/tool.ts#PLAN_TARGET_TASK_TOOL` | 规划入口 | 绑定规划合同和追加规格 |
+| B | `src/capabilities/tasking/service.ts#PLAN_TARGET_TASK_SPEC` | 追加规格 | 首次决策与重放提供不同的包来源 |
+| U | `src/capabilities/tasking/decide.ts#derivePlanReview` | 过目条件 | user 需要确认时间，controller 拒绝多余确认 |
+| Q | `src/governance/demand/task-package-projection-store.ts#TaskPackageProjectionStore.materialize` | 【视图】任务包 | 按规划事实物化任务包文件 |
+| L | `src/governance/controller/demand-controller-route.ts#readDemandControllerRoute` | 路线读取 | 复用审计得到的包和评审快照 |
+| F | `src/governance/demand/demand-planning-facts.ts#readDemandPlanningFacts` | 规划事实 | 读取原包及补充包的验收全集 |
 
-| 节点 | 完整路径 | 主要符号 |
-| --- | --- | --- |
-| S | `src/capabilities/tasking/service.ts` | `executeTargetTaskPlanningPublicRequest` |
-| D | `src/capabilities/tasking/decide.ts` | `deriveLineageExpectation` |
-| P | `src/governance/tasking/task-package.ts` | `createTaskPackage` |
-| M | `src/governance/tasking/task-package-projection-store.ts` | `TaskPackageProjectionStore` |
-| H | `src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts` | `executeDemandEventSourcingCommand` |
+### 逐边证据
 
-折叠：生成请求/结果合同、Ledger成员读取、纯摘要、ID与时间原语。本图只表示直接 import，不能推出所有符号都会在每个 workType 分支运行。
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0502-01` | A → B | 导入 | 直接引用 `PLAN_TARGET_TASK_SPEC` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，经规划调用核对首次、重放、错误锚点和自动指派 |
+| `E-0502-02` | B → U | 导入 | 直接引用 `deriveAnchorReferenceBlockers, deriveContractReplacementStepBlockers, deriveDependencyBlockers, deriveEscalationPlanningBlockers, deriveImplementationBaselines, deriveImplementationPlanningBlockers, deriveImplementationWindow, deriveLineageBlockers, deriveLineageExpectation, derivePlanReview, deriveSectionAnchorBlockers, deriveTestContractCoverageBlockers, deriveTestPlanningBlockers, deriveTestStepReferenceBlockers, deriveTopologyBlockers, type SupplementCriteria` | `tests/capabilities/tasking/decide.test.ts#derivePlanReview`，对照缺失和多余确认 |
+| `E-0502-03` | B → Q | 导入 | 直接引用 `type TaskPackageProjectionMaterializationReceipt, TaskPackageProjectionStore` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#TaskPackageProjectionStore`，读回已规划包核对其指派与内容 |
+| `E-0502-04` | L → F | 导入 | 直接引用 `type DemandPlanningFacts, plannedTargetOrder, readDemandPlanningFacts` | `tests/governance/controller/demand-controller-route-dependency-order.test.ts#readDemandControllerRoute`，对照两个和三个目标的先后次序及依赖接受前后 |
 
-## 继续阅读
+## 合同定位
 
-[本专题总览](./README.md) · [文件导入](./file-dependencies.md) · [实际调用](./runtime-call-flow.md) · [逐文件审阅记录](../../plans/review-2026-10-03/demand-delivery.md) · [图谱入口](../README.md)
+- `src/contracts/schemas/entrypoints/wakeflow-target-task-planning-request.schema.json`
+- `src/contracts/schemas/governance/tasking/task-package.schema.json`
+- `src/contracts/schemas/governance/demand/target-task-planned-event-data-v1.schema.json`
+
+[图谱目录](../README.md) · [本专题](./README.md) · [两种任务包怎样准入](./runtime-call-flow.md)

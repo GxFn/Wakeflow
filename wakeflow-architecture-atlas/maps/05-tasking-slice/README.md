@@ -1,79 +1,71 @@
 ---
-diagramId: "ts-tasking-slice-readme"
+diagramId: "ts-05-readme"
 viewType: "vertical-slice"
-truthKind: "in-progress-worktree"
-reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-sourceFingerprint: "sha256:d5205ca5eb6176e8a2c849d5093bf8fdae09d2a1d522fe47debbe50b79150e03"
-testEvidence: "anchored"
-audience: ["maintainer", "reviewer"]
+truthKind: "current-code"
+reviewDepth: "L2"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/capabilities/tasking/decide.ts", "src/capabilities/tasking/service.ts", "src/governance/controller/demand-controller-route.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts", "src/governance/demand/model/demand-aggregate-state.ts", "src/governance/review/demand-post-acceptance-route.ts", "src/governance/tasking/task-package-projection-store.ts", "src/governance/tasking/task-package.ts", "src/kernel/next-projection.ts", "src/kernel/requirement-acceptance.ts"]
-schemaPaths: ["src/contracts/schemas/governance/tasking/task-package.schema.json"]
-testPaths: ["tests/capabilities/tasking/service.test.ts", "tests/governance/tasking/task-package-projection-store.test.ts", "tests/governance/tasking/task-package.test.ts"]
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/application/command/demand-append-tool.ts", "src/capabilities/tasking/service.ts", "src/capabilities/tasking/tool.ts", "src/governance/demand/task-package-projection-store.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-target-task-planning-request.schema.json", "src/contracts/schemas/governance/tasking/task-package.schema.json", "src/contracts/schemas/governance/demand/target-task-planned-event-data-v1.schema.json"]
+testPaths: ["tests/capabilities/tasking/service.test.ts"]
 refreshTriggers: []
+sourceFingerprint: "sha256:5d38735e6a2277ff843304d56064ff768f216b0e3dc8434e8381369d72cc6980"
 ---
 
-# 任务规划：冻结合同之前的准入分支
+# 规划冻结的事实与可重建的文件
 
-> 2026-10-03 当前工作树语义复核；含未提交实现。HEAD 只定位已提交基线，来源指纹覆盖本页实际引用的文件。图谱不拥有业务状态。本页的测试锚点表示已核对的覆盖入口，运行结果见本轮总台账。
+首次规划把任务包写入规划事件，同键重放从原事件取包。两路都要取得任务包投影。
 
 ```mermaid
 flowchart TB
-  accTitle: 实现任务和测试任务分别冻结什么
-  accDescr: 实现任务和测试任务分别冻结什么；每条关系由当前实现的调用或条件支持，错误停止与恢复保持显式。
-  A["[代码] 幂等键未绑定的新任务请求"]
-  B["[代码] implementation：需求、审阅与拓扑"]
-  C["[代码] test：实现闭合与测试谱系"]
-  D["[计划] 冻结 TaskPackage"]
-  F["[权威] target-task-planned 事件"]
-  H["[视图] 任务包文件与 next"]
-  A -->|"E-TSK01-01 实现包检查本 Pod 产品窗口及仓库"| B
-  A -->|"E-TSK01-02 测试包派生本 Pod Test 窗口、环境和基线"| C
-  B -->|"E-TSK01-03 验收锚点逐条绑定需求条目；检查 replacement 或 continuation"| D
-  C -->|"E-TSK01-04 步骤赋 ts 序号；检查 real-environment 与 retest 授权"| D
-  D -->|"E-TSK01-05 单次追加；规划不发送宿主消息"| F
-  F -->|"E-TSK01-06 物化投影；失败后同键重放可补做"| H
+  accTitle: 规划冻结的事实与可重建的文件
+  accDescr: 首次规划把任务包写入规划事件，同键重放从原事件取包。
+  subgraph G0["① 入口"]
+    A["规划入口"]
+    B["追加规格"]
+  end
+  subgraph G1["② 处理"]
+    D["构造命令"]
+    P["提交或重放"]
+  end
+  subgraph G2["③ 结果"]
+    Q["[视图]任务包"]
+  end
+  A -->|"E-0501-01 选取规格"| B
+  B -->|"E-0501-02 新请求"| D
+  B -->|"E-0501-03 提交或重放"| P
+  P -->|"E-0501-04 物化"| Q
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| [代码] | 确定性服务、守卫或纯决定；失败会拒绝转换。 |
-| [权威] | 持久事实；只能由指定写入者改变。 |
-| [视图] | 由权威派生的可重建数据，不授权写入。 |
-| TaskPackage | 冻结的目标合同，是事件内容；磁盘任务包只是可重建投影。 |
-| lineage | 实现替代/续接、测试 retest 的显式来源关系。 |
+验收锚点把实现工作指向具体需求记录和条目。包的身份随事件固定，投影按包标识重建。投递另取许可。
 
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系与边界 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-TSK01-01 | `src/capabilities/tasking/service.ts#buildImplementationPackage` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`（经公共切片入口执行此内部关系） | 实现包检查本 Pod 产品窗口及仓库 |
-| E-TSK01-02 | `src/capabilities/tasking/service.ts#buildTestPackage` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTestTask`（经公共切片入口执行此内部关系） | 测试包派生本 Pod Test 窗口、环境和基线 |
-| E-TSK01-03 | `src/capabilities/tasking/service.ts#buildImplementationPackage` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`（经公共切片入口执行此内部关系） | 验收锚点逐条绑定需求条目；检查 replacement 或 continuation |
-| E-TSK01-04 | `src/capabilities/tasking/service.ts#buildTestPackage` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTestTask`（经公共切片入口执行此内部关系） | 步骤赋 ts 序号；检查 real-environment 与 retest 授权 |
-| E-TSK01-05 | `src/capabilities/tasking/service.ts#execute` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`（经公共切片入口执行此内部关系） | 单次追加；规划不发送宿主消息 |
-| E-TSK01-06 | `src/capabilities/tasking/service.ts#materialize` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#TaskPackageProjectionStore`（经公共切片入口执行此内部关系） | 物化投影；失败后同键重放可补做 |
+| A | `src/capabilities/tasking/tool.ts#PLAN_TARGET_TASK_TOOL` | 规划入口 | 绑定规划合同和追加规格 |
+| B | `src/capabilities/tasking/service.ts#PLAN_TARGET_TASK_SPEC` | 追加规格 | 首次决策与重放提供不同的包来源 |
+| D | `src/capabilities/tasking/service.ts#decidePlan` | 构造命令 | 用冻结的包组装规划命令 |
+| P | `src/capabilities/tasking/service.ts#planned` | 提交或重放 | 从包标识取投影回执 |
+| Q | `src/governance/demand/task-package-projection-store.ts#TaskPackageProjectionStore.materialize` | 【视图】任务包 | 按规划事实物化任务包文件 |
 
-## 准入规则决定读图方式
+### 逐边证据
 
-| 分支 | 真实条件 | 失败或下一步 |
-| --- | --- | --- |
-| 实现 | 非 research；Demand active；当前测试代际尚未开始 | 测试已开始则禁止另开实现包；修复走已授权目标 |
-| 拓扑 | 指派窗口 role=product、repository 相同、pod 相同 | unknown / role / repository / pod mismatch 明确拒绝 |
-| 验收引用 | recordDigest、acceptance-criteria、itemId 均命中冻结需求 | 不允许发明条目；完成覆盖另由 verify 汇总 |
-| 用户审阅 | taskPlanReview=user 必须携带 confirmedAt | controller 模式多给确认时间也拒绝；代码记录声明，不验证真人身份 |
-| 同仓实现 | 未接受且未 superseded 的头必须 replacement | in-flight 不可替代；仅有 accepted 则 continuation 指向已接受目标 |
-| 测试 | real-environment、active、无 awaitingDecision、至少一个现存实现目标且全部 accepted | 当前代际至多一个未终结 test；product-defect 后须消费 pendingTestRetest |
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0501-01` | A → B | 选取规格 | 通过 defineDemandAppendTool 装配合同与规格 | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，经规划调用核对首次、重放、错误锚点和自动指派 |
+| `E-0501-02` | B → D | 新请求 | 通过 decidePlan 生成 tasking.plan-target-task 命令 | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，经规划调用核对首次、重放、错误锚点和自动指派 |
+| `E-0501-03` | B → P | 提交或重放 | committed 取本次草稿，replay 取原事件 data.taskPackage | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，经规划调用核对首次、重放、错误锚点和自动指派 |
+| `E-0501-04` | P → Q | 物化 | 投影失败按 io-failure 与 projection 报告，已经提交的历史保留 | 间接覆盖：`tests/capabilities/tasking/service.test.ts#TaskPackageProjectionStore`，读回已规划包核对其指派与内容 |
 
-测试步骤的 GWT 由 Controller 撰写；窗口、landing 成员、实现已接受结果/决定摘要、修复授权身份由 Wakeflow 派生。任务规划不替 Agent 安装环境或执行测试。
+## 合同定位
 
-2026-10-03 增量没有改变任务合同或谱系规则；新增的共享工作区准入和取消传播位于调用外壳。混合失败的产品修复仍复用原实现包；修复接受后才以 retest 规划新测试包，其他失败不会随修复授权自动通过。
+- `src/contracts/schemas/entrypoints/wakeflow-target-task-planning-request.schema.json`
+- `src/contracts/schemas/governance/tasking/task-package.schema.json`
+- `src/contracts/schemas/governance/demand/target-task-planned-event-data-v1.schema.json`
 
-## 继续阅读
-
-[本专题总览](./README.md) · [文件导入](./file-dependencies.md) · [实际调用](./runtime-call-flow.md) · [逐文件审阅记录](../../plans/review-2026-10-03/demand-delivery.md) · [图谱入口](../README.md)
+[图谱目录](../README.md) · [任务规划与路线读取的依赖](./file-dependencies.md) · [两种任务包怎样准入](./runtime-call-flow.md) · [缺口怎样进入下一步](./planning-frontier.md) · [事件与权威](../04-governance-event-sourcing/README.md) · [投递与落地](../06-implementation-delivery-review/README.md) · [测试合同](../08-real-environment-testing/README.md) · [观察与投影](../16-observation/README.md)

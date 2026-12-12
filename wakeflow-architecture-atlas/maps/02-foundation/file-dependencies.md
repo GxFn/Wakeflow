@@ -1,153 +1,77 @@
 ---
-diagramId: "ts-foundation-static-imports"
+diagramId: "ts-02-file-dependencies"
 viewType: "file-dependency"
-truthKind: "in-progress-worktree"
+truthKind: "current-code"
 reviewDepth: "L3"
-verifiedAt: "2026-10-02"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-audience: ["maintainer","reviewer"]
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/foundation/filesystem/stable-resource-tree-read.ts","src/foundation/filesystem/bounded-directory-tree-scan.ts","src/foundation/filesystem/stable-directory-read.ts","src/foundation/filesystem/stable-file-read.ts","src/foundation/crypto/sha256-hasher.ts","src/foundation/filesystem/rooted-directory.ts","src/foundation/filesystem/file-node-snapshot.ts","src/foundation/filesystem/durable-atomic-file-write.ts","src/foundation/filesystem/durable-atomic-file-write-contract.ts","src/foundation/filesystem/durable-atomic-file-stage-io.ts","src/foundation/filesystem/durable-atomic-file-stage-recovery.ts","src/foundation/filesystem/durable-atomic-file-target-io.ts","src/foundation/filesystem/rooted-resource-parent-handle.ts","src/foundation/filesystem/exact-regular-file-unlink.ts"]
-schemaPaths: []
-testPaths: []
-refreshTriggers: [".dependency-cruiser.cjs","tooling/architecture/check-dependencies.ts"]
-sourceFingerprint: "sha256:0eec8d7dad911500cac58a48ce806a355a578c4c8b7816a02fd81ba18c6255e4"
+sourcePaths: ["src/foundation/filesystem/directory-tree-candidate-inspection.ts", "src/foundation/filesystem/durable-atomic-file-stage-io.ts", "src/foundation/filesystem/durable-atomic-file-stage-recovery.ts", "src/foundation/filesystem/durable-atomic-file-target-io.ts", "src/foundation/filesystem/durable-atomic-file-write.ts", "src/foundation/filesystem/durable-directory-tree-publication.ts", "src/foundation/filesystem/durable-resource-rename.ts", "src/foundation/filesystem/kernel-file-lock.ts", "src/foundation/filesystem/rooted-read-write-scope.ts"]
+schemaPaths: ["src/contracts/schemas/foundation/portable-resource-path.schema.json"]
+testPaths: ["tests/foundation/filesystem/durable-atomic-file-stage-recovery.test.ts", "tests/foundation/filesystem/durable-atomic-file-write.test.ts", "tests/foundation/filesystem/durable-directory-tree-publication.test.ts", "tests/foundation/filesystem/rooted-read-write-scope.test.ts"]
+refreshTriggers: []
+sourceFingerprint: "sha256:df0b37aa35aab867260024fbe5c4cd571d09a000de4dbc78122a0ee763857ee5"
 ---
 
-# Foundation 实际导入：读取与写入分别下钻
+# 准入与发布的直接依赖
 
-每条箭头都由当前TypeScript AST中的直接import或再导出核实，包含仅类型依赖。它不能证明运行时调用、分支顺序、测试覆盖或权限。以下是围绕问题选择的子图；省略的完整静态关系保存在[原始导入数据](../../plans/review-2026-10-02/import-graph.json)。
-
-## 稳定读取依赖
+读写范围取锁原语，文件和目录的发布各自选择提交机制。
 
 ```mermaid
-flowchart LR
-  accTitle: 稳定读取依赖
-  accDescr: 当前代码精选的直接导入关系，完整文件身份在节点表，静态导入不等于运行时调用。
-  f1["完整树读取"]
-  f2["有界树扫描"]
-  f3["稳定目录与分页"]
-  f4["稳定文件读取"]
-  f5["增量摘要"]
-  f6["根作用域"]
-  f7["节点快照"]
-  f1 -->|"E-IMPF1-01 导入"| f2
-  f1 -->|"E-IMPF1-02 导入"| f4
-  f1 -->|"E-IMPF1-03 导入"| f6
-  f1 -->|"E-IMPF1-04 导入"| f7
-  f2 -->|"E-IMPF1-05 导入"| f3
-  f2 -->|"E-IMPF1-06 导入"| f6
-  f2 -->|"E-IMPF1-07 导入"| f7
-  f3 -->|"E-IMPF1-08 导入"| f6
-  f3 -->|"E-IMPF1-09 导入"| f7
-  f4 -->|"E-IMPF1-10 导入"| f5
-  f4 -->|"E-IMPF1-11 导入"| f6
-  f4 -->|"E-IMPF1-12 导入"| f7
-  f6 -->|"E-IMPF1-13 导入"| f7
+flowchart TB
+  accTitle: 准入与发布的直接依赖
+  accDescr: 读写范围取锁原语，文件和目录的发布各自选择提交机制。
+  subgraph G0["共享源码"]
+    S["[源码] S 两锁准入 · rooted-read-write-scope.ts"]
+    L["[源码] L 内核租约 · kernel-file-lock.ts"]
+    P["[源码] P 发布过程 · durable-atomic-file-write.ts"]
+    I["[源码] I 准备暂存 · durable-atomic-file-stage-io.ts"]
+    T["[源码] T 复验目标 · durable-atomic-file-target-io.ts"]
+    Y["[源码] Y 分类暂存 · durable-atomic-file-stage-recovery.ts"]
+    D["[源码] D 发布目录 · durable-directory-tree-publication.ts"]
+    M["[源码] M 移动候选 · durable-resource-rename.ts"]
+    F["[源码] F 核对树 · directory-tree-candidate-inspection.ts"]
+  end
+  S -->|"E-0202-01 导入"| L
+  P -->|"E-0202-02 导入"| I
+  P -->|"E-0202-03 导入"| T
+  I -->|"E-0202-04 导入"| Y
+  D -->|"E-0202-05 导入"| M
+  D -->|"E-0202-06 导入"| F
 ```
 
 ### 本图术语说明
 
-| 术语 | 含义 |
-| --- | --- |
-| 导入 | AST中存在的直接模块引用，可能仅供类型检查。 |
-| 精选 | 仅展示所选文件之间的边，不声称是完整传递闭包。 |
-| 文件节点 | 使用稳定节点ID与完整相对路径，避免同名service.ts混淆。 |
+箭头只表示直接模块引用，含类型。节点编号区分同名文件。按本题折叠未展开的公共模块与生成文件，[完整 TS 邻接表](../../plans/review-2026-12-12-1.4.12/import-graph.json)保留其余内部边。测试列说明所用行为入口，导入本身由 SWC 解析。
 
-### 节点与实现定位
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| S | `src/foundation/filesystem/rooted-read-write-scope.ts#withRootedReadWriteScope` | 两锁准入 | 接收门与范围路径，持锁执行操作 |
+| L | `src/foundation/filesystem/kernel-file-lock.ts#acquireKernelFileLock` | 内核租约 | 持有文件描述符，释放时关闭 |
+| P | `src/foundation/filesystem/durable-atomic-file-write.ts#performWrite` | 发布过程 | 调入暂存、目标复验及清理 |
+| I | `src/foundation/filesystem/durable-atomic-file-stage-io.ts#prepareDurableAtomicFileStage` | 准备暂存 | 写完整字节并按耐久级别同步 |
+| T | `src/foundation/filesystem/durable-atomic-file-target-io.ts#inspectCommittedDurableAtomicFileTarget` | 复验目标 | 检查发布后的节点、模式与链接数 |
+| Y | `src/foundation/filesystem/durable-atomic-file-stage-recovery.ts#recoverDirectoryStages` | 分类暂存 | 按地址、活动状态与链接数判断 |
+| D | `src/foundation/filesystem/durable-directory-tree-publication.ts#publishDirectoryTreeCandidateDurably` | 发布目录 | 计划限定候选树与最终位置 |
+| M | `src/foundation/filesystem/durable-resource-rename.ts#renameResourceDurably` | 移动候选 | 改名后检查目标节点并按级别同步 |
+| F | `src/foundation/filesystem/directory-tree-candidate-inspection.ts#inspectDirectoryTreeCandidate` | 核对树 | 由清单检查成员及内容 |
 
-| 节点 | 文件 / 符号 | 职责 |
-| --- | --- | --- |
-| f1 | `src/foundation/filesystem/stable-resource-tree-read.ts` | 完整树读取 |
-| f2 | `src/foundation/filesystem/bounded-directory-tree-scan.ts` | 有界树扫描 |
-| f3 | `src/foundation/filesystem/stable-directory-read.ts` | 稳定目录与分页 |
-| f4 | `src/foundation/filesystem/stable-file-read.ts` | 稳定文件读取 |
-| f5 | `src/foundation/crypto/sha256-hasher.ts` | 增量摘要 |
-| f6 | `src/foundation/filesystem/rooted-directory.ts` | 根作用域 |
-| f7 | `src/foundation/filesystem/file-node-snapshot.ts` | 节点快照 |
+### 逐边证据
 
-### 本图边级证据
-
-| 编号 | 起点文件 | 终点文件 | 测试 / 核验 | 关系依据 |
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| E-IMPF1-01 | `src/foundation/filesystem/stable-resource-tree-read.ts` | `src/foundation/filesystem/bounded-directory-tree-scan.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF1-02 | `src/foundation/filesystem/stable-resource-tree-read.ts` | `src/foundation/filesystem/stable-file-read.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF1-03 | `src/foundation/filesystem/stable-resource-tree-read.ts` | `src/foundation/filesystem/rooted-directory.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF1-04 | `src/foundation/filesystem/stable-resource-tree-read.ts` | `src/foundation/filesystem/file-node-snapshot.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF1-05 | `src/foundation/filesystem/bounded-directory-tree-scan.ts` | `src/foundation/filesystem/stable-directory-read.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF1-06 | `src/foundation/filesystem/bounded-directory-tree-scan.ts` | `src/foundation/filesystem/rooted-directory.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF1-07 | `src/foundation/filesystem/bounded-directory-tree-scan.ts` | `src/foundation/filesystem/file-node-snapshot.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF1-08 | `src/foundation/filesystem/stable-directory-read.ts` | `src/foundation/filesystem/rooted-directory.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF1-09 | `src/foundation/filesystem/stable-directory-read.ts` | `src/foundation/filesystem/file-node-snapshot.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF1-10 | `src/foundation/filesystem/stable-file-read.ts` | `src/foundation/crypto/sha256-hasher.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF1-11 | `src/foundation/filesystem/stable-file-read.ts` | `src/foundation/filesystem/rooted-directory.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF1-12 | `src/foundation/filesystem/stable-file-read.ts` | `src/foundation/filesystem/file-node-snapshot.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF1-13 | `src/foundation/filesystem/rooted-directory.ts` | `src/foundation/filesystem/file-node-snapshot.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
+| `E-0202-01` | S → L | 导入 | 直接引用 `acquireKernelFileLock, KernelFileLockError, type KernelFileLockLease, type KernelFileLockMode` | `tests/foundation/filesystem/rooted-read-write-scope.test.ts#withRootedReadWriteScope`，验证共享并存、写者挡住新读者、超时及准入异常 |
+| `E-0202-02` | P → I | 导入 | 直接引用 `assertDurableAtomicFileStageCurrent, closeDurableAtomicFileStageHandle, createExclusiveDurableAtomicFileStage, type OpenDurableAtomicFileStage, type PreparedDurableAtomicFileStage, prepareDurableAtomicFileStage, recoverDurableAtomicFileStagesBeforeWrite, releaseDurableAtomicFileStage, unlinkOwnedDurableAtomicFileStage` | 间接覆盖：`tests/foundation/filesystem/durable-atomic-file-write.test.ts#createFileAtomically`，并发创建只发布一份，核对同步顺序 |
+| `E-0202-03` | P → T | 导入 | 直接引用 `assertDurableAtomicFileTargetAbsent, assertDurableAtomicFileTargetParentCurrent, assertExpectedDurableAtomicFileTarget, closeDurableAtomicFileTargetParent, inspectCommittedDurableAtomicFileTarget, openDurableAtomicFileTargetParent, syncDurableAtomicFileTargetParent` | 间接覆盖：`tests/foundation/filesystem/durable-atomic-file-write.test.ts#replaceFileAtomically`，替换同步跟随根的级别，检查重命名时点 |
+| `E-0202-04` | I → Y | 导入 | 直接引用 `DurableAtomicFileStageRecoveryError, recoverDurableAtomicFileStagesMatchingTargets` | 间接覆盖：`tests/foundation/filesystem/durable-atomic-file-stage-recovery.test.ts#recoverDurableAtomicFileStagesForTargets`，检查单链接回滚、双链接结算及外来暂存 |
+| `E-0202-05` | D → M | 导入 | 直接引用 `DurableResourceRenameError, renameResourceDurably` | `tests/foundation/filesystem/durable-directory-tree-publication.test.ts#publishDirectoryTreeCandidateDurably`，检查成功移动、目标已存在和取消保留候选 |
+| `E-0202-06` | D → F | 导入 | 直接引用 `inspectDirectoryTreeCandidate` | `tests/foundation/filesystem/durable-directory-tree-publication.test.ts#publishDirectoryTreeCandidateDurably`，检查成功移动、目标已存在和取消保留候选 |
 
-## 文件原子发布依赖
+## 合同定位
 
-```mermaid
-flowchart LR
-  accTitle: 文件原子发布依赖
-  accDescr: 当前代码精选的直接导入关系，完整文件身份在节点表，静态导入不等于运行时调用。
-  f8["原子写入口"]
-  f9["写入合同"]
-  f10["stage I/O"]
-  f11["stage 恢复"]
-  f12["目标 I/O"]
-  f13["父目录句柄"]
-  f14["精确 unlink"]
-  f8 -->|"E-IMPF2-01 导入"| f9
-  f8 -->|"E-IMPF2-02 导入"| f10
-  f8 -->|"E-IMPF2-03 导入"| f12
-  f10 -->|"E-IMPF2-04 导入"| f9
-  f10 -->|"E-IMPF2-05 导入"| f11
-  f10 -->|"E-IMPF2-06 导入"| f13
-  f11 -->|"E-IMPF2-07 导入"| f9
-  f11 -->|"E-IMPF2-08 导入"| f14
-  f12 -->|"E-IMPF2-09 导入"| f9
-  f12 -->|"E-IMPF2-10 导入"| f10
-  f12 -->|"E-IMPF2-11 导入"| f13
-  f14 -->|"E-IMPF2-12 导入"| f13
-```
+- `src/contracts/schemas/foundation/portable-resource-path.schema.json`
 
-### 本图术语说明
-
-| 术语 | 含义 |
-| --- | --- |
-| 导入 | AST中存在的直接模块引用，可能仅供类型检查。 |
-| 精选 | 仅展示所选文件之间的边，不声称是完整传递闭包。 |
-| 文件节点 | 使用稳定节点ID与完整相对路径，避免同名service.ts混淆。 |
-
-### 节点与实现定位
-
-| 节点 | 文件 / 符号 | 职责 |
-| --- | --- | --- |
-| f8 | `src/foundation/filesystem/durable-atomic-file-write.ts` | 原子写入口 |
-| f9 | `src/foundation/filesystem/durable-atomic-file-write-contract.ts` | 写入合同 |
-| f10 | `src/foundation/filesystem/durable-atomic-file-stage-io.ts` | stage I/O |
-| f11 | `src/foundation/filesystem/durable-atomic-file-stage-recovery.ts` | stage 恢复 |
-| f12 | `src/foundation/filesystem/durable-atomic-file-target-io.ts` | 目标 I/O |
-| f13 | `src/foundation/filesystem/rooted-resource-parent-handle.ts` | 父目录句柄 |
-| f14 | `src/foundation/filesystem/exact-regular-file-unlink.ts` | 精确 unlink |
-
-### 本图边级证据
-
-| 编号 | 起点文件 | 终点文件 | 测试 / 核验 | 关系依据 |
-| --- | --- | --- | --- | --- |
-| E-IMPF2-01 | `src/foundation/filesystem/durable-atomic-file-write.ts` | `src/foundation/filesystem/durable-atomic-file-write-contract.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF2-02 | `src/foundation/filesystem/durable-atomic-file-write.ts` | `src/foundation/filesystem/durable-atomic-file-stage-io.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF2-03 | `src/foundation/filesystem/durable-atomic-file-write.ts` | `src/foundation/filesystem/durable-atomic-file-target-io.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF2-04 | `src/foundation/filesystem/durable-atomic-file-stage-io.ts` | `src/foundation/filesystem/durable-atomic-file-write-contract.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF2-05 | `src/foundation/filesystem/durable-atomic-file-stage-io.ts` | `src/foundation/filesystem/durable-atomic-file-stage-recovery.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF2-06 | `src/foundation/filesystem/durable-atomic-file-stage-io.ts` | `src/foundation/filesystem/rooted-resource-parent-handle.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF2-07 | `src/foundation/filesystem/durable-atomic-file-stage-recovery.ts` | `src/foundation/filesystem/durable-atomic-file-write-contract.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF2-08 | `src/foundation/filesystem/durable-atomic-file-stage-recovery.ts` | `src/foundation/filesystem/exact-regular-file-unlink.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF2-09 | `src/foundation/filesystem/durable-atomic-file-target-io.ts` | `src/foundation/filesystem/durable-atomic-file-write-contract.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF2-10 | `src/foundation/filesystem/durable-atomic-file-target-io.ts` | `src/foundation/filesystem/durable-atomic-file-stage-io.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF2-11 | `src/foundation/filesystem/durable-atomic-file-target-io.ts` | `src/foundation/filesystem/rooted-resource-parent-handle.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMPF2-12 | `src/foundation/filesystem/exact-regular-file-unlink.ts` | `src/foundation/filesystem/rooted-resource-parent-handle.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-
-[本模块总览](./README.md) · [实际调用与分支](./runtime-call-flow.md) · [逐文件台账](../02-file-review-index.md)。
+[图谱目录](../README.md) · [本专题](./README.md) · [一次原子文件写入](./runtime-call-flow.md)

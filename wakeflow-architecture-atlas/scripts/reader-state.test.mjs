@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import {deepEqual, equal} from "node:assert/strict";
-import {bookmarkIds, directoryTopics, rankedMatches, guideSteps, containsEdge, readingFrame} from "../src/reader-state.ts";
+import {bookmarkIds, directoryTopics, rankedMatches, guideSteps, containsEdge, readingFrame, readingCases, caseAnchor} from "../src/reader-state.ts";
 
 test("阅读器从专题行读取名称、位置和计数，忽略普通 Markdown 链接", () => {
   const index = [
@@ -59,4 +59,21 @@ test("阅读画布随长图向下展开，窄屏保留字号下限", () => {
   equal(readingFrame(900,600,360).compact,true);
   equal(readingFrame(1100,300,850).compact,true);
   equal(readingFrame(340,600,360).compact,false);
+});
+
+test("情境定位保留所在问题，搜索结论不会命中无关链接或普通表格", () => {
+  const table = [
+    "| 对照情境 | 已知事实 | 可以确定什么 | 继续查证 |",
+    "| --- | --- | --- | --- |",
+    "| 只有返回 | 发出了 | 尚待确认 | [依据](unrelated.md) |",
+    "| 已核对 | 匹配 | `accepted` | [记录](evidence.md) |",
+  ].join("\n");
+  const body = ["## 1　收到了吗",table, "## 换了会话",table].join("\n\n");
+  const cases = readingCases("example",body);
+  equal(cases.length,4);
+  equal(cases[0].context,"收到了吗");
+  equal(rankedMatches(cases,"unrelated").length,0);
+  deepEqual(rankedMatches(cases,"换了会话 ACCEPTED").map(row => row.anchor), [caseAnchor(2,"已核对")]);
+  deepEqual(readingCases("other",table.replace("对照情境","来源")),[]);
+  deepEqual(readingCases("other","```text\n"+table+"\n```"),[]);
 });

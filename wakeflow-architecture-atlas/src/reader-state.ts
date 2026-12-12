@@ -1,3 +1,5 @@
+import {marked, type Tokens} from "marked";
+
 /** Only presentation state. All labels, counts and document identities come from maps. */
 export interface SearchEntry {
   readonly id: string;
@@ -87,4 +89,40 @@ export function containsEdge(body: string, query: string): boolean {
 export function readingFrame(width: number, height: number, viewportWidth: number) {
   const scale = Math.min(1.08, Math.max(.82, (viewportWidth - 32) / Math.max(1, width)));
   return {scale, height: Math.max(208, Math.ceil(height * scale + 40)), compact: width * scale + 32 > viewportWidth + 1};
+}
+
+export const comparisonColumns = ["对照情境", "已知事实", "可以确定什么", "继续查证"];
+
+export function caseAnchor(group: number, name: string): string {
+  return "case-" + group + "-" + name.trim().replace(/\s+/gu, "-");
+}
+
+export interface ReadingCase extends SearchEntry {
+  readonly anchor: string;
+  readonly context: string;
+}
+
+// Only index comparison tables. An example search should find the situation or
+// the conclusion, not another page merely linked from the evidence column.
+export function readingCases(id: string, body: string): ReadingCase[] {
+  if (!body.includes(comparisonColumns[0])) return [];
+  const results: ReadingCase[] = [];
+  let context = "";
+  let group = 0;
+  for (const token of marked.lexer(body)) {
+    if (token.type === "heading" && token.depth === 2) {
+      context = token.text.replace(/^\d+\s+/u,"").replaceAll("`","");
+    }
+    if (token.type !== "table") continue;
+    const headings = token.header.map((cell: Tokens.TableCell) => cell.text.trim());
+    if (headings.join("|") !== comparisonColumns.join("|") || token.rows.length < 2) continue;
+    group++;
+    for (const row of token.rows) {
+      const title = row[0].text.trim();
+      const text = [context,title,row[1].text,row[2].text].join(" ");
+      results.push({id, title, group:"cases", anchor:caseAnchor(group,title), context,
+        searchText:text.toLocaleLowerCase("zh-CN")});
+    }
+  }
+  return results;
 }

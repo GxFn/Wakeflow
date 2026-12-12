@@ -1,85 +1,70 @@
 ---
-diagramId: "ts-governance-event-sourcing-file-dependencies"
+diagramId: "ts-04-file-dependencies"
 viewType: "file-dependency"
-truthKind: "in-progress-worktree"
-reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-sourceFingerprint: "sha256:38a8f3226e447ce11ed6e5b3f15e4f89988065c43f5120eb3438c896d05557b6"
-testEvidence: "anchored"
-audience: ["maintainer", "reviewer"]
+truthKind: "current-code"
+reviewDepth: "L3"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/capabilities/demand/context.ts", "src/capabilities/demand/lifecycle.ts", "src/capabilities/demand/service.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts", "src/governance/demand/publication/demand-active-guard.ts", "src/governance/demand/publication/demand-event-sourcing-publication-service.ts", "src/kernel/pod-mutation-lock.ts", "src/kernel/publication-transaction.ts"]
-schemaPaths: []
-testPaths: []
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/governance/demand/demand-append.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts", "src/governance/demand/event-sourcing/demand-event-stream-commit.ts", "src/governance/demand/event-sourcing/demand-file-event-store.ts"]
+schemaPaths: ["src/contracts/schemas/governance/demand/demand-event-stream-commit.schema.json", "src/contracts/schemas/governance/demand/demand-event-sourcing-stored-event.schema.json"]
+testPaths: ["tests/capabilities/tasking/service.test.ts", "tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts"]
 refreshTriggers: []
+sourceFingerprint: "sha256:bb4527595cab0f82ed5ea0f90ca25f051061464deea3e26db745f4fca7f32885"
 ---
 
-# Demand：发布、生命周期与事件内核的静态边界
+# 追加路径的直接依赖
 
-> 2026-10-03 当前工作树语义复核；含未提交实现。HEAD 只定位已提交基线，来源指纹覆盖本页实际引用的文件。图谱不拥有业务状态。本页仅声明静态导入，由 AST 核验；不把导入存在作为运行分支已覆盖的证明。
+领域命令与文件存储由处理器和仓储分隔。
 
 ```mermaid
 flowchart TB
-  accTitle: Demand 的精选直接导入
-  accDescr: 图中连线仅表示当前 TypeScript 直接导入，不表示调用顺序或持久状态；完整路径与符号在表中定位。
-  S["[源码] 创建服务"]
-  L["[源码] 生命周期服务"]
-  C["[源码] 共用上下文"]
-  P["[源码] 首次发布服务"]
-  A["[源码] Pod 活动守卫"]
-  H["[源码] 事件命令处理器"]
-  W["[源码] 公共效果外壳"]
-  K["[源码] Pod 短锁"]
-  S -->|"E-DEM03-01 导入"| C
-  S -->|"E-DEM03-02 导入"| P
-  L -->|"E-DEM03-03 导入"| C
-  L -->|"E-DEM03-04 导入"| H
-  L -->|"E-DEM03-05 导入"| A
-  P -->|"E-DEM03-06 导入"| A
-  S -->|"E-DEM03-07 导入"| W
-  L -->|"E-DEM03-08 导入"| W
-  S -->|"E-DEM03-09 导入"| K
-  L -->|"E-DEM03-10 导入"| K
+  accTitle: 追加路径的直接依赖
+  accDescr: 领域命令与文件存储由处理器和仓储分隔。
+  subgraph G0["共享源码"]
+    D["[源码] D 追加入口 · demand-append.ts"]
+    H["[源码] H 命令处理器 · demand-event-sourcing-command-handler.ts"]
+    J["[源码] J 决策器 · demand-event-sourcing-decider.ts"]
+    K["[源码] K 准备提交 · demand-event-stream-commit.ts"]
+    R["[源码] R 仓储提交 · demand-event-sourcing-repository.ts"]
+    F["[源码] F [权威]提交槽 · demand-file-event-store.ts"]
+  end
+  D -->|"E-0402-01 导入"| H
+  H -->|"E-0402-02 导入"| J
+  H -->|"E-0402-03 导入"| K
+  H -->|"E-0402-04 导入"| R
+  R -->|"E-0402-05 导入"| F
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| [代码] | 确定性服务、守卫或纯决定；失败会拒绝转换。 |
-| [权威] | 持久事实；只能由指定写入者改变。 |
-| [视图] | 由权威派生的可重建数据，不授权写入。 |
+箭头只表示直接模块引用，含类型。节点编号区分同名文件。按本题折叠未展开的公共模块与生成文件，[完整 TS 邻接表](../../plans/review-2026-12-12-1.4.12/import-graph.json)保留其余内部边。测试列说明所用行为入口，导入本身由 SWC 解析。
 
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系与边界 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-DEM03-01 | `src/capabilities/demand/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-DEM03-02 | `src/capabilities/demand/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-DEM03-03 | `src/capabilities/demand/lifecycle.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-DEM03-04 | `src/capabilities/demand/lifecycle.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-DEM03-05 | `src/capabilities/demand/lifecycle.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-DEM03-06 | `src/governance/demand/publication/demand-event-sourcing-publication-service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-DEM03-07 | `src/capabilities/demand/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验。 | 导入 |
-| E-DEM03-08 | `src/capabilities/demand/lifecycle.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验。 | 导入 |
-| E-DEM03-09 | `src/capabilities/demand/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验。 | 导入 |
-| E-DEM03-10 | `src/capabilities/demand/lifecycle.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验。 | 导入 |
+| D | `src/governance/demand/demand-append.ts#appendDemandCommand` | 追加入口 | 对请求摘要、幂等键及流修订执行比较 |
+| H | `src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts#executeDemandEventSourcingCommand` | 命令处理器 | 加载聚合并决定、准备、追加一批事件 |
+| J | `src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts#decideDemandEventSourcingCommand` | 决策器 | 当前状态与命令产生事件序列 |
+| K | `src/governance/demand/event-sourcing/demand-event-stream-commit.ts#prepareDemandEventStreamCommit` | 准备提交 | 计算修订区间和状态摘要，绑定流尾 |
+| R | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts#DemandEventSourcingRepository.appendPreparedCommit` | 仓储提交 | 把准备好的提交交给存储 |
+| F | `src/governance/demand/event-sourcing/demand-file-event-store.ts#DemandFileEventStore.append` | 【权威】提交槽 | 按提交序号无覆盖链接，读回后更新索引 |
 
-| 节点 | 完整路径 | 主要符号 |
-| --- | --- | --- |
-| S | `src/capabilities/demand/service.ts` | `executeDemandCreationRequest` |
-| L | `src/capabilities/demand/lifecycle.ts` | `executeDemandCompletionRequest` |
-| C | `src/capabilities/demand/context.ts` | `openSliceContext` |
-| P | `src/governance/demand/publication/demand-event-sourcing-publication-service.ts` | `publishDemandFromPackage` |
-| A | `src/governance/demand/publication/demand-active-guard.ts` | `assertNoActiveDemand` |
-| H | `src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts` | `executeDemandEventSourcingCommand` |
-| W | `src/kernel/publication-transaction.ts` | `runPublicationTransaction` |
-| K | `src/kernel/pod-mutation-lock.ts` | `withPodMutation` |
+### 逐边证据
 
-这是人工核对的精选直接导入，非完整闭包。Foundation 原子写入、Ledger、事件编解码器与生成合同折叠；运行调用见相邻页。
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0402-01` | D → H | 导入 | 直接引用 `DemandEventSourcingCommandHandlerError, type DemandEventSourcingCommandHandlerErrorReason, executeDemandEventSourcingCommand` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，以规划追加核对旧修订拒绝与同键回放 |
+| `E-0402-02` | H → J | 导入 | 直接引用 `assertDemandEventSourcingCommandRelations, computeDemandEventSourcingCommandDigest, type DemandEventSourcingCommand, decideDemandEventSourcingCommand` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，以规划追加核对旧修订拒绝与同键回放 |
+| `E-0402-03` | H → K | 导入 | 直接引用 `type DemandEventStreamCommit, prepareDemandEventStreamCommit` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，以规划追加核对旧修订拒绝与同键回放 |
+| `E-0402-04` | H → R | 导入 | 直接引用 `type DemandEventSourcingRepository, DemandEventSourcingRepositoryError, type LoadedDemandEventSourcingAggregate` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，以规划追加核对旧修订拒绝与同键回放 |
+| `E-0402-05` | R → F | 导入 | 直接引用 `DemandFileEventStore` | 间接覆盖：`tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts#DemandEventSourcingRepository`，逐切点对比快照加尾部与全重放 |
 
-## 继续阅读
+## 合同定位
 
-[本专题总览](./README.md) · [文件导入](./file-dependencies.md) · [实际调用](./runtime-call-flow.md) · [逐文件审阅记录](../../plans/review-2026-10-03/demand-delivery.md) · [图谱入口](../README.md)
+- `src/contracts/schemas/governance/demand/demand-event-stream-commit.schema.json`
+- `src/contracts/schemas/governance/demand/demand-event-sourcing-stored-event.schema.json`
+
+[图谱目录](../README.md) · [本专题](./README.md) · [幂等查找先于新命令决策](./runtime-call-flow.md)

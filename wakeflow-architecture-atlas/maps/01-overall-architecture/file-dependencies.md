@@ -1,147 +1,78 @@
 ---
-diagramId: "ts-composition-static-imports"
+diagramId: "ts-01-file-dependencies"
 viewType: "file-dependency"
-truthKind: "in-progress-worktree"
+truthKind: "current-code"
 reviewDepth: "L3"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-audience: ["maintainer","reviewer"]
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/entrypoints/codex-wakeflow-mcp.ts","src/entrypoints/wakeflow-public-mcp-server.ts","src/entrypoints/wakeflow-public-mcp-catalog.ts","src/entrypoints/wakeflow-public-mcp-tool.ts","src/entrypoints/wakeflow-public-mcp-shared-executors.ts","src/hosts/codex/wakeflow-workspace-host-resource-profile.ts","src/capabilities/delivery/service.ts","src/capabilities/tasking/service.ts","src/capabilities/tasking/contract.ts","src/kernel/append-command.ts","src/kernel/command-shell.ts","src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts","src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts","src/foundation/filesystem/rooted-directory.ts"]
-schemaPaths: []
-testPaths: []
-refreshTriggers: [".dependency-cruiser.cjs","tooling/architecture/check-dependencies.ts"]
-sourceFingerprint: "sha256:f00460e31dc2c708bc4449123e5282d3ba9bb0f23009729cc1ad52ffb30b62da"
+sourcePaths: ["src/application/command/demand-append-tool.ts", "src/capabilities/tasking/tool.ts", "src/entrypoints/claude-code-wakeflow-mcp.ts", "src/entrypoints/codex-wakeflow-mcp.ts", "src/entrypoints/wakeflow-public-mcp-catalog.ts", "src/entrypoints/wakeflow-public-mcp-server.ts", "src/entrypoints/wakeflow-public-mcp-tool.ts", "src/kernel/command-shell.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-target-task-planning-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-target-task-planning-result.schema.json"]
+testPaths: ["tests/capabilities/tasking/service.test.ts", "tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts", "tests/entrypoints/wakeflow-public-mcp-catalog.test.ts"]
+refreshTriggers: ["tooling/architecture/layer-map.cjs", ".dependency-cruiser.cjs", "src/contracts/vocabulary/wakeflow-tool-names.ts"]
+sourceFingerprint: "sha256:3daae4e69792cc05696f3cd1bdc60aba24c8bb74e37482c39f90edbba3fa4ff4"
 ---
 
-# 实际导入：组合根与一次追加切片
+# 从组合根到追加外壳的导入
 
-每条箭头都由当前TypeScript AST中的直接import或再导出核实，包含仅类型依赖。它不能证明运行时调用、分支顺序、测试覆盖或权限。以下是围绕问题选择的子图；省略的完整静态关系保存在[原始导入数据](../../plans/review-2026-10-03/import-graph.json)。
-
-## 公共 MCP 装配的直接导入
+入口直接取共享工厂，目录取规划工具，工厂再引用内核。
 
 ```mermaid
-flowchart LR
-  accTitle: 公共 MCP 装配的直接导入
-  accDescr: 当前代码精选的直接导入关系，完整文件身份在节点表，静态导入不等于运行时调用。
-  f1["Codex 组合根"]
-  f2["共享 MCP server"]
-  f3["20 工具登记表"]
-  f4["SDK 工具适配"]
-  f5["共享 executor"]
-  f6["Codex 资源 profile"]
-  f7["投递服务"]
-  f8["任务服务"]
-  f1 -->|"E-IMP01-01 导入"| f2
-  f1 -->|"E-IMP01-02 导入"| f5
-  f1 -->|"E-IMP01-03 导入"| f6
-  f1 -->|"E-IMP01-04 导入"| f7
-  f2 -->|"E-IMP01-05 导入"| f3
-  f2 -->|"E-IMP01-06 导入"| f4
-  f3 -->|"E-IMP01-07 导入"| f4
-  f5 -->|"E-IMP01-08 导入"| f3
-  f5 -->|"E-IMP01-09 导入"| f8
+flowchart TB
+  accTitle: 从组合根到追加外壳的导入
+  accDescr: 入口直接取共享工厂，目录取规划工具，工厂再引用内核。
+  subgraph G0["共享源码"]
+    C["[源码] C Claude · claude-code-wakeflow-mcp.ts"]
+    D["[源码] D Codex · codex-wakeflow-mcp.ts"]
+    M["[源码] M 服务工厂 · wakeflow-public-mcp-server.ts"]
+    L["[源码] L 工具目录 · wakeflow-public-mcp-catalog.ts"]
+    B["[源码] B 协议适配 · wakeflow-public-mcp-tool.ts"]
+    P["[源码] P 规划工具 · tool.ts"]
+    A["[源码] A 追加工厂 · demand-append-tool.ts"]
+    K["[源码] K 命令外壳 · command-shell.ts"]
+  end
+  C -->|"E-0102-01 导入"| M
+  D -->|"E-0102-02 导入"| M
+  M -->|"E-0102-03 导入"| L
+  M -->|"E-0102-04 导入"| B
+  L -->|"E-0102-05 导入"| P
+  P -->|"E-0102-06 导入"| A
+  A -->|"E-0102-07 导入"| K
 ```
 
 ### 本图术语说明
 
-| 术语 | 含义 |
-| --- | --- |
-| 导入 | AST中存在的直接模块引用，可能仅供类型检查。 |
-| 精选 | 仅展示所选文件之间的边，不声称是完整传递闭包。 |
-| 文件节点 | 使用稳定节点ID与完整相对路径，避免同名service.ts混淆。 |
+箭头只表示直接模块引用，含类型。节点编号区分同名文件。按本题折叠未展开的公共模块与生成文件，[完整 TS 邻接表](../../plans/review-2026-12-12-1.4.12/import-graph.json)保留其余内部边。测试列说明所用行为入口，导入本身由 SWC 解析。
 
-### 节点与实现定位
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| C | `src/entrypoints/claude-code-wakeflow-mcp.ts#createClaudeCodeWakeflowMcpServer` | Claude | 入口 本宿主运行时与对端数据装配成服务 |
+| D | `src/entrypoints/codex-wakeflow-mcp.ts#createCodexWakeflowMcpServer` | Codex | 入口 固定本宿主，复用同一服务工厂 |
+| M | `src/entrypoints/wakeflow-public-mcp-server.ts#createWakeflowMcpServer` | 服务工厂 | 按角色给登记器传可见清单和调用守卫 |
+| L | `src/entrypoints/wakeflow-public-mcp-catalog.ts#WAKEFLOW_PUBLIC_TOOLS` | 工具目录 | 将具名工具按登记顺序冻结为数组 |
+| B | `src/entrypoints/wakeflow-public-mcp-tool.ts#registerWakeflowPublicMcpCatalog` | 协议适配 | 把请求交工具，把返回值包装为协议结果 |
+| P | `src/capabilities/tasking/tool.ts#PLAN_TARGET_TASK_TOOL` | 规划工具 | 合同与规格共同生成一次追加入口 |
+| A | `src/application/command/demand-append-tool.ts#defineDemandAppendTool` | 追加工厂 | 共享作用域下解析、追加、结算并派生下一步 |
+| K | `src/kernel/command-shell.ts#runCommandShell` | 命令外壳 | 接受原始输入，管理作用域与清理 |
 
-| 节点 | 文件 / 符号 | 职责 |
-| --- | --- | --- |
-| f1 | `src/entrypoints/codex-wakeflow-mcp.ts` | Codex 组合根 |
-| f2 | `src/entrypoints/wakeflow-public-mcp-server.ts` | 共享 MCP server |
-| f3 | `src/entrypoints/wakeflow-public-mcp-catalog.ts` | 20 工具登记表 |
-| f4 | `src/entrypoints/wakeflow-public-mcp-tool.ts` | SDK 工具适配 |
-| f5 | `src/entrypoints/wakeflow-public-mcp-shared-executors.ts` | 共享 executor |
-| f6 | `src/hosts/codex/wakeflow-workspace-host-resource-profile.ts` | Codex 资源 profile |
-| f7 | `src/capabilities/delivery/service.ts` | 投递服务 |
-| f8 | `src/capabilities/tasking/service.ts` | 任务服务 |
+### 逐边证据
 
-### 本图边级证据
-
-| 编号 | 起点文件 | 终点文件 | 测试 / 核验 | 关系依据 |
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| E-IMP01-01 | `src/entrypoints/codex-wakeflow-mcp.ts` | `src/entrypoints/wakeflow-public-mcp-server.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP01-02 | `src/entrypoints/codex-wakeflow-mcp.ts` | `src/entrypoints/wakeflow-public-mcp-shared-executors.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP01-03 | `src/entrypoints/codex-wakeflow-mcp.ts` | `src/hosts/codex/wakeflow-workspace-host-resource-profile.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP01-04 | `src/entrypoints/codex-wakeflow-mcp.ts` | `src/capabilities/delivery/service.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP01-05 | `src/entrypoints/wakeflow-public-mcp-server.ts` | `src/entrypoints/wakeflow-public-mcp-catalog.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP01-06 | `src/entrypoints/wakeflow-public-mcp-server.ts` | `src/entrypoints/wakeflow-public-mcp-tool.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP01-07 | `src/entrypoints/wakeflow-public-mcp-catalog.ts` | `src/entrypoints/wakeflow-public-mcp-tool.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP01-08 | `src/entrypoints/wakeflow-public-mcp-shared-executors.ts` | `src/entrypoints/wakeflow-public-mcp-catalog.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP01-09 | `src/entrypoints/wakeflow-public-mcp-shared-executors.ts` | `src/capabilities/tasking/service.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
+| `E-0102-01` | C → M | 导入 | 直接引用 `createWakeflowMcpServer, runWakeflowMcp` | `tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#createClaudeCodeWakeflowMcpServer`，对比两个组合根列出的工具 |
+| `E-0102-02` | D → M | 导入 | 直接引用 `createWakeflowMcpServer, runWakeflowMcp` | `tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#createCodexWakeflowMcpServer`，比对 Codex 目录 |
+| `E-0102-03` | M → L | 导入 | 直接引用 `WAKEFLOW_PUBLIC_TOOLS` | `tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#WAKEFLOW_PUBLIC_TOOLS`，检查唯一名称、成对 Schema 与目录顺序 |
+| `E-0102-04` | M → B | 导入 | 直接引用 `registerWakeflowPublicMcpCatalog` | `tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts#registerWakeflowPublicMcpCatalog`，捕获登记回调并核对同名替身收到的运行时、信号与写者戳 |
+| `E-0102-05` | L → P | 导入 | 直接引用 `PLAN_TARGET_TASK_TOOL` | `tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#WAKEFLOW_PUBLIC_TOOLS`，检查唯一名称、成对 Schema 与目录顺序 |
+| `E-0102-06` | P → A | 导入 | 直接引用 `defineDemandAppendTool` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，经规划夹具检查首次提交与同键重放 |
+| `E-0102-07` | A → K | 导入 | 直接引用 `type CommandExecution, runCommandShell` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，经规划夹具检查首次提交与同键重放 |
 
-## 任务切片向下依赖的精选关系
+## 合同定位
 
-```mermaid
-flowchart LR
-  accTitle: 任务切片向下依赖的精选关系
-  accDescr: 当前代码精选的直接导入关系，完整文件身份在节点表，静态导入不等于运行时调用。
-  f9["任务服务"]
-  f10["任务 wire 合同"]
-  f11["追加外壳"]
-  f12["共同调用外壳"]
-  f13["事件命令处理"]
-  f14["事件仓库"]
-  f15["根作用域"]
-  f9 -->|"E-IMP02-01 导入"| f10
-  f9 -->|"E-IMP02-02 导入"| f11
-  f9 -->|"E-IMP02-03 导入"| f12
-  f9 -->|"E-IMP02-04 导入"| f13
-  f9 -->|"E-IMP02-05 导入"| f14
-  f9 -->|"E-IMP02-06 导入"| f15
-  f11 -->|"E-IMP02-07 导入"| f12
-  f11 -->|"E-IMP02-08 导入"| f15
-  f12 -->|"E-IMP02-09 导入"| f15
-  f13 -->|"E-IMP02-10 导入"| f14
-  f14 -->|"E-IMP02-11 导入"| f15
-```
+- `src/contracts/schemas/entrypoints/wakeflow-target-task-planning-request.schema.json`
+- `src/contracts/schemas/entrypoints/wakeflow-target-task-planning-result.schema.json`
 
-### 本图术语说明
-
-| 术语 | 含义 |
-| --- | --- |
-| 导入 | AST中存在的直接模块引用，可能仅供类型检查。 |
-| 精选 | 仅展示所选文件之间的边，不声称是完整传递闭包。 |
-| 文件节点 | 使用稳定节点ID与完整相对路径，避免同名service.ts混淆。 |
-
-### 节点与实现定位
-
-| 节点 | 文件 / 符号 | 职责 |
-| --- | --- | --- |
-| f9 | `src/capabilities/tasking/service.ts` | 任务服务 |
-| f10 | `src/capabilities/tasking/contract.ts` | 任务 wire 合同 |
-| f11 | `src/kernel/append-command.ts` | 追加外壳 |
-| f12 | `src/kernel/command-shell.ts` | 共同调用外壳 |
-| f13 | `src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts` | 事件命令处理 |
-| f14 | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts` | 事件仓库 |
-| f15 | `src/foundation/filesystem/rooted-directory.ts` | 根作用域 |
-
-### 本图边级证据
-
-| 编号 | 起点文件 | 终点文件 | 测试 / 核验 | 关系依据 |
-| --- | --- | --- | --- | --- |
-| E-IMP02-01 | `src/capabilities/tasking/service.ts` | `src/capabilities/tasking/contract.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP02-02 | `src/capabilities/tasking/service.ts` | `src/kernel/append-command.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP02-03 | `src/capabilities/tasking/service.ts` | `src/kernel/command-shell.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP02-04 | `src/capabilities/tasking/service.ts` | `src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP02-05 | `src/capabilities/tasking/service.ts` | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP02-06 | `src/capabilities/tasking/service.ts` | `src/foundation/filesystem/rooted-directory.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP02-07 | `src/kernel/append-command.ts` | `src/kernel/command-shell.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP02-08 | `src/kernel/append-command.ts` | `src/foundation/filesystem/rooted-directory.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP02-09 | `src/kernel/command-shell.ts` | `src/foundation/filesystem/rooted-directory.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP02-10 | `src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts` | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-| E-IMP02-11 | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts` | `src/foundation/filesystem/rooted-directory.ts` | 未覆盖：静态关系由AST直接核验，不以运行测试冒充调用证据。 | 当前源文件的直接import或再导出 |
-
-[本模块总览](./README.md) · [实际调用与分支](./runtime-call-flow.md) · [逐文件台账](../02-file-review-index.md)。
-
-现有精选直接边在新代码中仍成立；新增workspace-operation-scope依赖另见[Kernel下钻](../11-kernel/workspace-operation-scope.md)。本图没有将source中新的scope导入冒充原有的直接调用。
+[图谱目录](../README.md) · [本专题](./README.md) · [目录注册与调用回调](./runtime-call-flow.md)

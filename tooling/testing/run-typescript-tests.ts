@@ -33,7 +33,8 @@ import { prepareTestRecording, type TestLane } from "./test-recording.js";
  * 合成一条流给终端与记录；每个文件仍是自己的进程，断言、超时与用例顺序都不变。
  */
 
-const MAXIMUM_TEST_FILES = 512;
+// 枚举的上界，防的是目录失控，不是测试太多：1.4.12 收尾时到了 547 个文件，从 512 放宽一步到 768。
+const MAXIMUM_TEST_FILES = 768;
 
 function fail(message: string): never {
   throw new Error(`Wakeflow TypeScript test runner failed: ${message}`);

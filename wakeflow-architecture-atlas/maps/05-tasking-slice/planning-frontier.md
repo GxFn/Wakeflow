@@ -10,7 +10,7 @@ documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/governance/controller/demand-controller-route.ts", "src/governance/demand/demand-planning-facts.ts"]
-schemaPaths: ["src/contracts/schemas/governance/tasking/task-package.schema.json", "src/contracts/schemas/entrypoints/wakeflow-status-result.schema.json"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-status-result.schema.json", "src/contracts/schemas/governance/tasking/task-package.schema.json"]
 testPaths: ["tests/entrypoints/wakeflow-public-mcp-planning-gap.test.ts", "tests/governance/controller/demand-controller-route-dependency-order.test.ts"]
 refreshTriggers: []
 sourceFingerprint: "sha256:81b2403b68a59db73479a8f85c7ea9b64c2b11a16ef07356d5a32d21de6131e4"
@@ -19,6 +19,8 @@ sourceFingerprint: "sha256:81b2403b68a59db73479a8f85c7ea9b64c2b11a16ef07356d5a32
 # 缺口怎样进入下一步
 
 规划缺口是验收全集减去有效实现包已锚定的条目。它与最终接受覆盖分开计算。
+
+假设 Beta 声明依赖 Alpha。即使 Beta 的任务已存在，只要 Alpha 尚未接受，Beta 的投递就有 `dependency-pending`。如果 Alpha 被另一份任务取代，原依赖也不会自动改到新任务。读取路线时会指出被替代的关系。
 
 ```mermaid
 flowchart TB

@@ -72,6 +72,22 @@ flowchart TB
 | `E-1403-05` | J → K | 发布 | 核对提交与本事务的关系后才发布 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，核对已提交后向前发布 |
 | `E-1403-09` | K → Z | 验证后清理 | 最终记录可见但同步失败时保留日志 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，复验同步失败后再次恢复 |
 
+## 恢复时重读哪些事实
+
+**暂存完整能省掉重读来源，不能省掉对工作历史的检查。** 下面按 `ManagedEvidencePublicationApplicationService.recover` 的判断顺序列出结果。无日志时还要读取健康状态，成功才返回 `healthy`。
+
+| 已有事务的状态 | 还要比什么 | 处理 |
+| --- | --- | --- |
+| 聚合已有相应证据引用，找不到事务绑定的提交 | 两份事实不一致 | 拒绝为 `recovery-required`，不清退 |
+| 找到匹配提交 | 发布前后分别比事务摘要，发布后还要确认最终目录状态 | 继续完成，不再打开原始来源 |
+| 没有提交，聚合已变 | 期望流修订、状态摘要、末事件标识和末事件摘要四项中至少一项不同 | 按过期事务清退，清退前再次排除已有引用或提交 |
+| 聚合仍匹配，暂存完整 | 可以复用已封存的内容，不再要求原捕获时的配置关系仍相同 | 追加事件并完成发布 |
+| 聚合仍匹配，暂存不完整 | 再比配置摘要、程序标识、控制窗口标识 | 不匹配则清退，匹配才按捕获方式补足暂存 |
+
+恢复入口仍核对本轮打开的配置快照是否保持当前。它和上表中“与捕获时的配置是否相同”是两个检查。前者见 `src/governance/evidence-publication/managed-evidence-publication-application-service.ts#ManagedEvidencePublicationApplicationService.recover`，后者见同文件的 `sameConfigRelation`。
+
+**最终目录可见时仍可能留着日志。** `tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService` 模拟最终同步失败，目录可见但事务仍需恢复。再次执行时补同步、验证最终记录，之后才移除日志。另一用例删除来源并改变呈现语言，完整暂存仍可提交。
+
 ## 合同定位
 
 - `src/contracts/schemas/governance/evidence/managed-evidence-manifest.schema.json`

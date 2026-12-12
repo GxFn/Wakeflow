@@ -10,7 +10,7 @@ documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/capabilities/evidence/service.ts", "src/governance/evidence-publication/managed-evidence-capture-planning-service.ts", "src/governance/evidence-publication/managed-evidence-publication-application-service.ts", "src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts"]
-schemaPaths: ["src/contracts/schemas/governance/evidence/managed-evidence-manifest.schema.json", "src/contracts/schemas/governance/evidence/managed-evidence-publication-transaction.schema.json", "src/contracts/schemas/governance/demand/managed-evidence-recorded-event-data-v1.schema.json"]
+schemaPaths: ["src/contracts/schemas/governance/demand/managed-evidence-recorded-event-data-v1.schema.json", "src/contracts/schemas/governance/evidence/managed-evidence-manifest.schema.json", "src/contracts/schemas/governance/evidence/managed-evidence-publication-transaction.schema.json"]
 testPaths: ["tests/capabilities/evidence/service.test.ts", "tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts"]
 refreshTriggers: []
 sourceFingerprint: "sha256:70984c369a80db7fa6cca0995f768fc4abd9a754bc28fc4615a3e2864d34e453"
@@ -18,26 +18,32 @@ sourceFingerprint: "sha256:70984c369a80db7fa6cca0995f768fc4abd9a754bc28fc4615a3e
 
 # 捕获、事务和结算的依赖
 
-能力切片使用两项治理服务，应用服务再取事务结算模块。
+源文件、暂存内容、已经提交的事件分别能证明什么？切片通过 B 计算捕获计划，通过 G 执行或恢复这项计划。G 引用 J 来定位已经提交的事件、补齐最终记录，或清理尚未提交的过期计划。
 
 ```mermaid
 flowchart TB
   accTitle: 捕获、事务和结算的依赖
-  accDescr: 能力切片使用两项治理服务，应用服务再取事务结算模块。
-  subgraph G0["共享源码"]
+  accDescr: 捕获预览和事务执行分属两个治理模块，事务执行还依赖提交与清理逻辑。
+  subgraph ROOTS["证据切片"]
     A["[源码] A 规划入口 · service.ts"]
+  end
+  subgraph DOMAIN["捕获计划"]
     B["[源码] B 捕获预览 · managed-evidence-capture-planning-service.ts"]
+  end
+  subgraph SHARED["发布和结算"]
     G["[源码] G 写事务 · managed-evidence-publication-application-service.ts"]
     J["[源码] J 收尾 · managed-evidence-publication-transaction-settlement.ts"]
   end
-  A -->|"E-1402-01 导入"| B
-  A -->|"E-1402-02 导入"| G
-  G -->|"E-1402-03 导入"| J
+  A -->|"E-1402-01 导入值"| B
+  A -->|"E-1402-02 导入值与类型"| G
+  G -->|"E-1402-03 导入值"| J
 ```
 
 ### 本图术语说明
 
-箭头只表示直接模块引用，含类型。节点编号区分同名文件。按本题折叠未展开的公共模块与生成文件，[完整 TS 邻接表](../../plans/review-2026-12-12-1.4.12/import-graph.json)保留其余内部边。测试列说明所用行为入口，导入本身由 SWC 解析。
+捕获预览和事务执行分属两个治理模块，事务执行还依赖提交与清理逻辑。G 名称中的 ApplicationService 描述它的职责，源码实际位于 governance。
+
+图中只保留这条路径涉及的直接引用。图上的**值**包括函数、类和常量，**类型**只参与编译检查。文件箭头不表示调用次序。表中列出导入成员，测试列标明相邻行为的断言。 [完整静态引用](../../plans/review-2026-12-12-1.4.12/import-graph.json)
 
 | 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
@@ -50,9 +56,9 @@ flowchart TB
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-1402-01` | A → B | 导入 | 直接引用 `ManagedEvidenceCapturePlanningService, ManagedEvidenceCapturePlanningServiceError` | 间接覆盖：`tests/capabilities/evidence/service.test.ts#RECORD_EVIDENCE_TOOL`，公共入口比较同内容重放、摘要变化与可引用的成员对 |
-| `E-1402-02` | A → G | 导入 | 直接引用 `ManagedEvidencePublicationApplicationService, ManagedEvidencePublicationApplicationServiceError, type ManagedEvidencePublicationCompletionResult, type ManagedEvidencePublicationRecoveryResult` | 间接覆盖：`tests/capabilities/evidence/service.test.ts#RECORD_EVIDENCE_TOOL`，公共入口比较同内容重放、摘要变化与可引用的成员对 |
-| `E-1402-03` | G → J | 导入 | 直接引用 `appendManagedEvidencePublicationEvent, completeManagedEvidencePublicationTransaction, findManagedEvidencePublicationCommit, loadCurrentManagedEvidencePublicationTransaction, loadManagedEvidencePublicationHealthyAuthority, loadManagedEvidencePublicationTransactionAuthority, ManagedEvidencePublicationTransactionSettlementError, retireStaleManagedEvidencePublicationTransaction` | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较事件前完整暂存、事件后源改变和过期清退 |
+| `E-1402-01` | A → B | 导入值 | 预览从来源与当前工作状态得到捕获计划。值　`ManagedEvidenceCapturePlanningService`、`ManagedEvidenceCapturePlanningServiceError` | 间接覆盖：`tests/capabilities/evidence/service.test.ts#RECORD_EVIDENCE_TOOL`，公共入口比较同内容重放、摘要变化与可引用的成员对 |
+| `E-1402-02` | A → G | 导入值与类型 | 应用与恢复都通过治理层的发布服务。值　`ManagedEvidencePublicationApplicationService`、`ManagedEvidencePublicationApplicationServiceError`。类型　`ManagedEvidencePublicationCompletionResult`、`ManagedEvidencePublicationRecoveryResult` | 间接覆盖：`tests/capabilities/evidence/service.test.ts#RECORD_EVIDENCE_TOOL`，公共入口比较同内容重放、摘要变化与可引用的成员对 |
+| `E-1402-03` | G → J | 导入值 | 同一结算模块分别提供查提交、追加、向前完成和清退过期事务的函数。值　`appendManagedEvidencePublicationEvent`、`completeManagedEvidencePublicationTransaction`、`findManagedEvidencePublicationCommit`、`loadCurrentManagedEvidencePublicationTransaction`、`loadManagedEvidencePublicationHealthyAuthority`、`loadManagedEvidencePublicationTransactionAuthority`、`ManagedEvidencePublicationTransactionSettlementError`、`retireStaleManagedEvidencePublicationTransaction` | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较事件前完整暂存、事件后源改变和过期清退 |
 
 ## 合同定位
 

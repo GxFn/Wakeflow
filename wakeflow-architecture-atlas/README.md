@@ -17,7 +17,16 @@
 
 ## 在例子中换个条件
 
-**投递推演。** 在网页选择“投递推演”，先对照 Claude Code 和 Codex 两条只有发送返回的路径，再把对照列切到“记录没读全”。前两条可以写入不同结局，第三条遇到查询错误，没有写入结局。点路径上的步骤核对实现行段，切换“情境断言”查看具体测试。见[七种投递输入](maps/06-implementation-delivery-review/runtime-call-flow.md#跟着-alpha-判断一次投递)。
+在网页选择[业务推演](maps/README.md#业务推演)，从 9 个流程的 44 种情境中选一项。点一个步骤看当时的判据和源码，选另一种情境并排看输入和结果。点“互换”就能跟着另一边走。每组各用一份样例，页面只读，不调用产品工具。
+
+| 从哪个问题开始 | 切换什么条件 | 看哪个结果 |
+| --- | --- | --- |
+| [认领或规划被拒，之前做的还算数吗？](maps/10-end-to-end-business-flow/runtime-call-flow.md) | 从首次应用切到其他 Pod 已认领，再看规划时制品过期 | `stoppedAt` 定位停止点，`steps` 保留各步的结果 |
+| [同样有发送返回，哪一次算送达？](maps/06-implementation-delivery-review/runtime-call-flow.md#跟着-alpha-判断一次投递) | 切换 Claude Code 和 Codex，再看记录没读全 | 证据不足时可以记为不确定。查询出错而没有独立依据时，结局没有写入 |
+| [下一份规划被拒，原决定仍有效吗？](maps/10-end-to-end-business-flow/quick-and-follow-up.md) | 对照“规划被拒”和“两项一起给” | 前者的决定为 `committed`，内层 `thenPlan.status` 为 `refused`。后者在写入前就被拒绝 |
+| [测试步骤都通过，能接受吗？](maps/08-real-environment-testing/runtime-call-flow.md) | 从 14:05 切到 14:11，再补上合格的结束记录 | 满十分钟只改变重做资格。确认完成后才出现接受选项 |
+
+用“查找 44 种情境”搜索 `lineage-continuation-required` 可直接进入拒绝样例。搜 `E-1004-02` 可从命中情境跳到记录决定这一步。链接保留当前情境、步骤、对照对象和证据页签。原投递推演链接仍有效。
 
 **MCP 工具。** 切换窗口角色，再按用途、名称或字段检索 21 项工具的 53 个操作及阅读视角。选择窗口绑定的 `inspect` 和 `replace`，比较需要哪些输入、会不会更新绑定。可以从这里查看合同分支、登记位置、角色检查和测试断言，或直接进入关联证据。见[工具与返回值](maps/01-overall-architecture/review-evidence.md#按任务查工具和返回值)。
 
@@ -40,7 +49,8 @@
 | [逐图台账](maps/01-diagram-review-ledger.md) | 17 个专题，93 份 Markdown。106 张图含 4 张时序图、4 张状态图和 98 张流程或关系图 |
 | [逐文件索引](maps/02-file-review-index.md) | 471 份运行时手写 TS/MJS，101 份工具 TS/MJS/CJS。100 份 Schema、103 份派生 TS、622 份测试相关 TS 另列 |
 | [静态引用](plans/review-2026-12-12-1.4.12/import-graph.json) | 657 个 TS 模块的 4,945 条直接内部引用，18 张文件依赖图中精选 92 条 |
-| [本轮复核](plans/review-2026-12-13-reading/ledger.md) | 90 份来源指纹。509 条实现关系中，208 条直接给出测试锚点，298 条标明间接覆盖，3 条外部动作标为未覆盖。另有 7 条绘图方法示例 |
+| [本轮复核](plans/review-2026-12-13-flows/ledger.md) | 90 份来源指纹。509 条实现关系中，208 条直接给出测试锚点，298 条标明间接覆盖，3 条外部动作标为未覆盖。另有 7 条绘图方法示例 |
+| [业务推演](maps/README.md#业务推演) | 44 种情境共 111 个步骤，复用 52 条图中关系。与 33 种情境对照有重合，分开计数 |
 | [本地浏览器回执](plans/evidence/current-mermaid-render.json) | 以锁定的 Mermaid 11.17.2 渲染全部 106 张图 |
 
 ## 常用下钻
@@ -53,7 +63,7 @@
 
 `maps/` 是图谱内容正典，Wakeflow 行为以生产源码、Schema 与测试为准。每张实现图的节点表定位文件与符号，边表区分直接、间接与未覆盖。库存只记录文件及字节身份。本轮阅读了相关测试，未执行仓库根测试、构建或宿主实验。
 
-[本次交付说明](plans/review-2026-12-13-reading/handoff.md) · [上轮阅读体验](plans/review-2026-12-12-paths/handoff.md) · [逐文档台账](plans/review-2026-12-12-depth/ledger.md) · [技术复核](plans/review-2026-12-12-depth/handoff.md) · [首次重审与源码问题表](plans/review-2026-12-12-1.4.12/handoff.md) · [局部规则](AGENTS.md) · [绘图标准](maps/00-agentic-diagram-standard.md)
+[本次交付说明](plans/review-2026-12-13-flows/handoff.md) · [投递推演与工具目录](plans/review-2026-12-13-reading/handoff.md) · [上轮阅读体验](plans/review-2026-12-12-paths/handoff.md) · [逐文档台账](plans/review-2026-12-12-depth/ledger.md) · [技术复核](plans/review-2026-12-12-depth/handoff.md) · [首次重审与源码问题表](plans/review-2026-12-12-1.4.12/handoff.md) · [局部规则](AGENTS.md) · [绘图标准](maps/00-agentic-diagram-standard.md)
 
 **FigJam 未同步，仍为旧快照。** [旧派生清单](plans/review-2026-10-03-rc4/figjam-derivation.json)和已有审阅目录保留原基线。
 

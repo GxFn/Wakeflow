@@ -3,8 +3,8 @@ diagramId: "ts-17-review-copy"
 viewType: "call-flow"
 truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-12-12"
-baselineCommit: "095d1466"
+verifiedAt: "2026-12-13"
+baselineCommit: "dfba763c"
 audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
@@ -13,7 +13,7 @@ sourcePaths: ["tooling/cli.ts", "tooling/codex/prepare.ts", "tooling/codex/profi
 schemaPaths: []
 testPaths: ["tests/tooling/codex/prepare.load.test.ts", "tests/tooling/codex/run.load.test.ts"]
 refreshTriggers: ["tooling/codex/assets/*.md"]
-sourceFingerprint: "sha256:b667a0c5a3474e7d776433e9c37b1133ff0e4b19b23f542068174d8d03b3cf82"
+sourceFingerprint: "sha256:e08a3ae318e30bc1196e00c991a490fadefd683b2336a93e748b81d2b669da80"
 ---
 
 # 受限审阅副本的四个入口

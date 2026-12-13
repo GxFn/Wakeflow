@@ -4,7 +4,7 @@ viewType: "evidence"
 truthKind: "current-code"
 reviewDepth: "L5"
 verifiedAt: "2026-12-13"
-baselineCommit: "ebb40097"
+baselineCommit: "dfba763c"
 audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
@@ -14,7 +14,7 @@ sourcePaths: ["src/**/*.mjs", "src/**/*.ts", "tooling/**/*.cjs", "tooling/**/*.m
 schemaPaths: ["src/contracts/schemas/**/*.json"]
 testPaths: ["tests/**/*"]
 refreshTriggers: ["src/**/tsconfig*.json", "tooling/**/*.md", "tooling/**/*.json", "tooling/git-hooks/pre-push", "assets/release/version.json", ".dependency-cruiser.cjs"]
-sourceFingerprint: "sha256:11ace39086b3251e44c24ed799c501eeeefb7cd1f777d6242426fadac328359d"
+sourceFingerprint: "sha256:b3a108b3697cf4da4843a5e27de8ff65dcde138ccb96441b7df3a8d36d2067bf"
 ---
 
 # 从文件定位到专题
@@ -595,7 +595,7 @@ sourceFingerprint: "sha256:11ace39086b3251e44c24ed799c501eeeefb7cd1f777d6242426f
 | `tooling/codegen/refusal-reference.ts` | 0 / 0 | [17·一百份 Schema 的生成边界](17-artifacts-and-contracts/schema-and-validation.md) | `5bad95d2a24f` |
 | `tooling/codegen/schema-types.ts` | 0 / 0 | [17·一百份 Schema 的生成边界](17-artifacts-and-contracts/schema-and-validation.md) | `718f3505a667` |
 | `tooling/codex/error.ts` | 3 / 0 | — | `1ea1ca289e65` |
-| `tooling/codex/prepare.ts` | 1 / 2 | [17·受限审阅副本的四个入口](17-artifacts-and-contracts/review-copy.md) | `0b1767fbda17` |
+| `tooling/codex/prepare.ts` | 1 / 2 | [17·受限审阅副本的四个入口](17-artifacts-and-contracts/review-copy.md) | `60831e1a9014` |
 | `tooling/codex/profile.ts` | 2 / 0 | [17·受限审阅副本的四个入口](17-artifacts-and-contracts/review-copy.md) | `b0a2a09efb4f` |
 | `tooling/codex/run.ts` | 1 / 2 | [17·受限审阅副本的四个入口](17-artifacts-and-contracts/review-copy.md) | `19f4ee93ad0d` |
 | `tooling/codex/scan.ts` | 1 / 0 | [17·受限审阅副本的四个入口](17-artifacts-and-contracts/review-copy.md) | `165e4aa1a869` |

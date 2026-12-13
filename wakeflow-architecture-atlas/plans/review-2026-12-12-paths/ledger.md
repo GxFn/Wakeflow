@@ -26,3 +26,14 @@
 | `tooling/testing/test-durations.json` | 按门的回执更新了时长表 | 无。没有页面引用其内容 |
 
 三页的结论、图和证据表都不用改；`baselineCommit`、`verifiedAt` 与来源指纹改为这次复读的值，文件索引里两行的 SHA-256 前缀随之更新。其余 87 份指纹的输入与基线相同。图源没有变，沿用原来的渲染回执。
+
+## 准备副本的一处修正之后的复读
+
+2026-12-13，版本分支 `dfba763c`。这一笔改了两份在来源指纹里的文件，两页的指纹因此漂移：[文件索引](../../maps/02-file-review-index.md)与[受限审阅副本的四个入口](../../maps/17-artifacts-and-contracts/review-copy.md)。按规则先读差异：
+
+| 文件 | 改了什么 | 对两页的影响 |
+| --- | --- | --- |
+| `tooling/codex/prepare.ts` | 取一个提交的文件时不再把 `git archive` 经进程间的流接到 `tar`，改为先写成目标目录旁的归档文件再解开；`extract`、`initRepo`、`prepareCopy` 由异步改为同步，`prepareTask` 的签名不变 | 无。审阅副本一页写的是“从给定提交提取所选布局”与三种副本各有什么，没有写提取经过什么；符号 `prepareTask` 仍在 |
+| `tests/tooling/codex/prepare.load.test.ts` | 三个用例各加一行，核对副本目录里有哪些条目 | 无。证据表的“核对三类副本的内容与拒绝复用”仍然成立，引用的 `prepareTask` 仍被用到 |
+
+两页的结论、图和证据表都不用改；`baselineCommit`、`verifiedAt` 与来源指纹改为这次复读的值，文件索引里 `tooling/codex/prepare.ts` 一行的 SHA-256 前缀随之更新。其余 88 份指纹的输入没有变。图源没有变，沿用原来的渲染回执。

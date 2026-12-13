@@ -3,7 +3,7 @@ diagramId: "ts-06-state-and-recovery"
 viewType: "recovery"
 truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-12-12"
+verifiedAt: "2026-12-13"
 baselineCommit: "095d1466"
 audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
@@ -175,6 +175,17 @@ stateDiagram-v2
 | `E-0651-06` | SI → SR | 导入 | 结果关系与围栏通过，原结局仍保留在历史里 | 间接覆盖：`tests/capabilities/result-review/completion-after-replace.test.ts#importFixtureImplementationResult`，经不确定结局后的导入检查完成来源 |
 | `E-0651-07` | SA → SR | 导入 | 已落地后不能再记发送结局 | `tests/governance/demand/demand-aggregate-state.test.ts#recordTargetResultInDemandAggregateState`，从落地状态归约到结果报告 |
 | `E-0651-08` | SJ → SN | 换代 | 同一信封更新当前代际与围栏 | `tests/governance/demand/demand-aggregate-state.test.ts#rearmDeliveryInDemandAggregateState`，比较新围栏和不变的投递身份 |
+
+## 推演 · 再次申请发送，哪一种会拿到新的许可？
+
+以下比较目标投递已在发送前被拒之后的一次换代请求。使用新操作键，宿主资产已核实，声明可取得。表中只计这次换代的效果，另一次准备新信封的结果写在说明中。
+
+| 路线 | 推演情境 | 已知条件 | 依次判定 | 换代结果 | 信封身份 | 代数变化 | 新许可 | 最后确认 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| same | 原绑定，第 3 代 | 第 3 代被拒，目标仍是投递准备时的会话。 | E-REARM-02·还可换代 E-REARM-04·按原信封签发 | rearmed | 沿用 deliveryId | 3 → 4 | 已签发 | 保留原来的提示与摘要，取得新的工作声明和围栏。控制窗口还得另行发送。 |
+| limit | 原绑定，第 4 代 | 同一信封已经换代三次，第 4 代也在发送前被拒。 | E-REARM-01·到达换代上限 | rearm-limit | 原信封不变 | 4 → 4 | 未签发 | 在核对绑定前就因次数用尽停止。用例中另行准备通过后，换成新的投递标识，从第 1 代开始。 |
+| changed | 已换绑，第 1 代 | 第 1 代被拒之后，窗口已换成其他会话。 | E-REARM-02·次数有余 E-REARM-03·旧绑定不符 | binding-changed | 原信封不变 | 1 → 1 | 未签发 | 绑定标识不同，在取得声明前停止。用例中另行准备的新信封绑定到新会话，原信封没有被改投。 |
+
 
 ## 合同定位
 

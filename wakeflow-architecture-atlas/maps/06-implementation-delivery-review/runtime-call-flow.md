@@ -3,17 +3,17 @@ diagramId: "ts-06-runtime-call-flow"
 viewType: "call-flow"
 truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-12-12"
+verifiedAt: "2026-12-13"
 baselineCommit: "095d1466"
 audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
 sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/entrypoints/wakeflow-hook-observer.ts", "src/governance/delivery/delivery-envelope.ts", "src/governance/delivery/delivery-outcome.ts", "src/hosts/claude-code/claude-code-host.ts", "src/hosts/codex/codex-host.ts", "src/kernel/hook-observations.ts", "src/kernel/prompt-digest.ts", "src/workspace/host/wakeflow-window-route.ts"]
-schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-record-delivery-outcome-request.schema.json", "src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/delivery/delivery-rearm.schema.json"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-record-delivery-outcome-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-record-delivery-outcome-result.schema.json", "src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/delivery/delivery-rearm.schema.json"]
 testPaths: ["tests/capabilities/delivery/decide.test.ts", "tests/capabilities/delivery/outcome-race.test.ts", "tests/capabilities/delivery/service.test.ts", "tests/entrypoints/wakeflow-hook-observer.test.ts", "tests/kernel/prompt-digest.test.ts"]
 refreshTriggers: ["src/contracts/vocabulary/wakeflow-target-phases.ts"]
-sourceFingerprint: "sha256:51e2ffec3eaee11a6984a5adc3c8f66c5e73c88d9d56876da3a70fa2c8b5e6f5"
+sourceFingerprint: "sha256:fee8ac1a35023baa7e0d4f587f31f9499dbdee41696a0d8a6e22974df0af2ed1"
 ---
 
 # 谁证明消息已经落地
@@ -63,6 +63,24 @@ flowchart TB
 | `E-LAND-06` | S → I | 证据不足 | 仅有发送声明，或路线不接受发送返回，首次结局仍为不确定 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，同一发送摘要在会话型路线得出 indeterminate，线程型路线缺少返回摘要时也不能确认 |
 
 **只改一个条件。** 在 `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition` 第 101–118 行，两个输入都有 `sent` 和同一份发送摘要。支持发送返回的路线得到 `accepted` 和 `host-send-return`，另一条得到 `indeterminate`。移除返回摘要后，前者也回到不确定。服务层另由 `tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome` 核对保留声明和补证。
+
+## 跟着 Alpha 判断一次投递
+
+同一份实现任务已经准备好，窗口绑定和声明摘要都相符。下面分别推演**首次记录结局**，不带控制窗口的显式处置。除了最后一行，目标提示记录均已读全，结局提交成功。只读代码和测试用例，不向真实会话发送消息。
+
+| 路线 | 投递情境 | 这次读到什么 | 依次判定 | 投递结局 | 依据种类 | 目标阶段 | 声明处置 | 可以确认的最后一步 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| claude | Claude 仅有返回 | 返回 `sent` 和摘要，目标会话里没有匹配的提示。 | E-LAND-02 E-LAND-04 E-LAND-06 | indeterminate | agent-declaration | host-effect-indeterminate | retain | 发送情况已记录。桌面与 tmux 都还缺目标会话的证据，无法断定提示没发出。 |
+| codex | Codex 仅有返回 | 同样是 `sent` 和摘要，同样没有匹配提示。只切换宿主路线。 | E-LAND-02 E-LAND-04 E-LAND-05 | accepted | host-send-return | host-effect-accepted | retain | 这条路线允许凭宿主返回确认送达。Alpha 的实现还需要另交报告。 |
+| missing | Codex 缺摘要 | 仍是 Codex 的 `sent`，但 `attempt.evidenceDigest` 缺席，也没有匹配提示。 | E-LAND-02 E-LAND-04 E-LAND-06 | indeterminate | agent-declaration | host-effect-indeterminate | retain | 缺少返回摘要，发送声明不足以确认送达。单独回读成功也不能补齐这一项。 |
+| digest | 提示原样到达 | 目标会话有完整摘要匹配的提示。另一条改过文字的记录更早出现。 | E-LAND-01 | accepted | hook-record | host-effect-accepted | retain | 优先采用完整摘要匹配的记录，后面的发送返回判断无需执行。 |
+| identity | 宿主改写提示 | 没有完整摘要匹配，但一条目标提示保留了本次投递的许可标识。 | E-LAND-01 | accepted | hook-record-identity | host-effect-accepted | retain | 许可标识确认了送达。原文与实收文本的长度仍可不同。 |
+| failed | 发送前失败 | 没有匹配提示。发送调用在触及目标会话前失败，状态为 `failed-before-send`。 | E-LAND-02 E-LAND-03 | rejected-before-send | agent-declaration | host-effect-rejected | release-authorized | 该次尝试没有发出。先提交拒绝结局，再按原声明围栏清理。下一代仍须另行签发。 |
+| incomplete | 记录没读全 | 读取超出上限，没有独立成立的宿主回执，也没有显式解决。 | E-0603-01 E-0603-02 | 未写入 | 无回执 | delivery-prepared | 原声明不变 | 返回 `observation-query-incomplete`。没有追加结局，不能把查询失败当作已记录的不确定。 |
+
+**核对哪份回执？** 成功记录时，`status` 为 `recorded`。表中四列依次对应 `outcome.disposition`、`outcome.evidenceKind`、`target.phase`、`outcome.claimHandling`。查询失败一行描述原状态，工具没有返回这些成功字段。测试目标的阶段另带 `test-` 前缀。参见 `src/capabilities/delivery/service.ts#outcomeBody` 与 `src/contracts/schemas/entrypoints/wakeflow-record-delivery-outcome-result.schema.json`。
+
+**判定函数里也有一个容易读错的字段。** `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` 返回的 `accepted: true` 只表示允许记录本次判定。包括发送前失败和仍不确定在内，三种结局都能得到这个布尔值。送达看 `disposition`，实现验收再看[评审后的目标阶段](../10-end-to-end-business-flow/README.md#E-SEND-09)。
 
 ## 提示被宿主改了，还能认出来吗
 

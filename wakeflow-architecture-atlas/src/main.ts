@@ -6,6 +6,7 @@ import {parse as parseYaml} from "yaml";
 import type {DependencyExplorerHandle} from "./dependency-explorer";
 import "./styles.css";
 import {presentComparisons} from "./reading-examples";
+import {contractNames, flowBase, flowEntries, flowIndex} from "./guide-data";
 import {caseRoute, linkModuleCodes, mountCaseView, relationCard, relationsFor} from "./evidence-view";
 import "./exploration.css";
 import {icon, layerIllustration, topicIcons, type IconName} from "./atlas-visuals";
@@ -102,6 +103,7 @@ const scrim = requiredElement<HTMLElement>("nav-scrim");
 const directory = parseDocument(rawModules["../maps/README.md"] ?? "").body;
 const topics = directoryTopics(directory);
 const guide = guideSteps(directory);
+const simulations = flowIndex(directory);
 const documents = Object.entries(rawModules)
   .map(([modulePath, raw]) => createDocument(modulePath, raw))
   .sort(compareDocuments);
@@ -111,6 +113,7 @@ let currentDocument: FlowDocument | null = null;
 let selectModule: ((path: string) => void) | undefined;
 const maps = documents.filter(item => !item.id.startsWith("plans/"));
 const cases = maps.flatMap(item => readingCases(item.id, item.body));
+const flowScenarios = simulations.flatMap(flow=>flowEntries(flow, documentById.get(flow.pageId)?.body ?? ""));
 const favorites = bookmarkIds(storageRead("flow-atlas-stars"),documentById);
 let activeFilter = 0;
 let displayMode = storageRead("flow-atlas-view") === "list" ? "list" : "grid";
@@ -119,6 +122,11 @@ let renderGeneration = 0;
 let articleLinksBound = false;
 const activeDependencyExplorers = new Set<DependencyExplorerHandle>();
 const activeDiagramShells = new Set<DiagramShell>();
+const guidedPages = {
+  flows: {id:"README", label:"业务推演", glyph:"branch"},
+  tools: {id:"01-overall-architecture/review-evidence", label:"MCP 工具", glyph:"tool"},
+} as const;
+const toolNames = contractNames(documentById.get(guidedPages.tools.id)?.body ?? "");
 
 marked.setOptions({gfm: true, breaks: false});
 
@@ -190,6 +198,14 @@ function renderNavigation(): void {
   scenarios.href = "#/cases";
   scenarios.innerHTML = icon("branch",16) + "情境对照<small>" + cases.length + "</small>";
   navigation.append(scenarios);
+  for (const [key,guide] of Object.entries(guidedPages)) {
+    const entry = document.createElement("a");
+    entry.className = "case-entry";
+    entry.href = "#/" + key;
+    entry.innerHTML = icon(guide.glyph,16) + guide.label;
+    if (key==="flows") entry.innerHTML+="<small>"+flowScenarios.length+"</small>";
+    navigation.append(entry);
+  }
   const groups = new Map<string, FlowDocument[]>();
   for (const item of documents) {
     const group = groups.get(item.group) ?? [];
@@ -225,9 +241,9 @@ function renderNavigation(): void {
 function setActiveNavigation(id: string | null): void {
   document.body.classList.toggle("home", id === null);
   const route = id === "README" && decodeRoutePart(location.hash).endsWith("?anchor=跨专题阅读")
-    ? location.hash : id ? documentRoute(id) : location.hash.startsWith("#/cases") ? "#/cases" : "#/home";
+    ? location.hash : id ? documentRoute(id) : location.hash.split("/").slice(0,2).join("/") || "#/home";
   for (const anchor of document.querySelectorAll<HTMLAnchorElement>(".primary-nav a")) {
-    if (decodeRoutePart(anchor.hash) === decodeRoutePart(route)) anchor.setAttribute("aria-current", "page");
+    if (decodeRoutePart(anchor.hash) === decodeRoutePart(route === "#/delivery" ? "#/flows" : route)) anchor.setAttribute("aria-current", "page");
     else anchor.removeAttribute("aria-current");
   }
   docBar.hidden = id === null;
@@ -376,7 +392,7 @@ function renderHome(scenarios = false): void {
   if (scenarios) {
     document.title = "情境对照 · Wakeflow";
     mountCaseView(article,{
-      items:cases, selected:location.hash,
+      items:cases, selected:location.hash, simulations,
       resolve:(id,path) => documentById.get(resolveDocumentLink(id,path) ?? ""),
       search:() => openFinder("cases"), copy:copyCurrentLink,
     });
@@ -408,6 +424,10 @@ function renderHome(scenarios = false): void {
       </div>
       <div class="hero-art">${layerIllustration(documentRoute("02-file-review-index"))}</div>
     </section>
+    <nav class="guide-shortcuts" aria-label="交互查阅">
+      <a href="#/flows">${icon("branch",17)} 业务推演</a>
+      <a href="#/tools">${icon("tool",17)} MCP 工具</a>
+    </nav>
     <section class="topic-section" aria-labelledby="browse-heading">
       <div class="browse-header">
         <h2 id="browse-heading">浏览专题</h2>
@@ -625,6 +645,59 @@ async function renderDocument(item: FlowDocument): Promise<void> {
   renderMetadata(item);
   renderTableOfContents();
   rewriteArticleLinks(item);
+  const simulation = simulations.find(flow=>flow.pageId===item.id);
+  if (simulation || item.id===guidedPages.tools.id) {
+    const open = document.createElement("a");
+    open.className = "guide-shortcut";
+    open.href = simulation ? flowBase(simulation.key) : "#/tools";
+    open.innerHTML = icon(simulation ? "branch" : "tool",16);
+    open.append(simulation ? "推演 · " + simulation.label : "打开 MCP 工具");
+    open.insertAdjacentHTML("beforeend",icon("arrow",15));
+    article.querySelector("h1 + p")?.after(open);
+    for (const table of article.querySelectorAll<HTMLTableElement>("table")) {
+      const start=table.querySelector("th")?.textContent;
+      if (start!=="路线" && start!=="工具名") continue;
+      const wrap=table.parentElement!;
+      const section=document.createElement("details");
+      section.className="guide-table";
+      const caption=document.createElement("summary");
+      caption.textContent="展开原文对照表 · "+table.tBodies[0].rows.length+" 项";
+      const link=open.cloneNode(true);
+      wrap.before(link,section);
+      section.append(caption,wrap);
+    }
+  }
+  if (item.id==="README") {
+    const table = article.querySelector("#业务推演 + p + .table-scroll table");
+    const heading = table?.querySelector("th");
+    if (heading) heading.textContent="交互入口";
+    table?.querySelectorAll("tbody tr").forEach(row=>{
+      const cell = row.querySelector("td");
+      const flow = simulations.find(x=>x.key===cell?.textContent.trim());
+      if (!cell || !flow) return;
+      const link = document.createElement("a");
+      link.href=flowBase(flow.key);
+      link.setAttribute("aria-label","开始推演"+flow.label);
+      link.textContent="开始推演 ↗";
+      cell.replaceChildren(link);
+    });
+  }
+  // Preserve the ordinary Markdown tables for offline readers. The large
+  // operation index is also available as a role-filtered reader.
+  if (item.id === guidedPages.tools.id) {
+    for (const row of article.querySelectorAll<HTMLTableRowElement>("tbody tr")) {
+      const value = row.cells[0]?.querySelector("code")?.textContent ?? "";
+      if (!/^wakeflow_\w+$/u.test(value)) continue;
+      const original = row.cells[0].querySelector("a");
+      if (original) {
+        const link = document.createElement("a");
+        link.href = "#/tools/" + value;
+        link.textContent = "按操作查看 ↗";
+        link.className = "tool-row-link";
+        original.after(link);
+      }
+    }
+  }
   if (item.frontmatter.truthKind === "current-code" && !item.id.startsWith("plans/")) {
     for (const table of article.querySelectorAll(".node-table,.edge-table,.file-table")) linkModuleCodes(table);
   }
@@ -1556,34 +1629,50 @@ function renderSearch(): void {
   const query = searchInput.value.trim();
   const saved = [...favorites].reverse().map(id => documentById.get(id)!).filter(Boolean);
   const byCase = searchScope === "cases";
-  const entries: readonly (FlowDocument | ReadingCase)[] = byCase ? cases
+  const byFlow = searchScope === "flows";
+  const entries: readonly (FlowDocument | ReadingCase | typeof flowScenarios[number])[] = byFlow ? flowScenarios : byCase ? cases
     : searchScope === "saved" ? saved : searchScope === "all" ? documents : maps;
-  searchInput.placeholder = byCase ? "搜索情境、条件或返回字段" : "搜索专题、文件、符号或证据编号";
+  searchInput.placeholder = byFlow ? "搜索推演、错误码或步骤编号" : byCase ? "搜索情境、条件或返回字段" : "搜索专题、文件、符号或证据编号";
   const matches = query ? rankedMatches(entries,query) : searchScope === "maps"
     ? [...topics.map(t => documentById.get(t.id)!).filter(Boolean), ...maps.filter(m => !topics.some(t => t.id === m.id))]
     : entries;
   for (const button of finder.querySelectorAll<HTMLButtonElement>("[data-search-scope]")) {
     button.setAttribute("aria-pressed",String(button.dataset.searchScope === searchScope));
   }
-  requiredElement("search-count").textContent = matches.length + (byCase ? " 个" : " 篇");
+  const tools = searchScope==="maps" && /^wakeflow_\w+$/iu.test(query)
+    ? toolNames.filter(name=>name.includes(query.toLowerCase())) : [];
+  requiredElement("search-count").textContent = (matches.length+tools.length) + (byFlow || byCase || tools.length ? " 项" : " 篇");
   searchResults.replaceChildren();
-  if (!matches.length) {
+  for (const [index,name] of tools.entries()) {
+    const link=document.createElement("a");
+    link.href="#/tools/"+name;
+    link.id="found-"+index;
+    link.setAttribute("role","option");
+    link.innerHTML=icon("tool",17)+"<div><strong></strong><small>工具合同 · 操作、角色与登记位置</small></div>"+icon("arrow",16);
+    link.querySelector("strong")!.textContent=name;
+    link.onclick=()=>finder.close();
+    link.onpointermove=()=>chooseResult(index,false);
+    searchResults.append(link);
+  }
+  if (!matches.length && !tools.length) {
     const empty = document.createElement("p");
     empty.className = "search-empty";
     empty.textContent = searchScope === "saved" && !saved.length
       ? "还没有收藏。在文档标题上方点书签即可收藏。"
-      : byCase ? "没有匹配的情境，试试关键词或切换到当前图谱。" : "没有匹配的文档，试试专题名或文件名。";
+      : byCase || byFlow ? "没有匹配的情境，试试关键词或切换到当前图谱。" : "没有匹配的文档，试试专题名或文件名。";
     searchResults.append(empty);
   }
-  matches.forEach((item,index) => {
+  matches.forEach((item,position) => {
+    const index = position + tools.length;
     const link = document.createElement("a");
     const edge = query.match(/^E-[A-Z0-9]+-\d{2}$/iu)?.[0].toUpperCase();
-    const anchor = "anchor" in item ? item.anchor : edge && containsEdge(item.body,edge) ? edge : "";
-    link.href = "anchor" in item ? caseRoute(item) :
+    const anchor = "anchor" in item ? item.anchor : "body" in item && edge && containsEdge(item.body,edge) ? edge : "";
+    link.href = "flowUrl" in item ? item.flowUrl + (edge && item.steps.includes(edge) ? "/"+edge : "")
+      : "anchor" in item ? caseRoute(item) :
       documentRoute(item.id) + (anchor ? "?anchor=" + encodeURIComponent(anchor) : "");
     link.setAttribute("role","option");
     link.id = "found-" + index;
-    link.innerHTML = icon(byCase ? "branch" : favorites.has(item.id) ? "bookmark" : "page",17) + "<div><strong></strong><small></small></div>" + icon("arrow",16);
+    link.innerHTML = icon(byFlow || byCase ? "branch" : favorites.has(item.id) ? "bookmark" : "page",17) + "<div><strong></strong><small></small></div>" + icon("arrow",16);
     link.querySelector("strong")!.textContent = item.title;
     link.querySelector("small")!.textContent = "context" in item ? item.context : item.relativePath;
     link.onclick = () => {
@@ -1626,6 +1715,36 @@ async function renderRoute(force = false): Promise<void> {
   closeContext();
   const route = location.hash || "#/home";
   const prefix = "#/doc/";
+  const key = route.split("/")[1];
+  if (key==="delivery" || key==="flows" || key==="tools") {
+    const guide = key==="tools" ? guidedPages.tools : guidedPages.flows;
+    const chosen = key==="delivery" ? "delivery" : route.split("/")[2];
+    const flow = key==="tools" ? undefined : simulations.find(item=>item.key===chosen) ?? simulations[0];
+    const page = documentById.get(flow?.pageId ?? guide.id)!;
+    const generation = ++renderGeneration;
+    destroyDiagramViews();
+    currentDocument=null;
+    setActiveNavigation(null);
+    document.title = (flow ? flow.label + "推演" : guide.label)+" · Wakeflow";
+    article.replaceChildren();
+    try {
+      const {mountTrace,mountToolGuide} = await import("./field-guide");
+      if (generation!==renderGeneration) return;
+      const options = {page,simulations,copy:copyCurrentLink,resolve:(path:string)=>resolveDocumentLink(page.id,path)};
+      if (flow) await mountTrace(article,{...options,count:flowScenarios.length,search:()=>openFinder("flows")},flow,()=>generation===renderGeneration);
+      else mountToolGuide(article,options);
+      if (generation!==renderGeneration) return;
+    } catch {
+      if (generation!==renderGeneration) return;
+      const fallback = document.createElement("a");
+      fallback.href = documentRoute(page.id);
+      fallback.textContent = "未能加载交互视图，继续阅读专题原文";
+      article.replaceChildren(fallback);
+    }
+    mainContent.focus({preventScroll:true});
+    window.scrollTo({top:0,behavior:"instant"});
+    return;
+  }
   if (!route.startsWith(prefix)) {
     renderHome(route.startsWith("#/cases"));
     return;

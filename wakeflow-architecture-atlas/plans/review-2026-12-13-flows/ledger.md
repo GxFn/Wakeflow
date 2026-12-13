@@ -9,7 +9,7 @@
 | 快速需求 | [四步调用](../../maps/10-end-to-end-business-flow/runtime-call-flow.md) | 四步的成功回执、同键重放与部分停止 | 已重审 · 4 种情境 |
 | 规划重试 | [设计原则](../../maps/00-design-principles.md) | 同键查重与新键修订 | 已重审 · 4 种情境 |
 | 消息投递 | [落地判定](../../maps/06-implementation-delivery-review/runtime-call-flow.md) | 保留七种条件和原深链接 | 沿用 |
-| 投递换代 | [换代与重新准备](../../maps/06-implementation-delivery-review/state-and-recovery.md) | 代数上限和绑定 | 待审 |
+| 投递换代 | [换代与重新准备](../../maps/06-implementation-delivery-review/state-and-recovery.md) | 代数上限和绑定 | 已重审 · 3 种情境 |
 | 完成取证 | [工作会话](../../maps/07-review-rework-completion/callback-trust-and-review.md) | 接替链、替换与完成时间 | 待审 |
 | 实现评审 | [接受后续步](../../maps/10-end-to-end-business-flow/quick-and-follow-up.md) | 决定与下一步的独立结果 | 待审 |
 | 测试重做 | [测试决定](../../maps/08-real-environment-testing/runtime-call-flow.md) | 完成、静默与次数 | 待审 |

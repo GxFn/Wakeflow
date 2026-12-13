@@ -1,5 +1,5 @@
 import {test} from "node:test";
-import {readContracts, filterTools, contractNames, readRoutes, traceState, paneIndex, schemaGroups, toolPanes} from "../src/guide-data.ts";
+import {readContracts, filterTools, contractNames, flowBase, flowEntries, flowIndex, readFlow, readRoutes, traceState, paneIndex, schemaGroups, toolPanes} from "../src/guide-data.ts";
 import {deepEqual, equal} from "node:assert/strict";
 import {bookmarkIds, directoryTopics, rankedMatches, guideSteps, containsEdge, readingFrame, readingCases, caseAnchor, readRelations} from "../src/reader-state.ts";
 
@@ -176,6 +176,42 @@ test("未知路线和重复比较对象回到合法选项", () => {
   equal(selection.active.id,"a");
   equal(selection.comparison.id,"b");
   equal(selection.pane,0);
+});
+
+test("流程索引按正文顺序关联原文与工具，保留投递旧链接", () => {
+  const index=[
+    "| 推演键 | 流程与原文 | 关联工具 | 操作或视角 | 条件选段 | 结果选段 |",
+    "| --- | --- | --- | --- | --- | --- |",
+    "| demo | [对照](01-start/first.md) | `wakeflow_one` | `apply`、`retry` | 查重 | 回执 |",
+    "| delivery | [投递](02-send/second.md) | `wakeflow_two` | 首次 | 声明 | 结果 |",
+  ].join("\n");
+  const flows=flowIndex(index);
+  deepEqual(flows[0],{key:"demo",label:"对照",pageId:"01-start/first",tool:"wakeflow_one",operations:["apply","retry"],condition:"查重",result:"回执"});
+  deepEqual(flows.map(x=>flowBase(x.key)),["#/flows/demo","#/delivery"]);
+  deepEqual(flowIndex("```md\n"+index+"\n```"),[]);
+});
+
+test("同一关系可随情境有不同说明，切换情境不会借用其他路线的步骤", () => {
+  const body=[
+    "## 推演 · 如何对照？","","固定 `a`。","",
+    "| 路线 | 推演情境 | 已知条件 | 依次判定 | 结果 | 次数 | 修订 | 范围 | 最后确认 |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| first | 首次 | 首次提交 | E-X-01·没有记录 E-X-02·保存 | 成功 | 1 | 1 | 单仓 | 写入 |",
+    "| again | 重放 | 同键提交 | E-X-01·找到记录 | 重放 | 0 | 1 | 单仓 | 沿用 |",
+  ].join("\n");
+  const {title,introduction,fields,items}=readFlow(body);
+  equal(title,"如何对照？");
+  equal(introduction,"固定 a。");
+  deepEqual(fields,["结果","次数","修订","范围"]);
+  const route=traceState(items,"#/flows/demo/again/E-X-02?against=first&proof=result");
+  equal(route.step,"E-X-01");
+  equal(route.active.labels[route.step],"找到记录");
+  equal(route.comparison.labels[route.step],"没有记录");
+  equal(route.pane,3);
+  equal(traceState(items,"#/flows/demo/first/E-X-01?against=again&proof=claim").step,"E-X-01");
+  const entries=flowEntries({key:"demo",label:"查重",tool:"wakeflow_one",pageId:"demo",operations:["apply"],condition:"检查",result:"结果"},body);
+  equal(rankedMatches(entries,"查重 找到记录")[0].flowUrl,"#/flows/demo/again");
+  deepEqual(rankedMatches(entries,"E-X-02").map(s=>s.title),["查重 · 首次"]);
 });
 
 test("按明确的操作值选择合同分支，不凭名称相似或读者标签猜测", () => {

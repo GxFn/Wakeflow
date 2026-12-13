@@ -1,0 +1,258 @@
+{
+  "baseline": "095d1466",
+  "fingerprint": "sha256:09032e8eaecc4194b929874b24c36ee2f86b3699eccd616c87c0163b853590e2",
+  "slices": {
+    "E-REDO-01": [
+      {
+        "file": "src/capabilities/result-review/decide.ts",
+        "symbol": "testDecisionRouteBlockers",
+        "start": 848,
+        "lines": [
+          "  switch (request.decision) {",
+          "    case \"accept\": {",
+          "      const blockers: string[] = [];",
+          "      const verdict = deriveUnionVerdict(view.steps);",
+          "      if (verdict !== \"pass\") blockers.push(`verdict:${verdict}`);",
+          "      for (const stepId of undecidedStepIds(view.steps)) blockers.push(`step-unreported:${stepId}`);",
+          "      if (view.targetCompletion.status !== \"confirmed\") blockers.push(\"target-completion-pending\");",
+          "      return blockers;",
+          "    }"
+        ]
+      }
+    ],
+    "E-REDO-02": [
+      {
+        "file": "src/capabilities/result-review/decide.ts",
+        "symbol": "redoWaits",
+        "start": 672,
+        "lines": [
+          "function redoWaits(",
+          "  view: Readonly<TestAdmissionView>,",
+          "  pending: readonly Readonly<StepView>[],",
+          "): boolean {",
+          "  return (",
+          "    pending.length === 0 && view.targetCompletion.status === \"pending\" && !view.completionQuiet",
+          "  );",
+          "}"
+        ]
+      }
+    ],
+    "E-REDO-03": [
+      {
+        "file": "src/capabilities/result-review/decide.ts",
+        "symbol": "deriveCompletionQuiet",
+        "start": 325,
+        "lines": [
+          "export function deriveCompletionQuiet(",
+          "  records: readonly Readonly<SessionRecordView>[],",
+          "  reportedAt: UtcInstant,",
+          "  now: UtcInstant,",
+          "): boolean {",
+          "  const latest = Math.max(",
+          "    Date.parse(reportedAt),",
+          "    ...records.map((entry) => Date.parse(entry.recordedAt)),",
+          "  );",
+          "  return Date.parse(now) - latest >= WINDOW_STALL_QUIET_MILLISECONDS;",
+          "}"
+        ]
+      }
+    ],
+    "E-REDO-04": [
+      {
+        "file": "src/capabilities/result-review/decide.ts",
+        "symbol": "redoWaits",
+        "start": 672,
+        "lines": [
+          "function redoWaits(",
+          "  view: Readonly<TestAdmissionView>,",
+          "  pending: readonly Readonly<StepView>[],",
+          "): boolean {",
+          "  return (",
+          "    pending.length === 0 && view.targetCompletion.status === \"pending\" && !view.completionQuiet",
+          "  );",
+          "}"
+        ]
+      }
+    ],
+    "E-REDO-05": [
+      {
+        "file": "src/capabilities/result-review/decide.ts",
+        "symbol": "rerunBlockers",
+        "start": 711,
+        "lines": [
+          "  const blockers: string[] = [];",
+          "  const failed = failedViews(view.steps);",
+          "  const pending = pendingViews(view.steps);",
+          "  const work = rerunWork(view, pending);",
+          "  if (redoWaits(view, pending)) blockers.push(\"target-completion-pending\");",
+          "  else if (work.length === 0) blockers.push(\"no-pending-step\");",
+          "  if (view.attemptCount >= view.maxAttempts) blockers.push(`attempt-capacity:${view.attemptCount}`);"
+        ]
+      }
+    ],
+    "E-REDO-06": [
+      {
+        "file": "src/capabilities/result-review/decide.ts",
+        "symbol": "rerunWork",
+        "start": 657,
+        "lines": [
+          "function rerunWork(",
+          "  view: Readonly<TestAdmissionView>,",
+          "  pending: readonly Readonly<StepView>[],",
+          "): readonly string[] {",
+          "  if (pending.length > 0 || view.targetCompletion.status === \"confirmed\") {",
+          "    return pending.map((step) => step.stepId);",
+          "  }",
+          "  return view.attemptStepIds ?? view.steps.map((step) => step.stepId);",
+          "}"
+        ]
+      }
+    ],
+    "quiet": [
+      {
+        "file": "tests/capabilities/result-review/completion-redo.test.ts",
+        "symbol": "inspectFixtureReview",
+        "start": 132,
+        "lines": [
+          "    const quiet = await inspectFixtureReview(fixture, fixture.testTargetTaskId, {",
+          "      clock: () => at(\"14:11:00\"),",
+          "    });",
+          "    equal(quiet.reviewUnit.targetCompletion.status, \"pending\");",
+          "    deepEqual(plain(quiet.reviewUnit.allowedDecisions), [\"request-another-attempt\", \"escalate\"]);"
+        ]
+      },
+      {
+        "file": "tests/capabilities/result-review/decide.test.ts",
+        "symbol": "deriveTestDecisionBlockers",
+        "start": 1031,
+        "lines": [
+          "    deepEqual(deriveTestAllowedDecisions(view), [\"request-another-attempt\", \"escalate\"]);",
+          "    deepEqual(rerun([\"ts-2\"], view), []);",
+          "    deepEqual(rerun([\"ts-1\", \"ts-2\"], view), [\"step-scope:ts-1\"]);",
+          "    deepEqual(rerun([\"ts-1\"], view), [\"step-scope:ts-1\", \"step-uncovered:ts-2\"]);"
+        ]
+      }
+    ],
+    "early": [
+      {
+        "file": "tests/capabilities/result-review/completion-redo.test.ts",
+        "symbol": "inspectFixtureReview",
+        "start": 109,
+        "lines": [
+          "    const early = await inspectFixtureReview(fixture, fixture.testTargetTaskId, {",
+          "      clock: () => at(\"14:05:00\"),",
+          "    });",
+          "    equal(early.reviewUnit.targetCompletion.status, \"pending\");",
+          "    deepEqual(plain(early.reviewUnit.allowedDecisions), [\"escalate\"]);"
+        ]
+      }
+    ],
+    "replaced": [
+      {
+        "file": "tests/capabilities/result-review/completion-redo.test.ts",
+        "symbol": "inspectFixtureReview",
+        "start": 138,
+        "lines": [
+          "    const replaced = await replaceTestWindow(fixture, \"14\", \"15\");",
+          "    const inspection = await inspectFixtureReview(fixture, fixture.testTargetTaskId, {",
+          "      clock: () => at(\"14:20:00\"),",
+          "    });",
+          "    equal(inspection.reviewUnit.targetCompletion.status, \"session-replaced\");",
+          "    deepEqual(plain(inspection.reviewUnit.allowedDecisions), [",
+          "      \"request-another-attempt\",",
+          "      \"escalate\",",
+          "    ]);",
+          "    // Controller 要点名的步骤就在结果里：这次尝试的工作集。",
+          "    deepEqual(plain(inspection.reviewUnit.attemptScope), { ordinal: 2, stepIds: [second] });"
+        ]
+      }
+    ],
+    "full": [
+      {
+        "file": "tests/capabilities/result-review/completion-redo.test.ts",
+        "symbol": "inspectFixtureReview",
+        "start": 304,
+        "lines": [
+          "    const inspection = await inspectFixtureReview(fixture, fixture.testTargetTaskId, {",
+          "      clock: () => at(\"13:20:00\"),",
+          "    });",
+          "    equal(inspection.reviewUnit.targetCompletion.status, \"session-replaced\");",
+          "    deepEqual(plain(inspection.reviewUnit.allowedDecisions), [\"escalate\"]);",
+          "    deepEqual(plain(inspection.reviewUnit.attemptScope), { ordinal: 1, stepIds: null });"
+        ]
+      }
+    ],
+    "confirmed": [
+      {
+        "file": "tests/capabilities/result-review/completion-redo.test.ts",
+        "symbol": "decideTest",
+        "start": 199,
+        "lines": [
+          "    await landFixtureTargetCompletion(fixture, replaced, at(\"15:02:00\"));",
+          "    const again = await inspectFixtureReview(fixture, fixture.testTargetTaskId, {",
+          "      clock: () => at(\"15:03:00\"),",
+          "    });",
+          "    equal(again.reviewUnit.targetCompletion.status, \"confirmed\");",
+          "    equal(allows(again.reviewUnit, \"accept\"), true);",
+          "    const accepted = await decideTest(",
+          "      fixtureTestDecisionRequest(fixture, again, imported3.event.streamRevision, \"redo-accept-3\"),",
+          "      \"15:05:00\",",
+          "      6,",
+          "    );",
+          "    equal(accepted.status, \"committed\");",
+          "    equal(accepted.target.phase, \"test-accepted\");",
+          "    equal(accepted.target.attemptCount, 3);"
+        ]
+      },
+      {
+        "file": "tests/capabilities/result-review/decide.test.ts",
+        "symbol": "deriveTestAllowedDecisions",
+        "start": 1040,
+        "lines": [
+          "  // 完成记录确认之后照旧：没有要再跑的步骤，点名已通过的步骤是 step-scope。",
+          "  const confirmed = admission(scoped, { attemptStepIds: [\"ts-2\"], attemptCount: 2 });",
+          "  deepEqual(rerun([\"ts-2\"], confirmed), [\"no-pending-step\", \"step-scope:ts-2\"]);",
+          "  deepEqual(deriveTestAllowedDecisions(confirmed), [\"accept\", \"escalate\"]);"
+        ]
+      }
+    ],
+    "guard": [
+      {
+        "file": "src/capabilities/result-review/decide.ts",
+        "symbol": "rerunBlockers",
+        "start": 711,
+        "lines": [
+          "  const blockers: string[] = [];",
+          "  const failed = failedViews(view.steps);",
+          "  const pending = pendingViews(view.steps);",
+          "  const work = rerunWork(view, pending);",
+          "  if (redoWaits(view, pending)) blockers.push(\"target-completion-pending\");",
+          "  else if (work.length === 0) blockers.push(\"no-pending-step\");",
+          "  if (view.attemptCount >= view.maxAttempts) blockers.push(`attempt-capacity:${view.attemptCount}`);"
+        ]
+      }
+    ],
+    "result": [
+      {
+        "file": "src/capabilities/result-review/decide.ts",
+        "symbol": "deriveTestAllowedDecisions",
+        "start": 887,
+        "lines": [
+          "export function deriveTestAllowedDecisions(",
+          "  view: Readonly<TestAdmissionView>,",
+          "): readonly TestDecisionType[] {",
+          "  const decisions: TestDecisionType[] = [",
+          "    \"accept\",",
+          "    \"request-another-attempt\",",
+          "    \"blocked\",",
+          "    \"escalate\",",
+          "  ];",
+          "  return Object.freeze(",
+          "    decisions.filter((decision) => deriveTestDecisionBlockers({ decision }, view).length === 0),",
+          "  );",
+          "}"
+        ]
+      }
+    ]
+  }
+}

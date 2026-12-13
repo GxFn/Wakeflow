@@ -13,6 +13,22 @@
 | [核心对象](00-core-objects.md) | 从结果反查原始要求 |
 | [设计原则](00-design-principles.md) | 为什么送达不等于验收 |
 
+## 业务推演
+
+选一条路径，改变一个条件。每个流程都有自己的对照字段、源码选段和测试依据。九个流程共 44 种情境，分别来自独立的代码路径和测试夹具。快速需求采用单仓库样例，测试重做另用有独立测试合同的工作。
+
+| 推演键 | 流程与原文 | 关联工具 | 操作或视角 | 条件选段 | 结果选段 |
+| --- | --- | --- | --- | --- | --- |
+| quick | [快速需求](10-end-to-end-business-flow/runtime-call-flow.md) | `wakeflow_quick_demand` | `apply` | 停止条件 | 回执构造 |
+| plan | [规划重试](00-design-principles.md) | `wakeflow_plan_target_task` | `实现目标` | 查重顺序 | 提交回执 |
+| delivery | [消息投递](06-implementation-delivery-review/runtime-call-flow.md) | `wakeflow_record_delivery_outcome` | `首次记录` | 声明处理 | 返回字段 |
+| rearm | [投递换代](06-implementation-delivery-review/state-and-recovery.md) | `wakeflow_rearm_delivery` | `目标` | 代际约束 | 许可签发 |
+| completion | [完成取证](07-review-rework-completion/callback-trust-and-review.md) | `wakeflow_inspect_target_result_review` | `full` | 汇集会话 | 完成判定 |
+| review | [实现评审](10-end-to-end-business-flow/quick-and-follow-up.md) | `wakeflow_record_implementation_review_decision` | `thenPlan`、`thenComplete` | 拒绝边界 | 调用顺序 |
+| test | [测试重做](08-real-environment-testing/runtime-call-flow.md) | `wakeflow_record_test_review_decision` | `request-another-attempt`、`accept` | 重做约束 | 可选决定 |
+| evidence | [证据恢复](14-evidence/runtime-call-flow.md) | `wakeflow_record_evidence` | `recover` | 基线比较 | 发布收尾 |
+| archive | [归档续接](10-end-to-end-business-flow/state-and-recovery.md) | `wakeflow_continue_demand` | `continue` | 续接条件 | 终态收尾 |
+
 ## 带着问题查
 
 从[投递推演](06-implementation-delivery-review/runtime-call-flow.md#跟着-alpha-判断一次投递)切换七种输入，比较落地证据、目标阶段和工作声明。若要了解某个窗口可以做什么，从[工具目录](01-overall-architecture/review-evidence.md#换一个窗口能看到哪些工具)按窗口角色和具体操作查看。

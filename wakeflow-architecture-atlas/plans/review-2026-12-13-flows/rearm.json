@@ -1,0 +1,191 @@
+{
+  "baseline": "095d1466",
+  "fingerprint": "sha256:374b0a64ca7fb5b553ca08699eefdf6ddbfc1c04257138801e8831756f78a732",
+  "slices": {
+    "E-REARM-01": [
+      {
+        "file": "src/capabilities/delivery/decide.ts",
+        "symbol": "deriveRearmBlockers",
+        "start": 229,
+        "lines": [
+          "export function deriveRearmBlockers(target: Readonly<RearmTargetView>): readonly string[] {",
+          "  if (!wakeflowRearmablePhase(target.phase)) {",
+          "    return Object.freeze([`target-phase:${target.phase}`]);",
+          "  }",
+          "  if (target.generation > DELIVERY_REARM_LIMIT)",
+          "    return Object.freeze([`rearm-limit:${target.generation}`]);",
+          "  return Object.freeze([]);",
+          "}"
+        ]
+      }
+    ],
+    "E-REARM-02": [
+      {
+        "file": "src/capabilities/delivery/service.ts",
+        "symbol": "decideRearm",
+        "start": 2081,
+        "lines": [
+          "  const target = deliveryTargetOf(context, input.deliveryId);",
+          "  const blockers = deriveRearmBlockers({",
+          "    phase: target.phase,",
+          "    generation: target.currentDelivery.generation,",
+          "  });",
+          "  if (blockers.length > 0) rejectWith(blockers, \"$request.deliveryId\");",
+          "  if (!(\"outcome\" in target.currentDelivery)) {",
+          "    fail(\"precondition-failed\", \"outcome-missing\", \"$request.deliveryId\");",
+          "  }",
+          "  const currentOutcome: Readonly<DemandDeliveryOutcomeSummary> = target.currentDelivery.outcome;",
+          "  const current: Readonly<DemandCurrentDeliveryBase> = target.currentDelivery;",
+          "  const envelope = await loadEnvelope(context, input.deliveryId);",
+          "  const route = await loadRoute(context, envelope.route.windowId);"
+        ]
+      }
+    ],
+    "E-REARM-03": [
+      {
+        "file": "src/capabilities/delivery/service.ts",
+        "symbol": "decideRearm",
+        "start": 2092,
+        "lines": [
+          "  const envelope = await loadEnvelope(context, input.deliveryId);",
+          "  const route = await loadRoute(context, envelope.route.windowId);",
+          "  // 与 prepare 同一前置：换代也是发出许可，取声明之前先核对本宿主资产（W16）。",
+          "  await assertHostAssetsCurrent(context, route, \"$request.deliveryId\");",
+          "  if (route.binding.bindingId !== envelope.route.bindingId) {",
+          "    fail(\"precondition-failed\", \"binding-changed\", \"$request.deliveryId\");",
+          "  }"
+        ]
+      }
+    ],
+    "E-REARM-04": [
+      {
+        "file": "src/capabilities/delivery/service.ts",
+        "symbol": "decideRearm",
+        "start": 2100,
+        "lines": [
+          "  await assertWindowNotSwitched(context, route, \"$request.deliveryId\");",
+          "  const demandId = context.authority.loaded.identity.demandId;",
+          "  const claimId = deriveWorkClaimId(\"rearm-delivery\", demandId, binding.idempotencyKey);",
+          "  const now = nowFrom(context.execution);",
+          "  const generation = current.generation + 1;",
+          "  const taken = await takeClaim(",
+          "    context,",
+          "    route,",
+          "    { demandId, targetTaskId: target.targetTaskId, deliveryId: envelope.deliveryId, generation },",
+          "    claimId,",
+          "    now,",
+          "  );"
+        ]
+      }
+    ],
+    "same": [
+      {
+        "file": "tests/capabilities/delivery/service.test.ts",
+        "symbol": "rearm",
+        "start": 660,
+        "lines": [
+          "    for (const generation of [2, 3, 4]) {",
+          "      const rearmed = await rearm(",
+          "        fixture,",
+          "        prepared.delivery.deliveryId,",
+          "        `fixture-rearm-${generation}`,",
+          "        streamRevision,",
+          "      );",
+          "      equal(rearmed.status, \"rearmed\");",
+          "      equal(rearmed.rearm.previousGeneration, generation - 1);",
+          "      equal(rearmed.rearm.generation, generation);",
+          "      equal(rearmed.delivery.deliveryId, prepared.delivery.deliveryId);",
+          "      equal(rearmed.delivery.generation, generation);",
+          "      equal(rearmed.rearm.kind, \"target\");",
+          "      equal(rearmed.permit.prompt, prepared.permit.prompt);",
+          "      equal(rearmed.permit.promptRef, prepared.permit.promptRef);",
+          "      equal(rearmed.permit.promptDigest, prepared.permit.promptDigest);"
+        ]
+      }
+    ],
+    "limit": [
+      {
+        "file": "tests/capabilities/delivery/service.test.ts",
+        "symbol": "rearm",
+        "start": 733,
+        "lines": [
+          "    await rejects(",
+          "      rearm(fixture, prepared.delivery.deliveryId, \"fixture-rearm-5\", streamRevision),",
+          "      rejectedWith(\"rearm-limit\"),",
+          "    );",
+          "    const reprepared = await prepareFixtureDelivery(fixture, {",
+          "      idempotencyKey: \"fixture-prepare-again\",",
+          "      expectedStreamRevision: streamRevision,",
+          "    });",
+          "    equal(reprepared.status, \"committed\");",
+          "    equal(reprepared.delivery.deliveryId === prepared.delivery.deliveryId, false);",
+          "    equal(reprepared.delivery.generation, 1);",
+          "    equal(reprepared.delivery.phase, \"delivery-prepared\");"
+        ]
+      }
+    ],
+    "changed": [
+      {
+        "file": "tests/capabilities/delivery/service.test.ts",
+        "symbol": "rearm",
+        "start": 105,
+        "lines": [
+          "    // 旧信封绑定的是被替换掉的绑定：rearm 拒绝，而且不消耗代际。",
+          "    await rejects(",
+          "      rearm(fixture, prepared.delivery.deliveryId, \"fixture-rearm-after-replace\", revision),",
+          "      rejectedWith(\"binding-changed\"),",
+          "    );",
+          "    // 此前这里拒绝 rearm-available:1——目标既不能重签也不能重新准备。",
+          "    const reprepared = await prepareFixtureDelivery(fixture, {",
+          "      idempotencyKey: \"fixture-prepare-after-replace\",",
+          "      expectedStreamRevision: revision,",
+          "    });",
+          "    equal(reprepared.status, \"committed\");",
+          "    notEqual(reprepared.delivery.deliveryId, prepared.delivery.deliveryId);",
+          "    equal(reprepared.delivery.generation, 1);",
+          "    equal(reprepared.delivery.phase, \"delivery-prepared\");"
+        ]
+      }
+    ],
+    "guard": [
+      {
+        "file": "src/governance/delivery/delivery-rearm.ts",
+        "symbol": "parseDeliveryRearm",
+        "start": 105,
+        "lines": [
+          "  if (",
+          "    basis.generation !== basis.previousGeneration + 1 ||",
+          "    basis.generation > DELIVERY_REARM_LIMIT + 1",
+          "  ) {",
+          "    fail(\"relation\", \"$/generation\");",
+          "  }",
+          "  if (basis.fence.claimId === basis.previousFence.claimId) fail(\"relation\", \"$/fence/claimId\");",
+          "  const rearmDigest = wire.rearmDigest;",
+          "  if (computeCanonicalJsonSha256Digest(basis) !== rearmDigest) fail(\"digest\", \"$/rearmDigest\");",
+          "  return Object.freeze({ ...basis, rearmDigest });"
+        ]
+      }
+    ],
+    "result": [
+      {
+        "file": "src/capabilities/delivery/service.ts",
+        "symbol": "REARM_DELIVERY_SPEC",
+        "start": 2152,
+        "lines": [
+          "  kind: \"WakeflowRearmDeliveryResult\",",
+          "  schemaVersion: WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION,",
+          "  committedStatus: \"rearmed\",",
+          "  eventTypes: [\"delivery.delivery-rearmed\", \"result.callback-reissued\"],",
+          "  input: (request) => Object.freeze({ deliveryId: request.deliveryId }),",
+          "  decide: decideRearm,",
+          "  committed: async (context, pending, commit) => {",
+          "    if (pending.kind === \"callback\") return pending.permit;",
+          "    const { envelope, route, taken, generation, now } = pending;",
+          "    await settleClaim(context, taken);",
+          "    return issuedPermit(envelope, route, generation, taken.claim, now, commit);",
+          "  },"
+        ]
+      }
+    ]
+  }
+}

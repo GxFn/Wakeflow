@@ -22,6 +22,7 @@ export interface RouteCase {
   name: string;
   input: string;
   steps: string[];
+  labels: Record<string,string>;
   fields: string[];
   result: string;
 }
@@ -39,12 +40,71 @@ function table(body: string, columns: string) {
 const plain = (cell: Tokens.TableCell) => cell.text.replaceAll("`","").trim();
 const link = (cell: Tokens.TableCell) => cell.tokens.find(t => t.type === "link") as Tokens.Link | undefined;
 
-export function readRoutes(body: string): RouteCase[] {
-  const rows = table(body,"路线|投递情境|这次读到什么|依次判定|投递结局|依据种类|目标阶段|声明处置|可以确认的最后一步");
-  return rows.map(row => {
-    const [id,name,input,path,outcome,basis,phase,claim,result] = row.map(plain);
-    return {id,name,input,steps:path.split(/\s+/u),fields:[outcome,basis,phase,claim],result};
+export interface FlowGuide {
+  key: string;
+  label: string;
+  pageId: string;
+  tool: string;
+  operations: string[];
+  condition: string;
+  result: string;
+}
+
+export function flowIndex(body: string): FlowGuide[] {
+  return table(body,"推演键|流程与原文|关联工具|操作或视角|条件选段|结果选段").flatMap(row=>{
+    const topic=link(row[1]);
+    if (!topic) return [];
+    return [{key:plain(row[0]), label:topic.text, pageId:topic.href.replace(/\.md$/u,""),
+      tool:plain(row[2]), operations:plain(row[3]).split("、"), condition:plain(row[4]), result:plain(row[5])}];
   });
+}
+
+export function flowBase(key: string): string {
+  return key==="delivery" ? "#/delivery" : "#/flows/"+key;
+}
+
+export function readFlow(body:string) {
+  let title="", introduction="";
+  for (const token of marked.lexer(body)) {
+    if (token.type==="heading" && token.depth===2) {
+      title=token.text.replace(/^推演 · /u,"");
+      introduction="";
+    }
+    if (token.type==="paragraph") introduction=token.text.replaceAll("`","");
+    if (token.type!=="table") continue;
+    const candidate = token as Tokens.Table;
+    const headers=candidate.header.map(plain);
+    if (headers[0]!=="路线" || headers[3]!=="依次判定" || headers.length!==9) continue;
+    const delivery=headers[1]==="投递情境";
+    if (!delivery && headers[1]!=="推演情境") continue;
+    const items: RouteCase[]=candidate.rows.map(row=>{
+      const [id,name,input,path,...values]=row.map(plain);
+      const labels:Record<string,string>={};
+      const steps=path.split(/\s+/u).map(part=>{
+        const [key,label]=part.split("·",2);
+        if (label) labels[key]=label;
+        return key;
+      });
+      return {id,name,input,steps,labels,fields:values.slice(0,4),result:values[4]};
+    });
+    return {title, introduction, items, fields:delivery
+      ? ["outcome.disposition","outcome.evidenceKind","target.phase","outcome.claimHandling"]
+      : headers.slice(4,8)};
+  }
+  return {title:"",introduction:"",items:[],fields:[]};
+}
+
+export const readRoutes = (body:string) => readFlow(body).items;
+
+export function flowEntries(flow:FlowGuide,body:string) {
+  const {fields,items}=readFlow(body);
+  return items.map(item=>({
+    id:flow.key+"/"+item.id, group:"flows", title:flow.label+" · "+item.name,
+    flowUrl:flowBase(flow.key)+"/"+item.id, steps:item.steps,
+    context:item.fields[0]+"　"+item.input,
+    searchText:[flow.label,flow.tool,item.name,item.input,item.result,...fields,...item.fields,
+      ...item.steps,...Object.values(item.labels)].join(" ").toLocaleLowerCase("zh-CN"),
+  }));
 }
 
 export function readContracts(body: string) {
@@ -92,12 +152,12 @@ export function paneIndex(names: readonly string[], selected: string|null): numb
 
 export function traceState(samples: RouteCase[], hash: string) {
   const [route, query] = hash.split("?");
-  const [, , id, step] = route.split("/");
+  const [id,step] = route.split("/").slice(route.startsWith("#/flows/") ? 3 : 2);
   const params = new URLSearchParams(query);
   const active = samples.find(item=>item.id===id) ?? samples[0];
   const peers = samples.filter(item=>item!==active);
   return {
-    active, step,
+    active, step:active?.steps.includes(step) ? step : active?.steps.at(-1),
     comparison: peers.find(item=>item.id===params.get("against")) ?? peers[0],
     pane: paneIndex(tracePanes,params.get("proof")),
   };

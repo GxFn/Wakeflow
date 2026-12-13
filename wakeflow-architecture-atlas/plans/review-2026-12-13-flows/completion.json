@@ -1,0 +1,316 @@
+{
+  "baseline": "095d1466",
+  "fingerprint": "sha256:0352d7e365a69b9cd0b2b053a36f9fb0aa65d0b1ad575d71615782b351a5fa4b",
+  "slices": {
+    "E-0754-01": [
+      {
+        "file": "src/capabilities/result-review/service.ts",
+        "symbol": "targetCompletionSources",
+        "start": 1031,
+        "lines": [
+          "  const since = result.report.reportedAt;",
+          "  const [landing, window] = await Promise.all([",
+          "    landingRecordOf(context, delivery.deliveryId, result),",
+          "    windowBindingOf(context, result.assignment.windowId),",
+          "  ]);",
+          "  const landingSessionId = typeof landing === \"string\" ? null : landing.sessionId;",
+          "  const ends = completionChainEnds(landingSessionId, window);"
+        ]
+      }
+    ],
+    "E-0754-02": [
+      {
+        "file": "src/capabilities/result-review/service.ts",
+        "symbol": "targetCompletionSources",
+        "start": 1031,
+        "lines": [
+          "  const since = result.report.reportedAt;",
+          "  const [landing, window] = await Promise.all([",
+          "    landingRecordOf(context, delivery.deliveryId, result),",
+          "    windowBindingOf(context, result.assignment.windowId),",
+          "  ]);",
+          "  const landingSessionId = typeof landing === \"string\" ? null : landing.sessionId;",
+          "  const ends = completionChainEnds(landingSessionId, window);",
+          "  const chain =",
+          "    ends === null",
+          "      ? null",
+          "      : await readClearedChainBack("
+        ]
+      }
+    ],
+    "E-0754-04": [
+      {
+        "file": "src/application/observation/target-completion-sessions.ts",
+        "symbol": "completionChainEnds",
+        "start": 29,
+        "lines": [
+          "export function completionChainEnds(",
+          "  landingSessionId: string | null,",
+          "  window: TargetCompletionFacts[\"window\"],",
+          "): Readonly<{ from: string; to: string }> | null {",
+          "  if (landingSessionId === null || window === null || window.sessionId === landingSessionId) {",
+          "    return null;",
+          "  }",
+          "  return Object.freeze({ from: window.sessionId, to: landingSessionId });",
+          "}"
+        ]
+      }
+    ],
+    "E-0754-05": [
+      {
+        "file": "src/application/observation/target-completion-sessions.ts",
+        "symbol": "targetCompletionSessions",
+        "start": 49,
+        "lines": [
+          "  if (completionChainEnds(landingSessionId, window) === null) {",
+          "    return answer([landingSessionId], false);",
+          "  }",
+          "  switch (facts.chain?.kind) {",
+          "    case \"chain\":",
+          "      return answer(facts.chain.sessions, false);",
+          "    case \"off-chain\":",
+          "      return answer([landingSessionId], true);",
+          "    default:",
+          "      return answer([landingSessionId], false);",
+          "  }",
+          "}"
+        ]
+      }
+    ],
+    "E-0754-06": [
+      {
+        "file": "src/application/observation/target-completion-sessions.ts",
+        "symbol": "targetCompletionSessions",
+        "start": 52,
+        "lines": [
+          "  switch (facts.chain?.kind) {",
+          "    case \"chain\":",
+          "      return answer(facts.chain.sessions, false);",
+          "    case \"off-chain\":",
+          "      return answer([landingSessionId], true);",
+          "    default:",
+          "      return answer([landingSessionId], false);",
+          "  }"
+        ]
+      }
+    ],
+    "E-0754-08": [
+      {
+        "file": "src/application/observation/target-completion-sessions.ts",
+        "symbol": "targetCompletionSessions",
+        "start": 42,
+        "lines": [
+          "  const { landingSessionId, window } = facts;",
+          "  if (landingSessionId === null) {",
+          "    if (window === null) return answer([], false);",
+          "    return window.bindingId === facts.deliveryBindingId",
+          "      ? answer([window.sessionId], false)",
+          "      : answer([], true);",
+          "  }"
+        ]
+      }
+    ],
+    "E-0704-02": [
+      {
+        "file": "src/capabilities/result-review/decide.ts",
+        "symbol": "deriveTargetCompletion",
+        "start": 304,
+        "lines": [
+          "  const reported = Date.parse(reportedAt);",
+          "  const record = records",
+          "    .filter(isTargetCompletionRecord)",
+          "    .filter((entry) => Date.parse(entry.recordedAt) >= reported)",
+          "    .sort((left, right) => Date.parse(left.recordedAt) - Date.parse(right.recordedAt))[0];",
+          "  if (record === undefined) {",
+          "    return Object.freeze({ status: sessionReplaced ? \"session-replaced\" : \"pending\" } as const);",
+          "  }",
+          "  return Object.freeze({",
+          "    status: \"confirmed\" as const,",
+          "    recordId: record.recordId,",
+          "    event: record.event,",
+          "    observedAt: record.recordedAt,",
+          "  });",
+          "}"
+        ]
+      }
+    ],
+    "unrelated": [
+      {
+        "file": "tests/capabilities/result-review/completion-after-replace.test.ts",
+        "symbol": "inspectFixtureReview",
+        "start": 115,
+        "lines": [
+          "  const { fixture, evidence, imported, replaced } = await importedThenReplaced(false);",
+          "  try {",
+          "    await landFixtureTargetCompletion(fixture, replaced, at(\"12:12:00\"));",
+          "    const inspection = await inspectFixtureReview(fixture, fixture.targetTaskId, {",
+          "      clock: () => at(\"12:13:00\"),",
+          "    });",
+          "    equal(inspection.reviewUnit.targetCompletion.status, \"session-replaced\");",
+          "    equal(allows(inspection.reviewUnit, \"accept\"), false);",
+          "    equal(allows(inspection.reviewUnit, \"rework\"), true);"
+        ]
+      }
+    ],
+    "landed": [
+      {
+        "file": "tests/capabilities/result-review/completion-after-replace.test.ts",
+        "symbol": "inspectFixtureReview",
+        "start": 93,
+        "lines": [
+          "test(\"导入之后换了绑定：旧会话导入之后的 Stop 让 accept 被接受\", { timeout: 60_000 }, async () => {",
+          "  const { fixture, imported } = await importedThenReplaced(true);",
+          "  try {",
+          "    const inspection = await inspectFixtureReview(fixture, fixture.targetTaskId, {",
+          "      clock: () => at(\"12:13:00\"),",
+          "    });",
+          "    equal(inspection.reviewUnit.targetCompletion.status, \"confirmed\");",
+          "    equal(allows(inspection.reviewUnit, \"accept\"), true);"
+        ]
+      }
+    ],
+    "chain": [
+      {
+        "file": "tests/application/observation/target-completion-sessions.test.ts",
+        "symbol": "targetCompletionSessions",
+        "start": 115,
+        "lines": [
+          "  {",
+          "    name: \"落地，窗口绑着清空之后的接续：读链上的会话\",",
+          "    facts: {",
+          "      landingSessionId: LANDING,",
+          "      window: bound(SUCCESSOR, NEW_BINDING),",
+          "      deliveryBindingId: DELIVERY_BINDING,",
+          "      chain: CHAIN,",
+          "    },",
+          "    sessions: [SUCCESSOR, LANDING],",
+          "    replaced: false,",
+          "  },"
+        ]
+      },
+      {
+        "file": "tests/application/observation/target-completion-sessions.test.ts",
+        "symbol": "targetCompletionSessions",
+        "start": 161,
+        "lines": [
+          "test(\"完成证据读哪些会话、算不算换掉：表里每一行\", () => {",
+          "  for (const row of ROWS) {",
+          "    deepEqual(",
+          "      targetCompletionSessions(row.facts),",
+          "      { sessions: row.sessions, sessionReplaced: row.replaced },",
+          "      row.name,",
+          "    );",
+          "  }",
+          "});"
+        ]
+      }
+    ],
+    "unknown": [
+      {
+        "file": "tests/application/observation/target-completion-sessions.test.ts",
+        "symbol": "targetCompletionSessions",
+        "start": 137,
+        "lines": [
+          "  {",
+          "    name: \"落地，链说不出（unknown）：读落地的会话，不算换掉\",",
+          "    facts: {",
+          "      landingSessionId: LANDING,",
+          "      window: bound(OTHER, NEW_BINDING),",
+          "      deliveryBindingId: DELIVERY_BINDING,",
+          "      chain: UNKNOWN,",
+          "    },",
+          "    sessions: [LANDING],",
+          "    replaced: false,",
+          "  },"
+        ]
+      },
+      {
+        "file": "tests/application/observation/target-completion-sessions.test.ts",
+        "symbol": "targetCompletionSessions",
+        "start": 161,
+        "lines": [
+          "test(\"完成证据读哪些会话、算不算换掉：表里每一行\", () => {",
+          "  for (const row of ROWS) {",
+          "    deepEqual(",
+          "      targetCompletionSessions(row.facts),",
+          "      { sessions: row.sessions, sessionReplaced: row.replaced },",
+          "      row.name,",
+          "    );",
+          "  }",
+          "});"
+        ]
+      }
+    ],
+    "unbound": [
+      {
+        "file": "tests/capabilities/result-review/completion-after-replace.test.ts",
+        "symbol": "inspectFixtureReview",
+        "start": 206,
+        "lines": [
+          "    const prepared = await prepareFixtureDelivery(fixture);",
+          "    const recorded = await recordFixtureDeliveryOutcome(fixture, prepared);",
+          "    equal(recorded.outcome.disposition, \"indeterminate\");",
+          "    equal(recorded.outcome.hookRecordId, null);",
+          "    const envelope = await loadFixtureDeliveryEnvelope(fixture, prepared.delivery.deliveryId);",
+          "    const imported = await importFixtureImplementationResult(fixture, { prepared, envelope });",
+          "    equal(imported.status, \"committed\");",
+          "    const replaced = await replaceWindow(fixture);",
+          "    await landFixtureTargetCompletion(fixture, replaced, at(\"12:12:00\"));",
+          "    const inspection = await inspectFixtureReview(fixture, fixture.targetTaskId, {",
+          "      clock: () => at(\"12:13:00\"),",
+          "    });",
+          "    equal(inspection.reviewUnit.targetCompletion.status, \"session-replaced\");",
+          "    equal(allows(inspection.reviewUnit, \"accept\"), false);"
+        ]
+      }
+    ],
+    "guard": [
+      {
+        "file": "src/capabilities/result-review/service.ts",
+        "symbol": "targetCompletionSources",
+        "start": 1048,
+        "lines": [
+          "  const { sessions, sessionReplaced } = targetCompletionSessions({",
+          "    landingSessionId,",
+          "    window,",
+          "    deliveryBindingId: delivery.bindingId,",
+          "    chain,",
+          "  });",
+          "  const records = (",
+          "    await Promise.all(sessions.map((id) => sessionRecords(context, id, since)))",
+          "  ).flat();",
+          "  return Object.freeze({ records, sessionReplaced });"
+        ]
+      }
+    ],
+    "result": [
+      {
+        "file": "src/capabilities/result-review/decide.ts",
+        "symbol": "deriveTargetCompletion",
+        "start": 299,
+        "lines": [
+          "export function deriveTargetCompletion(",
+          "  records: readonly Readonly<SessionRecordView>[],",
+          "  reportedAt: UtcInstant,",
+          "  sessionReplaced = false,",
+          "): TargetCompletionView {",
+          "  const reported = Date.parse(reportedAt);",
+          "  const record = records",
+          "    .filter(isTargetCompletionRecord)",
+          "    .filter((entry) => Date.parse(entry.recordedAt) >= reported)",
+          "    .sort((left, right) => Date.parse(left.recordedAt) - Date.parse(right.recordedAt))[0];",
+          "  if (record === undefined) {",
+          "    return Object.freeze({ status: sessionReplaced ? \"session-replaced\" : \"pending\" } as const);",
+          "  }",
+          "  return Object.freeze({",
+          "    status: \"confirmed\" as const,",
+          "    recordId: record.recordId,",
+          "    event: record.event,",
+          "    observedAt: record.recordedAt,",
+          "  });",
+          "}"
+        ]
+      }
+    ]
+  }
+}

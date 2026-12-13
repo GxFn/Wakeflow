@@ -1,6 +1,6 @@
 import {icon} from "./atlas-visuals";
 import {fileRoute,relationsFor} from "./evidence-view";
-import {filterTools, readContracts, readRoutes, paneIndex, schemaGroups, toolPanes, tracePanes, traceState, type Entry, type RouteCase, type SchemaBranch} from "./guide-data";
+import {filterTools, flowBase, readContracts, readFlow, paneIndex, schemaGroups, toolPanes, tracePanes, traceState, type Entry, type FlowGuide, type RouteCase, type SchemaBranch} from "./guide-data";
 import excerpts from "../plans/review-2026-12-13-reading/excerpts.json";
 import "./field-guide.css";
 
@@ -8,12 +8,16 @@ interface Snapshot {file: string; symbol: string; start: number; lines: string[]
 interface Page {id:string; body:string; frontmatter:{baselineCommit?:string; sourceFingerprint?:string}}
 interface Options {
   page:Page;
+  simulations:readonly FlowGuide[];
   copy:()=>void;
   resolve:(path:string)=>string|null;
 }
 
 const snippets:Record<string,Snapshot> = excerpts.slices;
 const fingerprints:Record<string,string> = excerpts.fingerprints;
+type Extracts = Snapshot | Snapshot[];
+interface FlowBundle { baseline:string; fingerprint:string; slices:Record<string,Extracts> }
+const bundles = import.meta.glob<FlowBundle>("../plans/review-2026-12-13-flows/*.json",{import:"default"});
 function matchesPage(page:Page) {
   return page.frontmatter.baselineCommit===excerpts.baseline &&
     !!page.frontmatter.sourceFingerprint && page.frontmatter.sourceFingerprint===fingerprints[page.id];
@@ -74,9 +78,9 @@ function excerpt(sample:Snapshot): HTMLElement {
   return region;
 }
 
-function sourceTabs(choices: [string, Snapshot][],page:Page,initial:number,changed:(value:number)=>void) {
+function sourceTabs(choices: [string, Extracts][],valid:boolean,initial:number,changed:(value:number)=>void) {
   const frame = el("section","","quote-tabs");
-  if (!matchesPage(page)) {
+  if (!valid) {
     frame.textContent="选段基线与本页不符，请按正文符号查证。";
     return frame;
   }
@@ -85,7 +89,8 @@ function sourceTabs(choices: [string, Snapshot][],page:Page,initial:number,chang
   function switchTo(index:number) {
     const sample = choices[index][1];
     controls.querySelectorAll("button").forEach((b,i)=>selectButton(b,i===index));
-    surface.replaceChildren(sample ? excerpt(sample) : el("p","此步未附源码选段，请打开原图核对。"));
+    const parts=sample ? [sample].flat() : [];
+    surface.replaceChildren(...(parts.length ? parts.map(excerpt) : [el("p","此步未附源码选段，请打开原图核对。")]));
     changed(index);
   }
   choices.forEach(([name],i)=>controls.append(action(name,()=>switchTo(i))));
@@ -95,17 +100,52 @@ function sourceTabs(choices: [string, Snapshot][],page:Page,initial:number,chang
   return frame;
 }
 
-export function mountTrace(article:HTMLElement, options:Options) {
+function flowPicker(flows:readonly FlowGuide[],flow:FlowGuide) {
+  const nav=el("nav","","flow-picker");
+  nav.setAttribute("aria-label","切换业务流程");
+  const compact=el("select","");
+  compact.setAttribute("aria-label","选择业务流程");
+  for (const [i,item] of flows.entries()) {
+    const number=String(i+1).padStart(2,"0");
+    const link=anchor(flowBase(item.key),item.label);
+    link.prepend(el("small",number));
+    if (item===flow) link.setAttribute("aria-current","page");
+    nav.append(link);
+    compact.add(new Option(number+"  "+item.label,link.hash,false,item===flow));
+  }
+  compact.onchange=()=>{location.hash=compact.value;};
+  const bar=el("div","","flow-compact");
+  const i=flows.indexOf(flow);
+  const previous=flows[(i+flows.length-1)%flows.length], next=flows[(i+1)%flows.length];
+  bar.append(anchor(flowBase(previous.key),"← 上一组"), compact, anchor(flowBase(next.key),"下一组 →"));
+  nav.append(bar);
+  return nav;
+}
+
+export async function mountTrace(article:HTMLElement, options:Options & {count:number;search:()=>void}, flow:FlowGuide, isCurrent:()=>boolean) {
   const {page}=options;
-  const samples=readRoutes(page.body);
+  const {title,introduction,fields,items:samples}=readFlow(page.body);
   const edges=relationsFor(page);
   const {active:initial,step,comparison:peer,pane} = traceState(samples,location.hash);
-  if (!initial) { article.replaceChildren(anchor(reference(page.id),"阅读投递判定原文")); return; }
-  const root=el("div","","field-guide delivery-guide");
-  root.append(heading("投递推演　/　Alpha 的实现任务","怎样确认任务已经送达？",options));
-  const intro=el("p","固定同一份实现任务、原绑定和有效声明。选择一次发送的观察结果，查看首次记录时走到哪一步。","guide-intro");
+  if (!initial) { article.replaceChildren(anchor(reference(page.id),"阅读判定原文")); return; }
+  const delivery=flow.key==="delivery";
+  const bundle=delivery ? null : await bundles["../plans/review-2026-12-13-flows/"+flow.key+".json"]?.();
+  if (!isCurrent()) return;
+  const valid=delivery ? matchesPage(page) : !!bundle && bundle.baseline===page.frontmatter.baselineCommit
+    && !!bundle.fingerprint && bundle.fingerprint===page.frontmatter.sourceFingerprint;
+  const slices:Record<string,Extracts>=delivery ? {...snippets,guard:snippets.claims,result:snippets.response} : bundle?.slices ?? {};
+  const root=el("div","","field-guide flow-guide");
+  const head=heading("业务推演　/　"+flow.label+" · "+samples.length+" 种情境",
+    delivery ? "怎样确认任务已经送达？" : title,options);
+  const question=head.querySelector("h1")!;
+  question.replaceChildren(...question.textContent.split(/(?<=，)/u).map(part=>el("span",part)));
+  const find=action("查找 "+options.count+" 种情境",options.search,"guide-copy flow-search");
+  find.insertAdjacentHTML("afterbegin",icon("search",15));
+  head.querySelector(".guide-copy")!.before(find);
+  root.append(flowPicker(options.simulations,flow),head);
+  const intro=el("p",delivery ? "固定 Alpha 的实现任务、原绑定和有效声明。选择一次发送的观察结果，查看首次记录时走到哪一步。" : introduction,"guide-intro");
   const choices=el("nav","","scenario-tabs");
-  choices.setAttribute("aria-label","选择投递情境");
+  choices.setAttribute("aria-label","选择推演情境");
   const strip=el("section","","trace-strip");
   const summary=el("div","","trace-summary");
   summary.setAttribute("aria-live","polite");
@@ -116,8 +156,12 @@ export function mountTrace(article:HTMLElement, options:Options) {
   const code=el("section","","trace-proof");
   columns.append(state,code);
   strip.append(summary,path,current);
-  const foot=el("footer","仅按源码和测试断言对照，未发送真实消息。");
-  foot.append(anchor(reference(page.id),"完整判定图 ↗"),anchor("#/tools/wakeflow_record_delivery_outcome","查看工具合同 ↗"));
+  const foot=el("footer","各组为独立样例。推演仅展示源码和测试，不执行工具。");
+  foot.append(anchor(reference(page.id),"阅读完整专题 ↗"));
+  for (const operation of flow.operations) {
+    const link=anchor("#/tools/"+flow.tool+"?op="+encodeURIComponent(operation),"工具合同 · "+operation+" ↗");
+    foot.append(link);
+  }
   root.append(intro,choices,strip,columns,foot);
   article.replaceChildren(root);
 
@@ -125,27 +169,33 @@ export function mountTrace(article:HTMLElement, options:Options) {
   let proof=pane;
   let previous=initial;
   function show(item:RouteCase,relation?:string,focus=false) {
-    const ids = item.steps.filter(key=>edges.has(key));
+    const ids = item.steps;
     const active = relation && ids.includes(relation) ? relation : ids.at(-1);
-    if (!active) {strip.replaceChildren(anchor(reference(page.id),"阅读判定原文"));return;}
+    if (!active || ids.some(key=>!edges.has(key))) {
+      article.replaceChildren(anchor(reference(page.id),"步骤缺少对应关系，阅读判定原文"));
+      return;
+    }
     const edge=edges.get(active)!;
     if (comparison===item && previous!==item) comparison=previous;
     previous=item;
     if (focus) proof=0;
     const remember = () => {
       const query=new URLSearchParams({against:comparison.id,proof:tracePanes[proof]});
-      history.replaceState(history.state,"","#/delivery/"+item.id+"/"+active+"?"+query);
+      history.replaceState(history.state,"",flowBase(flow.key)+"/"+item.id+"/"+active+"?"+query);
     };
     choices.querySelectorAll("button").forEach((button,i)=>selectButton(button,samples[i]===item));
     summary.replaceChildren(el("strong",item.name),el("span",item.input));
     path.replaceChildren();
+    const sameCaller=ids.length>1 && ids.every(id=>edges.get(id)!.from.name===edge.from.name);
     for (const [i,key] of ids.entries()) {
       const data=edges.get(key)!;
       const button=action("",()=>show(item,key,true),"trace-step");
-      button.append(el("small",String(i+1).padStart(2,"0") + " · " + data.from.name),el("strong",data.label));
+      const phase=item.labels[key] && sameCaller ? data.label : data.from.name;
+      button.append(el("small",String(i+1).padStart(2,"0") + " · " + phase),el("strong",item.labels[key] || data.label));
       selectButton(button,key===active);
       button.onkeydown=event=>{
-        const next = event.key==="ArrowRight"?ids[i+1]:event.key==="ArrowLeft"?ids[i-1]:undefined;
+        const next = event.key==="ArrowRight" || event.key==="ArrowDown" ? ids[i+1]
+          : event.key==="ArrowLeft" || event.key==="ArrowUp" ? ids[i-1] : undefined;
         if (next) {event.preventDefault();show(item,next,true);}
       };
       path.append(button);
@@ -153,29 +203,49 @@ export function mountTrace(article:HTMLElement, options:Options) {
     }
     const last=edges.get(ids.at(-1)!)!;
     const terminal=el("div","","trace-end");
-    terminal.append(el("small","本次结局"),el("strong",item.fields[0]));
-    terminal.dataset.result=item.fields[0];
+    terminal.append(el("small",delivery ? "本次结局" : fields[0]),el("strong",item.fields[0]));
+    if (delivery) terminal.dataset.result=item.fields[0];
     path.append(terminal);
     if (focus) path.querySelector<HTMLButtonElement>("[aria-pressed=true]")?.focus({preventScroll:true});
     const details=anchor(reference(page.id,"graph-"+edge.id),edge.id+" · 原图 ↗");
-    current.replaceChildren(el("span",edge.basis.replaceAll("`","")),details);
-    const ref=anchor(reference(page.id,last.id),"核对依据 ↗");
+    const rule=el("span",edge.basis.replaceAll("`",""));
+    rule.prepend(el("strong","第 "+(ids.indexOf(active)+1)+" 步判据　"));
+    const jump=action("看本步源码 ↓",()=>{
+      const first=code.querySelector<HTMLButtonElement>(".quote-actions button");
+      first?.click();
+      first?.focus({preventScroll:true});
+      code.scrollIntoView({block:"start"});
+    },"trace-jump");
+    current.replaceChildren(rule,details,jump);
+    const ref=anchor(reference(page.id,last.id),"末步依据 ↗");
     const label=el("div","","trace-label");
-    label.append(el("strong","判定与回读"),ref);
+    label.append(el("strong","判定与对照"),ref);
     const pick=document.createElement("select");
-    pick.setAttribute("aria-label","与另一种投递情境比较");
+    pick.setAttribute("aria-label","与另一种情境比较");
     const peers=samples.filter(s=>s!==item);
     if (comparison===item) comparison=peers[0]??item;
     for (const p of peers) pick.add(new Option(p.name,p.id,false,p===comparison));
-    const compare=el("label","对照","compare-pick");
-    compare.append(pick);
+    const compare=el("div","对照","compare-pick");
+    const swap=action("互换",()=>{
+      show(comparison);
+      state.querySelector<HTMLButtonElement>(".compare-swap")?.focus({preventScroll:true});
+    },"compare-swap");
+    swap.setAttribute("aria-label","互换当前情境与对照情境");
+    compare.append(pick,swap);
+    const input=el("p","","compare-input");
     const cells=el("div","","compare-cells");
+    const caption=el("small","","quote-caption");
     function values() {
+      input.textContent=comparison.input;
+      input.prepend(el("strong",comparison.name+"　"));
+      caption.hidden=!delivery || (item.id!=="incomplete" && comparison.id!=="incomplete");
+      caption.textContent=caption.hidden ? "" : "“未写入”一列显示查询失败后的原状态，没有成功回执。";
       cells.replaceChildren();
       const titles=el("div","","compare-header");
-      titles.append(el("span","回读字段"),el("span",comparison.name),el("span",item.name));
+      const changes=fields.filter((_,i)=>item.fields[i]!==comparison.fields[i]).length;
+      titles.append(el("span",changes ? changes+" 项不同" : "各项相同"),el("span",comparison.name),el("span",item.name));
       cells.append(titles);
-      ["outcome.disposition","outcome.evidenceKind","target.phase","outcome.claimHandling"].forEach((field,i)=>{
+      fields.forEach((field,i)=>{
         const row=el("div","");
         row.className=item.fields[i]===comparison.fields[i]?"same-value":"changed-value";
         row.append(el("span",field),el("code",comparison.fields[i]),el("code",item.fields[i]));
@@ -184,15 +254,17 @@ export function mountTrace(article:HTMLElement, options:Options) {
     }
     pick.onchange=()=>{comparison=peers[pick.selectedIndex];values();remember();};
     values();
-    state.replaceChildren(label,el("p",item.result),compare,cells);
-    if (item.id==="incomplete" || comparison.id==="incomplete") {
-      state.append(el("small","“未写入”一列显示查询失败后的原状态，没有成功回执。","quote-caption"));
-    }
+    state.replaceChildren(label,el("p",item.result),compare,input,cells,caption);
     code.replaceChildren(sourceTabs([
-      ["本步源码",snippets[edge.id]],["情境断言",snippets[item.id]],
-      ["声明处理",snippets.claims],["返回字段",snippets.response],
-    ],page,proof,index=>{proof=index;remember();}));
-    code.append(el("small","源码随所选步骤切换。断言对应整个情境，声明处理和返回字段仅适用于结局已提交的路径。","quote-caption"));
+      ["本步源码",slices[edge.id]],[delivery ? "情境断言" : "关联测试",slices[item.id]],
+      [flow.condition,slices.guard],[flow.result,slices.result],
+    ],valid,proof,index=>{proof=index;remember();}));
+    const back=action("↑ 回到第 "+(ids.indexOf(active)+1)+" 步",()=>{
+      path.querySelector<HTMLButtonElement>("[aria-pressed=true]")?.focus({preventScroll:true});
+      strip.scrollIntoView({block:"start"});
+    },"trace-back");
+    code.append(back,el("small",delivery ? "源码随所选步骤切换。断言对应整个情境，声明处理和返回字段仅适用于结局已提交的路径。"
+      : "点选步骤核对本步源码。关联测试按情境切换，多个用例分别验证各自的条件。后两项展示本组共用的判定逻辑。","quote-caption"));
   }
   for (const item of samples) choices.append(action(item.name,()=>show(item)));
   show(initial,step);
@@ -304,7 +376,9 @@ export function mountToolGuide(article:HTMLElement,options:Options) {
     const doc=options.resolve(file), topic=options.resolve(item.topic);
     if(doc&&target)nav.append(anchor(reference(doc,target),target.startsWith("E-")?"查证 "+target+" ↗":"核对阻塞条件 ↗"));
     if(topic)nav.append(anchor(reference(topic),"专题解读 ↗"));
-    if (item.id==="wakeflow_record_delivery_outcome") nav.append(anchor("#/delivery","投递推演 ↗"));
+    for (const flow of options.simulations) {
+      if (item.id===flow.tool) nav.append(anchor(flowBase(flow.key),flow.label+"推演 ↗"));
+    }
     nav.append(anchor(fileRoute(item.contract.split("#")[0]),"文件上下游 ↗"));
     detail.append(title,tabs,info,nav);
     const record:ToolSnapshot | undefined = excerpts.tools[item.id as keyof typeof excerpts.tools];

@@ -57,7 +57,7 @@ lifecycle 只有 active、completed、cancelled。续接待规划是 active 上�
 | `E-1005-01` | S → T | 完成条件满足 | 追加 demand-completed，规划要求必须已经解除 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#COMPLETE_DEMAND_CONTRACT`，场景覆盖完成归档和继续 |
 | `E-1005-02` | T → U | 续接 | demand-continued 携带归档摘要和前次修订，回到 active | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#COMPLETE_DEMAND_CONTRACT`，场景覆盖完成归档和继续 |
 | `E-1005-03` | U → S | 重新规划 | 新实现规划解除 planningRequired | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#COMPLETE_DEMAND_CONTRACT`，场景覆盖完成归档和继续 |
-| `E-1005-04` | S → V | 取消 | 活动状态可以按取消事件终止 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#CANCEL_DEMAND_CONTRACT`，场景覆盖续接后取消 |
+| `E-1005-04` | S → V | 取消 | 取消后归档结局为 cancelled。续接预览只接受 completed 的归档 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#CANCEL_DEMAND_CONTRACT`，场景覆盖续接后取消 |
 
 ## 推演 · 工作已经收尾，下一轮从哪里开始？
 
@@ -66,8 +66,8 @@ lifecycle 只有 active、completed、cancelled。续接待规划是 active 上�
 | 路线 | 推演情境 | 已知条件 | 依次判定 | lifecycle | 需求包 | 活动根 | 下一步 | 最后确认 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | closed | 完成并归档 | 当前实现和测试都已接受，无待答复问题，完成核验已通过。 | E-1005-01·完成并封存 | completed | archived | 已移除 | 无活动前沿 | 归档保存本轮依据。回执的 next.frontier 为空。只有另行提出并通过续接请求，工作才会再次进入活动状态。 |
-| resume | 已续接，未规划 | 完成归档后提出优化，续接通过。还没有规划本轮新目标。 | E-1005-01·原工作完成 E-1005-02·恢复原工作 | active | claimed | 已恢复 | 规划实现目标 | 仍是同一项工作。planningRequired 为 true。原来通过的测试目标保留为历史，新一轮先规划实现。 |
-| replan | 新任务已提交 | 在续接的工作中，用 continuation 谱系规划新的实现目标。 | E-1005-01·原工作完成 E-1005-02·恢复原工作 E-1005-03·规划本轮实现 | active | claimed | 仍在 | 准备投递 | 新目标处于 planned，planningRequired 变为 false。这个变化只解除重新规划的要求，后续投递、评审和测试仍未完成。 |
+| resume | 已续接，未规划 | 完成归档后提出优化，续接通过。还没有规划本轮新目标。 | E-1005-01·原工作完成 E-1005-02·恢复原工作 | active | claimed | 存在 | 规划实现目标 | 仍是同一项工作。planningRequired 为 true。原来通过的测试目标保留为历史，新一轮先规划实现。 |
+| replan | 新任务已提交 | 在续接的工作中，用 continuation 谱系规划新的实现目标。 | E-1005-01·原工作完成 E-1005-02·恢复原工作 E-1005-03·规划本轮实现 | active | claimed | 存在 | 准备投递 | 新目标处于 planned，planningRequired 变为 false。这个变化只解除重新规划的要求，后续投递、评审和测试仍未完成。 |
 | cancel | 已取消再申请续接 | 从活动状态取消工作并完成收尾。此后又提交续接预览。 | E-1005-04·取消并封存 | cancelled | withdrawn | 已移除 | 续接受阻 | 预览返回 blocked，原因包含 archive-outcome:cancelled。与已完成的工作一样可以没有活动根，但不能凭这份归档续接。 |
 
 

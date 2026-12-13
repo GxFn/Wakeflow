@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import {marked} from "marked";
 import {icon} from "./atlas-visuals";
+import {flowBase,readFlow,type FlowGuide} from "./guide-data";
 import {readRelations, type Relation, type ReadingCase} from "./reader-state";
 
 const cache = new Map<string, Map<string,Relation>>();
@@ -97,6 +98,7 @@ export const caseRoute = (item: Pick<ReadingCase,"id"|"anchor">) =>
 
 interface CaseViewOptions {
   items: readonly ReadingCase[];
+  simulations: readonly FlowGuide[];
   selected: string;
   resolve: (id: string, href: string) => {id: string; body: string} | undefined;
   search: () => void;
@@ -170,6 +172,27 @@ export function mountCaseView(article: HTMLElement, options: CaseViewOptions) {
       trace.href = "#/delivery/" + (paths[route] ?? "claude") + "/" + route;
       trace.textContent = "投递推演 ↗";
       outcomes.querySelector("a")!.after(trace);
+    } else {
+      // One edge can be shared by several outcomes. Offer the actual choices
+      // instead of silently selecting one by the phrasing of a case title.
+      const [file,key] = item.links[0]?.href.split("#") ?? [];
+      const page = file && key && resolve(item.id,file);
+      const flow = page && options.simulations.find(entry=>entry.pageId===page.id);
+      if (page && flow) {
+        const related=readFlow(page.body).items.filter(scene=>scene.steps.includes(key));
+        if (related.length) {
+          const links=document.createElement("nav");
+          links.className="case-flows";
+          links.textContent="相关推演";
+          for (const scene of related) {
+            const link=document.createElement("a");
+            link.href=flowBase(flow.key)+"/"+scene.id+"/"+key;
+            link.textContent=scene.name+" ↗";
+            links.append(link);
+          }
+          outcomes.querySelector("footer")!.before(links);
+        }
+      }
     }
     outcomes.querySelector("button")!.onclick = () => {
       history.replaceState(history.state, "", caseRoute(item));

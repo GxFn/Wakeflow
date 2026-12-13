@@ -62,6 +62,9 @@
 .desk-outcome footer { justify-content:space-between; margin:15px 0 22px; color:var(--muted); font-size:13px; }
 .desk-outcome :is(a,button) { gap:5px; text-decoration:none; color:inherit; }
 .desk-outcome :is(a,button):hover { color:var(--primary); }
+.case-flows { display:flex; align-items:center; flex-wrap:wrap; gap:6px 15px; margin-top:16px; color:var(--muted); font-size:13px; }
+.desk-outcome .case-flows a { color:var(--primary); }
+.desk-outcome .case-flows a:hover { text-decoration:underline; text-underline-offset:4px; }
 .desk-evidence { container-type:inline-size; }
 .desk-evidence > a { display:inline-block; font-size:14px; margin:14px 0; }
 .desk-caption { color:var(--heading); font-size:15px; font-weight:590; margin:22px 0 10px; }

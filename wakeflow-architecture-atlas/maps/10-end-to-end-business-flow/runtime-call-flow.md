@@ -55,9 +55,9 @@ flowchart TB
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
 | `E-1003-01` | Q → R | 经应用进入 | 请求准入后执行变更守卫，apply 比较摘要才进 runSteps | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
-| `E-1003-02` | R → P | 预览并发布 | 比对可认领状态，发布确认后的生成文档 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
+| `E-1003-02` | R → P | 预览并发布 | 重新预览并核对认领状态。应用成功时记下需求包标识和本次发布结果 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
 | `E-1003-03` | R → K | 核实认领 | 已有认领时读取实际 Demand 的 Pod，与计划不同即停止 | 间接覆盖：`tests/entrypoints/wakeflow-caller-pod-replay.test.ts#quickApply`，以跨 Pod 认领与原 Pod 重放比较停止位置 |
-| `E-1003-04` | R → C | 规划 | 传内层幂等键和生成任务包 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
+| `E-1003-04` | R → C | 规划 | 用计划摘要派生本步的操作键，提交生成的任务包。规划被拒就停止，不进入准备 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
 | `E-1003-05` | R → D | 准备 | 将新目标及准备结果写入进度，不替调用者发送 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts#quickDemand`，通过预览、四步应用和重放验证没有第二份 |
 
 ## 四步之间传递的内容
@@ -71,7 +71,7 @@ flowchart TB
 
 ## 推演 · 一次确认之后，四步走到了哪里？
 
-单仓快速需求已通过预览，应用时提交同一份计划和用户确认。按发布、认领、规划、准备的次序读回执。表中的步骤只列实际进入的调用，未进入的步骤不会留下本次回执。
+单仓需求已通过预览，应用时提交同一份计划和用户确认。按发布、认领、规划、准备的顺序读 `steps`。遇到拒绝时，已提交的操作仍然有效。
 
 | 路线 | 推演情境 | 已知条件 | 依次判定 | status | stoppedAt | 发布与认领 | 规划与准备 | 最后确认 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

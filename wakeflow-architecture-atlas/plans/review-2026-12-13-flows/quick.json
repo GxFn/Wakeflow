@@ -1,0 +1,256 @@
+{
+  "baseline": "095d1466",
+  "fingerprint": "sha256:942e676920b27a70edfbd3755cc5c1a5745c49011c9a33124c3055c94484763d",
+  "slices": {
+    "E-1003-02": [
+      {
+        "file": "src/entrypoints/wakeflow-public-mcp-quick-demand.ts",
+        "symbol": "runSteps",
+        "start": 671,
+        "lines": [
+          "  const confirmedAt = request.confirmation?.confirmedAt ?? null;",
+          "  const preview = await publish(request.root, plan, { mode: \"preview\" }, confirmedAt, context);",
+          "  if (preview.kind !== \"WakeflowRequirementPublicationPreview\" || preview.planDigest === null) {",
+          "    failWithBlockers(",
+          "      preview.kind === \"WakeflowRequirementPublicationPreview\" ? preview.blockers : [],",
+          "      \"$request\",",
+          "    );",
+          "  }",
+          "  await assertIdleOrOwn(request, plan, preview.requirementId, context);",
+          "  const published = await publish(",
+          "    request.root,",
+          "    plan,",
+          "    { mode: \"apply\", planDigest: preview.planDigest },",
+          "    confirmedAt,",
+          "    context,",
+          "  );",
+          "  if (published.kind !== \"WakeflowRequirementPublicationMutation\") {",
+          "    fail(\"unexpected\", \"quick-publication\", \"$request\");",
+          "  }",
+          "  progress.requirementId = published.package.requirementId;",
+          "  progress.next = published.next;",
+          "  progress.steps.push({ step: \"publish\", status: published.disposition });"
+        ]
+      }
+    ],
+    "E-1003-03": [
+      {
+        "file": "src/entrypoints/wakeflow-public-mcp-quick-demand.ts",
+        "symbol": "claim",
+        "start": 623,
+        "lines": [
+          "  const existing = await claimingDemandOf(request.root, requirementId, context);",
+          "  if (existing !== null) {",
+          "    const directory = await openRoot(request.root);",
+          "    try {",
+          "      const podId = await readDemandPodId(directory, existing.id, context.execution.signal);",
+          "      if (podId !== plan.podId) {",
+          "        const blockers = [`package-claim:${existing.status}:${existing.id}:${podId ?? \"unknown\"}`];",
+          "        progress.next = blockedNext(blockers);",
+          "        failWithBlockers(blockers, \"$board\");",
+          "      }",
+          "    } finally {",
+          "      await directory.close();",
+          "    }",
+          "    progress.demandId = existing.id;",
+          "    progress.steps.push({ step: \"claim\", status: \"current\" });",
+          "    return existing.id;",
+          "  }"
+        ]
+      }
+    ],
+    "E-1003-04": [
+      {
+        "file": "src/entrypoints/wakeflow-public-mcp-quick-demand.ts",
+        "symbol": "runSteps",
+        "start": 696,
+        "lines": [
+          "  const planned = await PLAN_TARGET_TASK_TOOL.run(",
+          "    context.host,",
+          "    {",
+          "      root: request.root,",
+          "      demandId,",
+          "      idempotencyKey: stepKey(planDigest, \"plan\"),",
+          "      // 认领是事件流的第一条事件，规划紧跟其后；重放时也是同一个值，规划的请求因此逐字节相同。",
+          "      expectedStreamRevision: CLAIM_STREAM_REVISION,",
+          "      taskPackage: taskPackageOf(",
+          "        plan,",
+          "        published.package.requirementId,",
+          "        published.package.recordDigest,",
+          "      ),",
+          "    },",
+          "    context.execution,",
+          "  );",
+          "  progress.targetTaskId = planned.targetTask.targetTaskId;",
+          "  progress.next = planned.next;",
+          "  progress.steps.push({ step: \"plan\", status: planned.status });"
+        ]
+      }
+    ],
+    "E-1003-05": [
+      {
+        "file": "src/entrypoints/wakeflow-public-mcp-quick-demand.ts",
+        "symbol": "runSteps",
+        "start": 716,
+        "lines": [
+          "  const prepared = await PREPARE_DELIVERY_TOOL.run(",
+          "    context.host,",
+          "    {",
+          "      root: request.root,",
+          "      demandId,",
+          "      idempotencyKey: stepKey(planDigest, \"prepare\"),",
+          "      expectedStreamRevision: planned.event.streamRevision,",
+          "      targetTaskId: planned.targetTask.targetTaskId,",
+          "      authored: {",
+          "        goal: plan.request,",
+          "        focus: plan.criteria.slice(0, 2).map((entry) => entry.text),",
+          "        boundary: TEXT[plan.language].boundary,",
+          "      },",
+          "      language: plan.language,",
+          "    },",
+          "    context.execution,",
+          "  );",
+          "  progress.delivery = prepared;",
+          "  progress.next = prepared.next;",
+          "  progress.steps.push({ step: \"prepare\", status: prepared.status });"
+        ]
+      }
+    ],
+    "ready": [
+      {
+        "file": "tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts",
+        "symbol": "quickDemand",
+        "start": 205,
+        "lines": [
+          "    const applied = await quickDemand(apply, CONTEXT);",
+          "    if (applied.kind !== \"WakeflowQuickDemandMutation\") throw new Error(\"Expected a mutation.\");",
+          "    equal(applied.status, \"prepared\", JSON.stringify(applied.steps));",
+          "    equal(applied.stoppedAt, null);",
+          "    deepEqual(",
+          "      applied.steps.map((entry) => [entry.step, entry.status]),",
+          "      [",
+          "        [\"publish\", \"published\"],",
+          "        [\"claim\", \"created\"],",
+          "        [\"plan\", \"committed\"],",
+          "        [\"prepare\", \"committed\"],",
+          "      ],",
+          "    );"
+        ]
+      }
+    ],
+    "replay": [
+      {
+        "file": "tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts",
+        "symbol": "quickDemand",
+        "start": 264,
+        "lines": [
+          "    const replayed = await quickDemand(apply, CONTEXT);",
+          "    if (replayed.kind !== \"WakeflowQuickDemandMutation\") throw new Error(\"Expected a mutation.\");",
+          "    equal(replayed.status, \"prepared\", JSON.stringify(replayed.steps));",
+          "    equal(replayed.requirementId, applied.requirementId);",
+          "    equal(replayed.demandId, applied.demandId);",
+          "    equal(replayed.targetTaskId, applied.targetTaskId);",
+          "    deepEqual(",
+          "      replayed.steps.map((entry) => entry.status),",
+          "      [\"current\", \"current\", \"idempotent\", \"idempotent\"],",
+          "    );"
+        ]
+      }
+    ],
+    "claimed": [
+      {
+        "file": "tests/entrypoints/wakeflow-caller-pod-replay.test.ts",
+        "symbol": "quickApply",
+        "start": 91,
+        "lines": [
+          "    const result = await replay();",
+          "    equal(result.status, \"stopped\");",
+          "    equal(result.stoppedAt, \"claim\");",
+          "    equal(result.requirementId, requirementId);",
+          "    equal(result.targetTaskId, null);",
+          "    equal(result.delivery, undefined);",
+          "    deepEqual(",
+          "      result.steps.map(({ step, status }) => [step, status]),",
+          "      [",
+          "        [\"publish\", \"current\"],",
+          "        [\"claim\", \"refused\"],",
+          "      ],",
+          "    );",
+          "    const blocker = `package-claim:claimed:${demandId}:${podId}`;",
+          "    equal(result.steps[1]?.error?.reason, \"package-claim\");",
+          "    equal(result.steps[1]?.error?.details?.blocker, blocker);"
+        ]
+      }
+    ],
+    "outdated": [
+      {
+        "file": "tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts",
+        "symbol": "quickDemand",
+        "start": 277,
+        "lines": [
+          "    const swapped = guardFailingAfter(2);",
+          "    const stopped = await quickDemand(apply, swapped.execution);",
+          "    if (stopped.kind !== \"WakeflowQuickDemandMutation\") throw new Error(\"Expected a mutation.\");",
+          "    equal(swapped.counter.calls, 3);",
+          "    equal(stopped.status, \"stopped\");",
+          "    equal(stopped.stoppedAt, \"plan\");",
+          "    deepEqual(",
+          "      stopped.steps.map((entry) => [entry.step, entry.status, entry.error?.reason ?? null]),",
+          "      [",
+          "        [\"publish\", \"current\", null],",
+          "        [\"claim\", \"current\", null],",
+          "        [\"plan\", \"refused\", \"runtime-artifact-outdated\"],",
+          "      ],",
+          "    );",
+          "    equal(stopped.demandId, applied.demandId);"
+        ]
+      }
+    ],
+    "guard": [
+      {
+        "file": "src/entrypoints/wakeflow-public-mcp-quick-demand.ts",
+        "symbol": "apply",
+        "start": 773,
+        "lines": [
+          "  try {",
+          "    await runSteps(request, plan, planDigest, context, progress);",
+          "    return mutationResult(progress, null);",
+          "  } catch (error: unknown) {",
+          "    if (context.execution.signal?.aborted === true) throw error;",
+          "    const failure = toWakeflowError(error, \"$request\");",
+          "    // 没人认领的错误是编程错误的出口；什么都还没落账时原样拒绝，调用方看到的就是那一步的拒绝。",
+          "    if (failure.code === \"unexpected\" || progress.steps.length === 0) throw error;",
+          "    const stoppedAt = STEPS[progress.steps.length] ?? \"prepare\";",
+          "    progress.steps.push({ step: stoppedAt, status: \"refused\", error: failure.toPublicDetails() });",
+          "    return mutationResult(progress, stoppedAt);",
+          "  }"
+        ]
+      }
+    ],
+    "result": [
+      {
+        "file": "src/entrypoints/wakeflow-public-mcp-quick-demand.ts",
+        "symbol": "mutationResult",
+        "start": 738,
+        "lines": [
+          "function mutationResult(progress: Progress, stoppedAt: Step | null): Readonly<QuickDemandResult> {",
+          "  return QUICK_DEMAND_CONTRACT.admitResult({",
+          "    kind: \"WakeflowQuickDemandMutation\" as const,",
+          "    schemaVersion: 1 as const,",
+          "    tool: QUICK_DEMAND_CONTRACT.name,",
+          "    mode: \"apply\" as const,",
+          "    status: stoppedAt === null ? (\"prepared\" as const) : (\"stopped\" as const),",
+          "    stoppedAt,",
+          "    requirementId: progress.requirementId,",
+          "    demandId: progress.demandId,",
+          "    targetTaskId: progress.targetTaskId,",
+          "    steps: progress.steps,",
+          "    ...(progress.delivery === null ? {} : { delivery: progress.delivery }),",
+          "    next: progress.next,",
+          "  });",
+          "}"
+        ]
+      }
+    ]
+  }
+}

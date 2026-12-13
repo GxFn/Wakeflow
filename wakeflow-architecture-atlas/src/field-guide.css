@@ -12,6 +12,35 @@
 .field-guide a { color:var(--primary); text-decoration:none; }
 .field-guide a:hover { text-decoration:underline; text-underline-offset:4px; }
 .field-guide strong { font-weight:600; }
+.flow-guide { padding-top:20px; overflow-wrap:anywhere; container-type:inline-size; }
+.flow-picker {
+  display:flex; align-items:stretch; gap:5px;
+  padding:4px; margin:0 0 21px;
+  border:1px solid var(--border); border-radius:13px; background:var(--surface);
+}
+.flow-picker > a {
+  display:flex; align-items:center; justify-content:center; gap:7px; flex:1;
+  color:var(--muted); padding:9px 3px; border-radius:9px;
+  border:1px solid transparent; font-size:14px; font-weight:540; white-space:nowrap;
+}
+.flow-picker > a small { color:var(--subtle); font:11px var(--mono); }
+.flow-picker > a:hover { background:var(--faint); color:var(--primary); text-decoration:none; }
+.flow-picker > a[aria-current] {
+  color:var(--primary); border-color:color-mix(in srgb,var(--primary) 24%,var(--border));
+  background:var(--primary-soft); font-weight:650;
+}
+.flow-picker > a[aria-current] small { color:inherit; }
+.flow-compact { display:none; }
+@container (max-width:900px) {
+  .flow-picker > a small { display:none; }
+}
+@container (max-width:690px) {
+  .flow-picker { display:block; padding:0; background:none; border:none; }
+  .flow-picker > a { display:none; }
+  .flow-compact { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .flow-compact a { padding:8px 0; font-size:13px; white-space:nowrap; }
+  .flow-compact select { flex:1; min-width:0; max-width:255px; height:39px; text-align:center; font-weight:580; }
+}
 .guide-heading,.guide-copy,.scenario-tabs,.trace-summary,.trace-note,.trace-label,.compare-pick,
 .quote-file,.quote-actions,.field-guide footer,.tool-query,.tool-head,.tool-ops,.guide-links {
   display:flex; align-items:center; gap:10px;
@@ -29,6 +58,11 @@
   color:var(--muted);
 }
 .guide-copy:hover,.field-guide button:hover { border-color:var(--primary); color:var(--primary); }
+.guide-heading .flow-search { margin-left:auto; }
+.flow-guide .guide-heading h1 span { display:inline-block; text-wrap:balance; }
+.trace-strip,.trace-proof { scroll-margin-top:calc(var(--topbar-height) + 10px); }
+.trace-jump,.trace-back { display:none; color:var(--primary); font-size:13px; }
+.trace-note span { flex:1; }
 .guide-intro { margin:9px 0 20px; max-width:70em; font-size:15px; color:var(--muted); }
 .scenario-tabs,.tool-ops,.quote-actions,.guide-links { flex-wrap:wrap; gap:7px; }
 .scenario-tabs { margin-bottom:14px; }
@@ -53,11 +87,11 @@
   background:radial-gradient(circle,var(--grid) 1px,transparent 1px) 0 0/17px 17px,var(--background);
   padding:24px 18px; gap:9px; border-block:1px solid var(--border);
 }
-.trace-path > svg { color:var(--accent); }
+.trace-path > svg { color:var(--accent); flex:none; }
 .trace-step, .trace-end {
   display:flex; flex-direction:column; justify-content:center;
   flex:1; align-self:stretch; border-radius:10px; padding:12px 14px;
-  background:var(--surface); border:1px solid var(--border); max-width:260px; line-height:1.5;
+  background:var(--surface); border:1px solid var(--border); max-width:260px; min-width:0; line-height:1.5;
 }
 .trace-step { text-align:left; }
 .trace-step small,.trace-end small { font-size:12px; color:var(--muted); }
@@ -65,6 +99,8 @@
 .trace-step[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--primary); }
 .trace-end { background:var(--tint); border-color:var(--connector); color:var(--accent); }
 .trace-end strong { font:600 14px/1.5 var(--mono); }
+.trace-end:not([data-result]) { color:var(--heading); border-color:var(--connector); }
+.trace-note strong { color:var(--primary); }
 .trace-end[data-result=indeterminate],.trace-end[data-result=rejected-before-send],.trace-end[data-result="未写入"] {
   color:light-dark(#914e16,#f3bd79); border-color:color-mix(in srgb,currentColor 50%,var(--border)); background:color-mix(in srgb,currentColor 7%,var(--surface));
 }
@@ -78,6 +114,10 @@
 .compare-pick { color:var(--muted); font-size:13px; }
 .field-guide select,.tool-query { padding:6px 10px; font-size:13px; color:var(--foreground); background:var(--background); border:1px solid var(--border); border-radius:8px; }
 .compare-pick select { min-width:0; }
+.compare-swap { border:1px solid var(--border); border-radius:7px; padding:6px 12px; color:var(--primary); flex-shrink:0; }
+.result-board .compare-input { font-size:13px; color:var(--muted); margin:10px 0 0; }
+.compare-input strong { color:var(--foreground); }
+.result-board .quote-caption[hidden] { display:none; }
 .compare-cells { margin-top:9px; }
 .compare-cells > div { display:grid; align-items:center; grid-template-columns:1.1fr 1fr 1fr; border-top:1px solid var(--border); padding:9px 0; gap:11px; }
 .compare-cells .compare-header { border:0; font-size:12px; color:var(--muted); }
@@ -85,6 +125,8 @@
 .compare-cells div:not(:first-child) span,.compare-cells code { background:none; padding:0; font:12px/1.6 var(--mono); color:var(--muted); }
 .compare-cells code:last-child { color:var(--foreground); }
 .compare-cells .changed-value code:last-child { color:var(--accent); font-weight:650; }
+.compare-cells .changed-value > span { color:var(--foreground); }
+.compare-cells .changed-value code:last-child::before { content:"≠"; display:inline-block; margin-right:6px; }
 .quote-actions { padding:10px 14px; border-bottom:1px solid var(--border); background:var(--faint); }
 .quote-actions button { padding:5px 8px; border-color:transparent; background:transparent; font-size:12px; }
 .quote-actions small,.quote-file small { color:var(--muted); margin-left:auto; font:11px var(--mono); white-space:nowrap; }
@@ -145,6 +187,10 @@
 .table-entry { display:inline-block; margin:14px 18px; font-size:13px; }
 .tool-inspect > p { padding:25px 20px; color:var(--muted); }
 @media (max-width:1120px) {
+  .trace-jump,.trace-back { display:block; }
+  .trace-jump { margin-left:auto; padding:5px 0; }
+  .trace-back { padding:12px 16px 0; }
+  .trace-note { flex-wrap:wrap; column-gap:20px; }
   .trace-columns { grid-template-columns:1fr; }
   .trace-path { padding:18px 12px; gap:5px; }
   .trace-step,.trace-end { padding:10px; }
@@ -159,11 +205,20 @@
   .tool-picker select { display:block; flex:1 1 240px; min-width:0; max-width:100%; }
   .scenario-tabs a { margin:0; padding:4px; }
 }
+@container (min-width:691px) and (max-width:1010px) {
+  .trace-path:has(.trace-step:nth-of-type(5)) { gap:3px; padding:18px 10px; }
+  .trace-path:has(.trace-step:nth-of-type(5)) > svg { width:13px; }
+  .trace-path:has(.trace-step:nth-of-type(5)) :is(.trace-step,.trace-end) { padding:9px 6px; }
+}
 @media (max-width:740px) {
   .field-guide { padding-top:22px; }
   .guide-heading { position:relative; }
   .guide-heading h1 { margin-top:18px; }
   .guide-heading .guide-copy { position:absolute; right:0; top:-5px; }
+  .flow-guide .guide-heading { flex-wrap:wrap; gap:12px; }
+  .flow-guide .guide-heading h1 { margin-top:11px; }
+  .flow-guide .guide-heading .flow-search { position:static; order:1; margin:0; padding:3px 0; border:0; background:none; color:var(--primary); }
+  .flow-guide .guide-intro { margin:4px 0 15px; }
   .guide-copy { padding:6px; gap:4px; font-size:12px; }
   .guide-intro { font-size:14px; }
   .scenario-tabs button { padding:7px 9px; font-size:12px; }
@@ -181,11 +236,14 @@
   .trace-path strong { margin-top:0; text-align:right; }
   .trace-path > svg { align-self:center; transform:rotate(90deg); height:14px; }
   .trace-note { padding:10px 14px; flex-wrap:wrap; }
+  .trace-note span { flex:1 0 100%; }
   .result-board { padding:14px; }
   .compare-cells>div { grid-template-columns:1fr 1fr; gap:4px 14px; }
   .compare-cells div:not(:first-child) span { grid-column:1/-1; }
   .compare-header span:first-child { display:none; }
   .quote-actions { gap:4px; padding:9px 10px; }
+  .flow-guide .quote-actions { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .flow-guide .quote-actions button { padding:8px 0; }
   .quote-actions small { display:none; }
   .tool-head { padding:13px 14px 10px; gap:4px 12px; }
   .tool-ops,.guide-links { padding-inline:14px; gap:7px 10px; }

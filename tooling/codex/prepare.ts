@@ -1,5 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
-import { once } from "node:events";
+import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   copyFileSync,
@@ -7,12 +6,11 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { text } from "node:stream/consumers";
-import { pipeline } from "node:stream/promises";
 import { CodexError } from "./error.js";
 import { cleanEnvironment } from "./profile.js";
 
@@ -37,21 +35,13 @@ export function scrub(text: string, root: string, home: string): string {
     .replace(/\ba[0-9a-f]{16}\b/gu, "<agent>");
 }
 
-async function extract(root: string, commit: string, target: string, env: NodeJS.ProcessEnv) {
+function extract(root: string, commit: string, target: string, env: NodeJS.ProcessEnv) {
   mkdirSync(target, { recursive: true });
-  const archive = spawn("git", ["archive", commit], { cwd: root, env });
-  const tar = spawn("tar", ["-xf", "-"], { cwd: target, env });
-  const [[archived], [extracted], gitError, tarError] = await Promise.all([
-    once(archive, "close"),
-    once(tar, "close"),
-    text(archive.stderr),
-    text(tar.stderr),
-    pipeline(archive.stdout, tar.stdin),
-  ]);
-  if (archived !== 0)
-    throw new CodexError("command-failed", `git archive ${commit}: ${gitError.slice(-1000)}`);
-  if (extracted !== 0)
-    throw new CodexError("command-failed", `tar -xf -: ${tarError.slice(-1000)}`);
+  const archive = `${target}.tar`;
+  const args = ["archive", "--format=tar", "--output", archive, commit];
+  execFileSync("git", args, { cwd: root, env, stdio: "pipe" });
+  execFileSync("tar", ["-xf", archive], { cwd: target, env, stdio: "pipe" });
+  rmSync(archive);
 }
 
 function applyPatch(target: string, file: string, env: NodeJS.ProcessEnv) {
@@ -68,26 +58,26 @@ function applyPatch(target: string, file: string, env: NodeJS.ProcessEnv) {
     throw new CodexError("patch-refused", "Patch left rejects or backups.");
 }
 
-async function initRepo(root: string, repo: string, request: Preparation, env: NodeJS.ProcessEnv) {
+function initRepo(root: string, repo: string, request: Preparation, env: NodeJS.ProcessEnv) {
   mkdirSync(repo);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, env, stdio: "pipe" });
   git("init", "--quiet", "--initial-branch", "task");
-  async function commit(ref: string, message: string) {
-    await extract(root, ref, repo, env);
+  function commit(ref: string, message: string) {
+    extract(root, ref, repo, env);
     git("add", "-A");
     git("-c", "user.name=base", "-c", "user.email=base@example.invalid", "commit", "-qm", message);
   }
   if (request.older !== undefined) {
-    await commit(request.older, "older base");
+    commit(request.older, "older base");
     git("rm", "-r", "--quiet", ".");
   }
-  await commit(request.base, "base");
+  commit(request.base, "base");
   appendFileSync(path.join(repo, ".git/info/exclude"), ".review/\n");
 }
 
 export async function prepareTask(root: string, directory: string, request: Preparation) {
   try {
-    return await prepareCopy(root, directory, request);
+    return prepareCopy(root, directory, request);
   } catch (error) {
     const { message, stdout, stderr } = error as Error & { stdout?: Buffer; stderr?: Buffer };
     const tail = `${stdout ?? ""}\n${stderr ?? ""}`.trim().slice(-1000);
@@ -98,7 +88,7 @@ export async function prepareTask(root: string, directory: string, request: Prep
   }
 }
 
-async function prepareCopy(root: string, directory: string, request: Preparation) {
+function prepareCopy(root: string, directory: string, request: Preparation) {
   const { kind, base, treePatch, basePatch } = request;
   const work = path.join(directory, "work");
   const env = cleanEnvironment(directory);
@@ -106,12 +96,12 @@ async function prepareCopy(root: string, directory: string, request: Preparation
     throw new CodexError("task-exists", "Task already exists.");
   const target = path.join(work, kind === "repo" ? "repo" : "tree");
   if (kind === "repo") {
-    await initRepo(root, target, request, env);
+    initRepo(root, target, request, env);
   } else {
-    await extract(root, base, target, env);
+    extract(root, base, target, env);
     if (kind === "tree") {
       const before = path.join(work, "base");
-      await extract(root, base, before, env);
+      extract(root, base, before, env);
       if (treePatch !== undefined) applyPatch(target, path.resolve(root, treePatch), env);
       if (basePatch !== undefined) applyPatch(before, path.resolve(root, basePatch), env);
     }

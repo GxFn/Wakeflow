@@ -1,6 +1,6 @@
 /** Level 4 (tooling). Collaboration §6 task copies from a disposable two-commit source. */
 import { deepEqual, equal, match, rejects } from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
 import { runToolingCli } from "../../../tooling/cli.js";
@@ -30,6 +30,7 @@ function fixture(t: TestContext) {
   write("change.patch", "--- a/file\n+++ b/file\n@@ -1 +1 @@\n-second\n+patched\n");
   const task = (name: string) => path.join(root, ".build/codex", name);
   const read = (file: string) => readFileSync(path.join(root, ".build/codex", file), "utf8");
+  const listed = (name: string) => readdirSync(path.join(task(name), "work")).sort();
   const inputs = {
     base: "HEAD",
     prompt: "prompt",
@@ -37,14 +38,15 @@ function fixture(t: TestContext) {
     dependencies: ["node_modules", "absent"],
     prebuild: [["/bin/sh", "-c", "cat node_modules/tiny > built"]] as const,
   };
-  return { root, task, read, inputs };
+  return { root, task, read, listed, inputs };
 }
 
 test("tree patches only the named side, clones and builds only tree, and refuses reuse", async (t) => {
   if (loadSensitive(t, "git archive, patch, cp and prebuild")) return;
-  const { root, task, read, inputs } = fixture(t);
+  const { root, task, read, listed, inputs } = fixture(t);
   const request = { ...inputs, kind: "tree" as const, treePatch: "change.patch" };
   await prepareTask(root, task("pair"), request);
+  deepEqual(listed("pair"), ["AGENTS.md", "base", "brief", "tree"]);
   equal(read("pair/work/tree/file"), "patched\n");
   equal(read("pair/work/base/file"), "second\n");
   equal(read("pair/work/tree/built"), "dependency");
@@ -57,12 +59,13 @@ test("tree patches only the named side, clones and builds only tree, and refuses
 
 test("repo contains only the selected history, clean on task with no remote or scratch changes", async (t) => {
   if (loadSensitive(t, "git init, archive, commit and status")) return;
-  const { root, task, read, inputs } = fixture(t);
+  const { root, task, read, listed, inputs } = fixture(t);
   for (const [name, older] of [
     ["single", undefined],
     ["pair", "HEAD~1"],
   ] as const) {
     await prepareTask(root, task(name), { ...inputs, kind: "repo", older });
+    deepEqual(listed(name), ["AGENTS.md", "brief", "repo"]);
     const repo = path.join(task(name), "work/repo");
     equal(runGit(repo, "rev-list", "--count", "HEAD"), older ? "2" : "1");
     equal(runGit(repo, "branch", "--show-current"), "task");
@@ -80,13 +83,14 @@ test("repo contains only the selected history, clean on task with no remote or s
 
 test("read copies only committed files, scrubs prompt and brief and keeps patch bytes", async (t) => {
   if (loadSensitive(t, "git archive through wf codex prepare")) return;
-  const { root, task, read } = fixture(t);
+  const { root, task, read, listed } = fixture(t);
   const bytes = Buffer.from([0xff, 0, 10, 13]);
   writeFileSync(path.join(root, "extra.patch"), bytes);
   const command =
     "codex prepare --task draft --kind read --base HEAD --prompt prompt --brief brief.md extra.patch";
   await runToolingCli(command.split(" "), root);
   const work = path.join(task("draft"), "work");
+  deepEqual(listed("draft"), ["AGENTS.md", "brief", "tree"]);
   equal(read("draft/work/tree/file"), "second\n");
   equal(existsSync(path.join(work, "tree/node_modules")), false);
   equal(read("draft/prompt.txt"), "Read <dev> for agent-<id>");

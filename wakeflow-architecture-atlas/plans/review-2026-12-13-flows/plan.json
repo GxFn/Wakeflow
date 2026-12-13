@@ -1,0 +1,240 @@
+{
+  "baseline": "095d1466",
+  "fingerprint": "sha256:d50cb4991e9e8baf22097a6a89d4300afe4d96418b0a120a859647ee279ef9e5",
+  "slices": {
+    "E-WHY-01": [
+      {
+        "file": "src/governance/demand/demand-append.ts",
+        "symbol": "appendDemandCommand",
+        "start": 314,
+        "lines": [
+          "  const bound = await readEventStream(() =>",
+          "    repository.findCommitByIdempotencyKey(binding.idempotencyKey, {",
+          "      loaded: loaded.aggregate,",
+          "      ...signalOptions(options.signal),",
+          "    }),",
+          "  );",
+          "  if (bound !== null) {",
+          "    if (bound.idempotency?.requestDigest !== requestDigest) {",
+          "      fail(\"idempotency-mismatch\", \"request-digest\", \"$request.idempotencyKey\");",
+          "    }",
+          "    return replayCommit(scope, input, steps, bound, loaded.aggregate);"
+        ]
+      }
+    ],
+    "E-WHY-02": [
+      {
+        "file": "src/governance/demand/demand-append.ts",
+        "symbol": "replayCommit",
+        "start": 272,
+        "lines": [
+          "  const event = upcastDemandEventSourcingStoredEvent(commit.events[0]);",
+          "  if (!isAppendEventOf(event, steps.eventTypes)) {",
+          "    fail(\"precondition-failed\", \"commit-kind\", \"$request.idempotencyKey\");",
+          "  }",
+          "  return Object.freeze({",
+          "    disposition: \"idempotent\" as const,",
+          "    commit,",
+          "    aggregate,",
+          "    outcome: await steps.replay(scope, input, commit, event),",
+          "  });"
+        ]
+      }
+    ],
+    "E-WHY-03": [
+      {
+        "file": "src/governance/demand/demand-append.ts",
+        "symbol": "appendDemandCommand",
+        "start": 320,
+        "lines": [
+          "  if (bound !== null) {",
+          "    if (bound.idempotency?.requestDigest !== requestDigest) {",
+          "      fail(\"idempotency-mismatch\", \"request-digest\", \"$request.idempotencyKey\");",
+          "    }",
+          "    return replayCommit(scope, input, steps, bound, loaded.aggregate);",
+          "  }"
+        ]
+      }
+    ],
+    "E-WHY-04": [
+      {
+        "file": "src/governance/demand/demand-append.ts",
+        "symbol": "appendDemandCommand",
+        "start": 302,
+        "lines": [
+          "  const { demandRoot, loaded } = scope.authority;",
+          "  const current = loaded.aggregate.streamRevision;",
+          "  const binding: Readonly<DemandAppendBinding> = Object.freeze({",
+          "    demandId: request.demandId,",
+          "    commitId: deriveDemandCommitId(request.demandId, request.idempotencyKey),",
+          "    idempotencyKey: request.idempotencyKey,",
+          "    requestDigest,",
+          "    expectedStreamRevision: request.expectedStreamRevision ?? current,",
+          "  });"
+        ]
+      }
+    ],
+    "E-WHY-05": [
+      {
+        "file": "src/governance/demand/demand-append.ts",
+        "symbol": "appendDemandCommand",
+        "start": 327,
+        "lines": [
+          "  if (binding.expectedStreamRevision !== current) {",
+          "    fail(\"concurrency-conflict\", \"stream-revision\", \"$request.expectedStreamRevision\", {",
+          "      details: { observed: String(current) },",
+          "    });",
+          "  }"
+        ]
+      }
+    ],
+    "E-WHY-06": [
+      {
+        "file": "src/governance/demand/demand-append.ts",
+        "symbol": "appendDemandCommand",
+        "start": 335,
+        "lines": [
+          "  try {",
+          "    decided = await steps.decide(scope, input, binding, (release) => {",
+          "      holds.push(release);",
+          "    });",
+          "    executed = await executeDemandEventSourcingCommand(repository, decided.command, {",
+          "      commitId: binding.commitId,",
+          "      expectedStreamRevision: binding.expectedStreamRevision,",
+          "      idempotency: { key: binding.idempotencyKey, requestDigest },",
+          "      // 上面查过了：到打开时的那条提交为止没有绑定。流没有动，处理器就不查第二次。",
+          "      idempotencyKeyUnboundThrough: loaded.aggregate.commitSequence,",
+          "      writer: options.writer,",
+          "      ...signalOptions(options.signal),",
+          "    });"
+        ]
+      }
+    ],
+    "replay": [
+      {
+        "file": "tests/capabilities/tasking/service.test.ts",
+        "symbol": "planFixtureTargetTask",
+        "start": 253,
+        "lines": [
+          "    // A2：流已经前进；重放的状态摘要仍是规划那次提交的，不是当前聚合的。",
+          "    const replayed = await planFixtureTargetTask(fixture);",
+          "    equal(replayed.status, \"idempotent\");",
+          "    deepEqual(replayed.commit, committed.commit);",
+          "    equal(replayed.stateDigest, committed.stateDigest);"
+        ]
+      }
+    ],
+    "changed": [
+      {
+        "file": "tests/capabilities/tasking/service.test.ts",
+        "symbol": "planFixtureTargetTask",
+        "start": 126,
+        "lines": [
+          "    const draft = implementationDraft(fixture);",
+          "    await rejects(",
+          "      planFixtureTargetTask(fixture, { taskPackage: { ...draft, objective: \"改了目标\" } }),",
+          "      rejectedWith(\"request-digest\", \"idempotency-mismatch\"),",
+          "    );"
+        ]
+      }
+    ],
+    "stale": [
+      {
+        "file": "tests/capabilities/tasking/service.test.ts",
+        "symbol": "planFixtureTargetTask",
+        "start": 222,
+        "lines": [
+          "    // A1：任务包本身也不合法，回答的仍是过期修订；它来自外壳的核对，不是命令处理器（没有 causeReason）。",
+          "    await rejects(",
+          "      planFixtureTargetTask(fixture, {",
+          "        idempotencyKey: \"plan-stale-invalid\",",
+          "        expectedStreamRevision: 2,",
+          "        taskPackage: { ...draft, acceptanceAnchors: [firstAnchor, firstAnchor] },",
+          "      }),",
+          "      (error: unknown) => {",
+          "        if (!isWakeflowError(error)) return false;",
+          "        const details = error.toPublicDetails();",
+          "        equal(",
+          "          `${details.code}/${details.reason}/${details.path}`,",
+          "          \"concurrency-conflict/stream-revision/$request.expectedStreamRevision\",",
+          "        );",
+          "        deepEqual(details.details, { observed: \"1\" });",
+          "        equal(details.causeReason, undefined);",
+          "        return true;",
+          "      },",
+          "    );"
+        ]
+      }
+    ],
+    "fresh": [
+      {
+        "file": "tests/capabilities/tasking/service.test.ts",
+        "symbol": "planFixtureTargetTask",
+        "start": 108,
+        "lines": [
+          "    const committed = await planFixtureTargetTask(fixture);",
+          "    equal(committed.status, \"committed\");",
+          "    equal(committed.event.streamRevision, before + 1);",
+          "    equal(committed.targetTask.phase, \"planned\");",
+          "    if (committed.targetTask.workType !== \"implementation\")",
+          "      throw new Error(\"expected implementation\");",
+          "    equal(committed.targetTask.lineage, null);",
+          "    equal(committed.taskPackageProjection.disposition, \"created\");",
+          "    equal(committed.next.frontier, \"implementation-delivery-planning\");",
+          "    equal(committed.next.suggestedTool, \"wakeflow_prepare_delivery\");",
+          "    equal(JSON.stringify(committed).includes(fixture.workspacePath), false);",
+          "    equal(await commitCount(fixture), before + 1);"
+        ]
+      }
+    ],
+    "guard": [
+      {
+        "file": "src/governance/demand/demand-append.ts",
+        "symbol": "appendDemandCommand",
+        "start": 314,
+        "lines": [
+          "  const bound = await readEventStream(() =>",
+          "    repository.findCommitByIdempotencyKey(binding.idempotencyKey, {",
+          "      loaded: loaded.aggregate,",
+          "      ...signalOptions(options.signal),",
+          "    }),",
+          "  );",
+          "  if (bound !== null) {",
+          "    if (bound.idempotency?.requestDigest !== requestDigest) {",
+          "      fail(\"idempotency-mismatch\", \"request-digest\", \"$request.idempotencyKey\");",
+          "    }",
+          "    return replayCommit(scope, input, steps, bound, loaded.aggregate);",
+          "  }",
+          "  // 过期修订在任何读取与声明之前拒绝，并说出观察到的修订。",
+          "  if (binding.expectedStreamRevision !== current) {",
+          "    fail(\"concurrency-conflict\", \"stream-revision\", \"$request.expectedStreamRevision\", {",
+          "      details: { observed: String(current) },",
+          "    });",
+          "  }"
+        ]
+      }
+    ],
+    "result": [
+      {
+        "file": "src/application/command/demand-append-tool.ts",
+        "symbol": "defineDemandAppendTool",
+        "start": 158,
+        "lines": [
+          "        const blockers = spec.nextBlockers?.(appended.outcome) ?? [];",
+          "        return contract.admitResult({",
+          "          kind: spec.kind,",
+          "          schemaVersion: spec.schemaVersion,",
+          "          tool: contract.name,",
+          "          status:",
+          "            appended.disposition === \"committed\"",
+          "              ? (spec.committedStatus ?? \"committed\")",
+          "              : \"idempotent\",",
+          "          demandId: binding.envelope.demandId,",
+          "          ...spec.body(appended.outcome, appended.aggregate),",
+          "          ...demandAppendReceipt(appended.commit),",
+          "          next:"
+        ]
+      }
+    ]
+  }
+}

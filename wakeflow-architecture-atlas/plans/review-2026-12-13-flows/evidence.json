@@ -1,0 +1,391 @@
+{
+  "baseline": "095d1466",
+  "fingerprint": "sha256:281244eb030d5a9428e938108ab8babbaa1faecc43c45e0c21667d4be3d87497",
+  "slices": {
+    "E-1403-01": [
+      {
+        "file": "src/governance/evidence-publication/managed-evidence-publication-application-service.ts",
+        "symbol": "ManagedEvidencePublicationApplicationService.recover",
+        "start": 634,
+        "lines": [
+          "        if (existing !== null) {",
+          "          const completion = await completeManagedEvidencePublicationTransaction(",
+          "            roots.demandRoot,",
+          "            roots.ledgerRoot,",
+          "            stored,",
+          "            options.signal,",
+          "          );",
+          "          result = Object.freeze({",
+          "            disposition: \"completed\" as const,",
+          "            transaction: stored.transaction,",
+          "            transactionDigest: stored.transactionDigest,",
+          "            ...completion,",
+          "          });",
+          "          publicationAuthority = \"current\";"
+        ]
+      }
+    ],
+    "E-1403-02": [
+      {
+        "file": "src/governance/evidence-publication/managed-evidence-publication-application-service.ts",
+        "symbol": "ManagedEvidencePublicationApplicationService.recover",
+        "start": 648,
+        "lines": [
+          "        } else if (",
+          "          !sameExpectedAggregate(authority.aggregate, stored.transaction) ||",
+          "          (physicalState !== \"stage-complete\" &&",
+          "            !sameConfigRelation(roots.config, stored.transaction))",
+          "        ) {",
+          "          const retirement = await retireStaleManagedEvidencePublicationTransaction(",
+          "            roots.demandRoot,",
+          "            roots.ledgerRoot,",
+          "            stored,",
+          "            options.signal,",
+          "          );",
+          "          result = Object.freeze({",
+          "            disposition: \"retired-stale\" as const,",
+          "            transaction: stored.transaction,",
+          "            transactionDigest: stored.transactionDigest,",
+          "            ...retirement,",
+          "          });",
+          "          publicationAuthority = \"unchanged\";"
+        ]
+      }
+    ],
+    "E-1403-03": [
+      {
+        "file": "src/governance/evidence-publication/managed-evidence-publication-application-service.ts",
+        "symbol": "ManagedEvidencePublicationApplicationService.recover",
+        "start": 667,
+        "lines": [
+          "          if (physicalState !== \"stage-complete\") {",
+          "            sourceRoot = await openSourceRoot(",
+          "              this.#workspaceRoot,",
+          "              roots.config,",
+          "              stored.transaction,",
+          "              options.signal,",
+          "            );",
+          "            await materializeStage(",
+          "              sourceRoot,",
+          "              roots.demandRoot,",
+          "              stored.transaction,",
+          "              options.signal,",
+          "            );",
+          "            if (sourceRoot !== null) await closeSourceRoot(sourceRoot);",
+          "            sourceRoot = undefined;",
+          "          }"
+        ]
+      }
+    ],
+    "E-1403-04": [
+      {
+        "file": "src/governance/evidence-publication/managed-evidence-publication-application-service.ts",
+        "symbol": "ManagedEvidencePublicationApplicationService.recover",
+        "start": 648,
+        "lines": [
+          "        } else if (",
+          "          !sameExpectedAggregate(authority.aggregate, stored.transaction) ||",
+          "          (physicalState !== \"stage-complete\" &&",
+          "            !sameConfigRelation(roots.config, stored.transaction))",
+          "        ) {"
+        ]
+      }
+    ],
+    "E-1403-05": [
+      {
+        "file": "src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts",
+        "symbol": "completeManagedEvidencePublicationTransaction",
+        "start": 281,
+        "lines": [
+          "  const commit = await findManagedEvidencePublicationCommit(demandRoot, transaction, signal);",
+          "  if (commit === null) fail(\"recovery-required\", \"$event\");",
+          "  const beforeFinal = await loadManagedEvidencePublicationTransactionAuthority(",
+          "    demandRoot,",
+          "    ledgerRoot,",
+          "    signal,",
+          "  );",
+          "  if (",
+          "    beforeFinal.inventory.managedEvidence.publication?.transactionDigest !==",
+          "    stored.transactionDigest",
+          "  ) {",
+          "    fail(\"closure\", \"$demandRoot\");",
+          "  }",
+          "  await publishFinal(demandRoot, transaction, signal);"
+        ]
+      }
+    ],
+    "E-1403-06": [
+      {
+        "file": "src/governance/evidence-publication/managed-evidence-publication-application-service.ts",
+        "symbol": "ManagedEvidencePublicationApplicationService.recover",
+        "start": 621,
+        "lines": [
+          "        const existing = await findManagedEvidencePublicationCommit(",
+          "          roots.demandRoot,",
+          "          stored.transaction,",
+          "          options.signal,",
+          "        );",
+          "        const targetSelector = authority.aggregate.state.managedEvidence?.find(",
+          "          (selector) => selector.evidenceId === stored.transaction.manifest.evidenceId,",
+          "        );",
+          "        const physicalState = authority.inventory.managedEvidence.publication?.physicalState;",
+          "        if (existing === null && targetSelector !== undefined) {",
+          "          // Event selector存在却找不到Transaction绑定的Commit，不能把stage当作可回滚事实。",
+          "          fail(\"recovery-required\", \"$event\");",
+          "        }"
+        ]
+      }
+    ],
+    "E-1403-07": [
+      {
+        "file": "src/governance/evidence-publication/managed-evidence-publication-application-service.ts",
+        "symbol": "ManagedEvidencePublicationApplicationService.recover",
+        "start": 674,
+        "lines": [
+          "            await materializeStage(",
+          "              sourceRoot,",
+          "              roots.demandRoot,",
+          "              stored.transaction,",
+          "              options.signal,",
+          "            );",
+          "            if (sourceRoot !== null) await closeSourceRoot(sourceRoot);",
+          "            sourceRoot = undefined;",
+          "          }",
+          "          await appendManagedEvidencePublicationEvent(",
+          "            roots.demandRoot,",
+          "            stored.transaction,",
+          "            options.signal,",
+          "            options.writer,",
+          "          );"
+        ]
+      }
+    ],
+    "E-1403-08": [
+      {
+        "file": "src/governance/evidence-publication/managed-evidence-publication-application-service.ts",
+        "symbol": "ManagedEvidencePublicationApplicationService.recover",
+        "start": 683,
+        "lines": [
+          "          await appendManagedEvidencePublicationEvent(",
+          "            roots.demandRoot,",
+          "            stored.transaction,",
+          "            options.signal,",
+          "            options.writer,",
+          "          );",
+          "          const completion = await completeManagedEvidencePublicationTransaction(",
+          "            roots.demandRoot,",
+          "            roots.ledgerRoot,",
+          "            stored,",
+          "            options.signal,",
+          "          );",
+          "          result = Object.freeze({",
+          "            disposition: \"completed\" as const,",
+          "            transaction: stored.transaction,",
+          "            transactionDigest: stored.transactionDigest,",
+          "            ...completion,",
+          "          });"
+        ]
+      }
+    ],
+    "E-1403-09": [
+      {
+        "file": "src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts",
+        "symbol": "completeManagedEvidencePublicationTransaction",
+        "start": 295,
+        "lines": [
+          "  const finalAuthority = await loadManagedEvidencePublicationTransactionAuthority(",
+          "    demandRoot,",
+          "    ledgerRoot,",
+          "    signal,",
+          "  );",
+          "  if (",
+          "    finalAuthority.inventory.managedEvidence.publication?.physicalState !== \"final\" ||",
+          "    finalAuthority.inventory.managedEvidence.publication.transactionDigest !==",
+          "      stored.transactionDigest",
+          "  ) {",
+          "    fail(\"closure\", \"$demandRoot\");",
+          "  }",
+          "  await retireJournal(demandRoot, stored, signal);",
+          "  const loaded = await loadManagedEvidencePublicationHealthyAuthority(",
+          "    demandRoot,",
+          "    ledgerRoot,",
+          "    signal,",
+          "  );",
+          "  return Object.freeze({ commit, loaded });"
+        ]
+      }
+    ],
+    "staged": [
+      {
+        "file": "tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts",
+        "symbol": "ManagedEvidencePublicationApplicationService",
+        "start": 179,
+        "lines": [
+          "    rmSync(sourceFilePath(fixture));",
+          "    changePresentationLanguage(fixture);",
+          "",
+          "    const recovered = await new ManagedEvidencePublicationApplicationService(",
+          "      fixture.publication.workspaceRoot,",
+          "    ).recover(fixture.demandId);",
+          "    equal(recovered.disposition, \"completed\");",
+          "    if (recovered.disposition !== \"completed\") {",
+          "      throw new Error(\"Expected completed recovery.\");",
+          "    }",
+          "    equal(recovered.commit.commitId, COMMIT_ID);"
+        ]
+      }
+    ],
+    "committed": [
+      {
+        "file": "tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts",
+        "symbol": "ManagedEvidencePublicationApplicationService",
+        "start": 245,
+        "lines": [
+          "    rmSync(sourceFilePath(fixture));",
+          "",
+          "    const recovered = await new ManagedEvidencePublicationApplicationService(",
+          "      fixture.publication.workspaceRoot,",
+          "    ).recover(fixture.demandId);",
+          "    equal(recovered.disposition, \"completed\");",
+          "    if (recovered.disposition !== \"completed\") {",
+          "      throw new Error(\"Expected completed recovery.\");",
+          "    }",
+          "    equal(recovered.commit.commitId, COMMIT_ID);",
+          "    equal(",
+          "      existsSync(",
+          "        physical(",
+          "          demandRootPath(fixture),",
+          "          deriveManagedEvidencePublicationRecordTreePlan(prepared.transaction).destinationRootPath,",
+          "        ),",
+          "      ),",
+          "      true,",
+          "    );",
+          "    equal(recovered.loaded.aggregate.state.managedEvidence?.length, 1);"
+        ]
+      }
+    ],
+    "stale": [
+      {
+        "file": "tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts",
+        "symbol": "ManagedEvidencePublicationApplicationService",
+        "start": 303,
+        "lines": [
+          "    const recovered = await new ManagedEvidencePublicationApplicationService(",
+          "      fixture.publication.workspaceRoot,",
+          "    ).recover(fixture.demandId);",
+          "    equal(recovered.disposition, \"retired-stale\");",
+          "    if (recovered.disposition !== \"retired-stale\") {",
+          "      throw new Error(\"Expected stale retirement.\");",
+          "    }",
+          "    equal(recovered.loaded.aggregate.state.lifecycle, \"cancelled\");",
+          "    equal(existsSync(physical(rootPath, plan.candidateRootPath)), false);",
+          "    equal(existsSync(physical(rootPath, MANAGED_EVIDENCE_PUBLICATION_TRANSACTION_REF)), false);"
+        ]
+      }
+    ],
+    "sync": [
+      {
+        "file": "tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts",
+        "symbol": "ManagedEvidencePublicationApplicationService",
+        "start": 451,
+        "lines": [
+          "    await rejects(",
+          "      service.apply(prepared.transaction, prepared.transactionDigest),",
+          "      (error: unknown) =>",
+          "        error instanceof ManagedEvidencePublicationApplicationServiceError &&",
+          "        error.reason === \"recovery-required\",",
+          "    );",
+          "    equal(injected, true);",
+          "    equal(existsSync(finalPath), true);",
+          "    equal(existsSync(journalPath), true, \"the journal stays for recovery\");",
+          "    const syncsBefore = finalParentSyncs;",
+          "    const recovered = await service.recover(fixture.demandId);",
+          "    equal(recovered.disposition, \"completed\");",
+          "    if (recovered.disposition !== \"completed\") {",
+          "      throw new Error(\"Expected completed recovery.\");",
+          "    }",
+          "    equal(recovered.commit.commitId, COMMIT_ID);",
+          "    equal(finalParentSyncs > syncsBefore, true, \"recovery synchronizes the visible final\");",
+          "    equal(existsSync(journalPath), false);",
+          "    equal(recovered.loaded.aggregate.state.managedEvidence?.length, 1);"
+        ]
+      }
+    ],
+    "partial": [
+      {
+        "file": "tests/capabilities/evidence/evidence-crash-recovery.load.test.ts",
+        "symbol": "followStatus",
+        "start": 77,
+        "lines": [
+          "      equal(next.suggestedTool, \"wakeflow_record_evidence\");",
+          "      const recovered = await settled(",
+          "        RECORD_EVIDENCE_TOOL.run(CODEX_TEST_HOST_RUNTIME, { root, demandId, mode: \"recover\" }),",
+          "      );",
+          "      ok([\"healthy\", \"recovered\", \"retired\"].includes(recovered), recovered);"
+        ]
+      }
+    ],
+    "guard": [
+      {
+        "file": "src/governance/evidence-publication/managed-evidence-publication-application-service.ts",
+        "symbol": "sameExpectedAggregate / sameConfigRelation",
+        "start": 168,
+        "lines": [
+          "function sameExpectedAggregate(",
+          "  aggregate: Readonly<DemandEventSourcingAggregate>,",
+          "  transaction: Readonly<ManagedEvidencePublicationTransaction>,",
+          "): boolean {",
+          "  const expected = transaction.demandEventSourcingAppend;",
+          "  return (",
+          "    aggregate.streamRevision === expected.expectedStreamRevision &&",
+          "    aggregate.stateDigest === expected.expectedStateDigest &&",
+          "    aggregate.lastEvent.eventId === expected.expectedLastEventId &&",
+          "    aggregate.lastEventDigest === expected.expectedLastEventDigest",
+          "  );",
+          "}",
+          "",
+          "function sameConfigRelation(",
+          "  config: Readonly<WakeflowConfigAuthoritySnapshot>,",
+          "  transaction: Readonly<ManagedEvidencePublicationTransaction>,",
+          "): boolean {",
+          "  const manifest = transaction.manifest;",
+          "  return (",
+          "    config.configDigest === manifest.recordedBy.configDigest &&",
+          "    config.model.program.programId === manifest.programId &&",
+          "    config.indexes.controllerWindow.windowId === manifest.recordedBy.windowId",
+          "  );",
+          "}"
+        ]
+      }
+    ],
+    "result": [
+      {
+        "file": "src/governance/evidence-publication/managed-evidence-publication-transaction-settlement.ts",
+        "symbol": "completeManagedEvidencePublicationTransaction",
+        "start": 294,
+        "lines": [
+          "  await publishFinal(demandRoot, transaction, signal);",
+          "  const finalAuthority = await loadManagedEvidencePublicationTransactionAuthority(",
+          "    demandRoot,",
+          "    ledgerRoot,",
+          "    signal,",
+          "  );",
+          "  if (",
+          "    finalAuthority.inventory.managedEvidence.publication?.physicalState !== \"final\" ||",
+          "    finalAuthority.inventory.managedEvidence.publication.transactionDigest !==",
+          "      stored.transactionDigest",
+          "  ) {",
+          "    fail(\"closure\", \"$demandRoot\");",
+          "  }",
+          "  await retireJournal(demandRoot, stored, signal);",
+          "  const loaded = await loadManagedEvidencePublicationHealthyAuthority(",
+          "    demandRoot,",
+          "    ledgerRoot,",
+          "    signal,",
+          "  );",
+          "  return Object.freeze({ commit, loaded });"
+        ]
+      }
+    ]
+  }
+}

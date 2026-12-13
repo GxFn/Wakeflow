@@ -3,7 +3,7 @@ diagramId: "ts-14-runtime-call-flow"
 viewType: "call-flow"
 truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-12-12"
+verifiedAt: "2026-12-13"
 baselineCommit: "095d1466"
 audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
@@ -62,15 +62,15 @@ flowchart TB
 
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
-| `E-1403-01` | R → J | 已有匹配提交 | 直接完成，跳过打开原来源 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，提交后改变来源，恢复仍完成原记录 |
-| `E-1403-06` | R → B | 未提交 | 且聚合中没有相互矛盾的证据引用 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较未提交时完整与部分暂存 |
+| `E-1403-01` | R → J | 已有匹配提交 | 复用匹配的提交，跳过重读和追加，仍须完成发布与复验 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，提交后改变来源，恢复仍完成原记录 |
+| `E-1403-06` | R → B | 未提交 | 未找到匹配提交，聚合中也没有与此矛盾的证据引用 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，比较未提交时完整与部分暂存 |
 | `E-1403-02` | B → T | 已过期 | 聚合已变，或暂存不完整且配置关系已变 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，检查比较失败时清退部分暂存 |
 | `E-1403-03` | B → H | 有效但不完整 | 只在此路径重新打开捕获所需的来源 | 间接覆盖：`tests/capabilities/evidence/evidence-crash-recovery.load.test.ts#followStatus`，逐个中断点按状态入口恢复 |
 | `E-1403-04` | B → I | 有效且暂存完整 | 使用已有内容，跳过重读 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，完整暂存不受之后的来源变化影响 |
 | `E-1403-07` | H → I | 补齐后追加 | 物化成功后按原计划提交 | 间接覆盖：`tests/capabilities/evidence/evidence-crash-recovery.load.test.ts#RECORD_EVIDENCE_TOOL`，经写入中断实验检查可恢复性 |
-| `E-1403-08` | I → J | 追加成功 | 和已有提交进入同一收尾逻辑 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，检查日志、暂存、事件和最终记录顺序 |
-| `E-1403-05` | J → K | 发布 | 核对提交与本事务的关系后才发布 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，核对已提交后向前发布 |
-| `E-1403-09` | K → Z | 验证后清理 | 最终记录可见但同步失败时保留日志 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，复验同步失败后再次恢复 |
+| `E-1403-08` | I → J | 追加成功 | 追加的事件与日志对应后，进入与已有提交相同的收尾流程 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，检查日志、暂存、事件和最终记录顺序 |
+| `E-1403-05` | J → K | 发布 | 核对匹配提交和事务摘要后才发布。最终目录已存在时仍要完成同步 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，核对已提交后向前发布 |
+| `E-1403-09` | K → Z | 验证后清理 | 发布成功后，复验物理状态为 final 且事务摘要一致，再移除日志。同步失败时保留日志 | 间接覆盖：`tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService`，复验同步失败后再次恢复 |
 
 ## 恢复时重读哪些事实
 
@@ -87,6 +87,19 @@ flowchart TB
 恢复入口仍核对本轮打开的配置快照是否保持当前。它和上表中“与捕获时的配置是否相同”是两个检查。前者见 `src/governance/evidence-publication/managed-evidence-publication-application-service.ts#ManagedEvidencePublicationApplicationService.recover`，后者见同文件的 `sameConfigRelation`。
 
 **最终目录已经可见，为什么日志还在？** `tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService` 模拟最终同步失败，目录可见但事务仍需恢复。再次执行时补同步、验证最终记录，之后才移除日志。另一用例删除来源并改变呈现语言，完整暂存仍可提交。
+
+## 推演 · 发布中断后，还要重读源文件吗？
+
+事务日志可读，且属于当前工作。先查事件是否提交，再确认暂存是否完整。下方展示发布服务内部的恢复结果，公开工具另行转换结果名称。
+
+| 路线 | 推演情境 | 已知条件 | 依次判定 | 服务处置 | 重读原来源 | 本次追加 | 日志结局 | 最后确认 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| staged | 暂存已完整 | 事件未提交，工作聚合仍匹配。原文件已删除，配置的显示语言也已改变。 | E-1403-06·未找到提交 E-1403-04·复用完整暂存 E-1403-08·追加事件 E-1403-05·发布记录 E-1403-09·核验并清理 | completed | 跳过 | 一次 | 已清理 | 已有完整暂存可以继续。它省去了重读来源的步骤，工作聚合的基线仍须核对。 |
+| committed | 事件已提交 | 找到与本事务匹配的提交，尚需发布最终目录，原文件已删除。 | E-1403-01·沿用匹配提交 E-1403-05·发布记录 E-1403-09·核验并清理 | completed | 跳过 | 零次 | 已清理 | 沿用原提交向前完成。最终记录可读，工作历史里仍只有一份对应证据。 |
+| stale | 工作已被取消 | 事件未提交，暂存只写了一部分。取消事件已经改变工作聚合。 | E-1403-06·未找到提交 E-1403-02·清退旧事务 | retired-stale | 跳过 | 零次 | 已清理 | 保留工作已取消的事实。再次确认没有该证据引用和匹配提交后，才清理过期候选与日志。 |
+| sync | 最终目录可见 | 事件已提交，最终目录已经可见，但上次同步失败，日志还在。 | E-1403-01·沿用匹配提交 E-1403-05·补做同步 E-1403-09·核验并清理 | completed | 跳过 | 零次 | 同步后清理 | 恢复复用原提交。测试先看到目录和日志共存，再确认同步次数增加、日志消失、证据数量仍为一。 |
+| partial | 暂存缺少材料 | 尚未提交，工作和配置均未改变。捕获的是受管路径，来源可用，补齐与后续写入均成功。 | E-1403-06·未找到提交 E-1403-03·重读来源 E-1403-07·补齐暂存 E-1403-08·追加事件 E-1403-05·发布记录 E-1403-09·核验并清理 | completed | 需要 | 一次 | 已清理 | 按源码推演。崩溃恢复测试只核对公开工具允许的收尾结果，没有逐次断言重读动作，也没有单独证明这条路径。 |
+
 
 ## 合同定位
 

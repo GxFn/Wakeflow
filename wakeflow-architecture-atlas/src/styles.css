@@ -1835,7 +1835,7 @@ body:not(.home) .article > h3:has(+ p + .sources) {
 
 #case-open { display:inline-flex; align-items:center; gap:7px; color:var(--accent); padding:8px 7px; font-size:14px; font-weight:560; }
 #case-open:hover { text-decoration:underline; text-underline-offset:4px; }
-#finder:has([data-search-scope=cases][aria-pressed=true]) .search-results small { font-family:inherit; font-size:12px; }
+#finder:has(:is([data-search-scope=cases],[data-search-scope=flows])[aria-pressed=true]) .search-results small { font-family:inherit; font-size:12px; }
 @media (max-width:515px) {
   .hero-links { gap:8px; }
   .hero-links a { padding-inline:11px; gap:6px; }

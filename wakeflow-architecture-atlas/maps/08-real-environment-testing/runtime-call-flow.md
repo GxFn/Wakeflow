@@ -3,7 +3,7 @@ diagramId: "ts-08-runtime-call-flow"
 viewType: "call-flow"
 truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-12-12"
+verifiedAt: "2026-12-13"
 baselineCommit: "095d1466"
 audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
@@ -108,11 +108,17 @@ flowchart TB
 | 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
 | --- | --- | --- | --- | --- |
 | `E-REDO-01` | DONE → YES | 已确认 | 完成是 confirmed，重做集合为空，控制窗口仍需自行决定是否接受 | `tests/capabilities/result-review/decide.test.ts#deriveTestAllowedDecisions` 第 1040–1045 行核对接受与升级，重做被拒 |
-| `E-REDO-02` | DONE → WAIT | 等待中且静默不足 | 完成是 pending，尚未达到十分钟，接受和重做都缺完成证据 | `tests/capabilities/result-review/decide.test.ts#deriveTestDecisionBlockers` 第 1065–1075 行核对重做被 target-completion-pending 阻塞 |
+| `E-REDO-02` | DONE → WAIT | 等待中且静默不足 | 所有步骤都已通过，完成仍为 pending。静默不足十分钟时，接受和重做都不可选 | `tests/capabilities/result-review/decide.test.ts#deriveTestDecisionBlockers` 第 1065–1075 行核对重做被 target-completion-pending 阻塞 |
 | `E-REDO-03` | DONE → CHECK | 等待中且静默已满 | 从报告与最后活动的较晚时刻起算，满十分钟即可继续核对重做条件 | `tests/capabilities/result-review/decide.test.ts#deriveCompletionQuiet` 第 1089–1099 行核对刚好达到阈值、差一毫秒和新增活动 |
 | `E-REDO-04` | DONE → CHECK | 已确认会话被替换 | session-replaced 不要求再等静默，仍缺接受所需的完成记录 | `tests/capabilities/result-review/decide.test.ts#deriveTestAllowedDecisions` 第 1081–1085 行核对可重做或升级 |
 | `E-REDO-05` | CHECK → STOP | 没有余量 | 已用次数大于或等于上限时，重做返回 attempt-capacity | `tests/capabilities/result-review/decide.test.ts#deriveTestDecisionBlockers` 第 1034–1039 行即使点对了步骤也只剩升级 |
 | `E-REDO-06` | CHECK → RUN | 还有余量 | 没有待补步骤却缺完成证据时，重做只能使用原尝试范围 | `tests/capabilities/result-review/decide.test.ts#deriveTestDecisionBlockers` 第 1024–1035 行核对单步通过、多选和漏选 |
+
+## 什么情况下允许搁置
+
+在 `src/capabilities/result-review/decide.ts#testDecisionRouteBlockers` 的 `blocked` 分支，报告结论为 `blocked` 或至少一步的失败分类为 `environment`，满足任意一项即可通过这一项检查。两者都没有时返回 `blocked-basis`。即使报告写着 `completed`，其中的环境失败仍能支持搁置。
+
+`tests/capabilities/result-review/decide.test.ts#deriveTestDecisionBlockers` 第 850–882 行对照全通过、环境失败及恢复后的重跑。恢复只放开环境分类的限制，已满的尝试次数和产品缺陷不会随之消失。
 
 ## 重跑请求必须给出什么
 
@@ -121,6 +127,19 @@ flowchart TB
 - **判断材料。** 评估结论为无法确定或证据不足，独立检查里至少一项失败或未决，阻塞原因列表为空。选择界面给出重跑选项时，尚未收到这些实际材料。见 `src/capabilities/result-review/decide.ts#rerunJudgmentBlockers`。
 
 `tests/capabilities/result-review/test-step-states-stop.test.ts#stoppedRun` 构造连续受阻且后续步骤没有开始的报告，恢复后的范围也须包含未开始项。
+
+## 推演 · 步骤都通过了，为什么还要重做？
+
+比较工作会话的完成状态、静默时长与合同剩余次数。假定每个步骤都有效通过。下面列的是检查评审单元时可选的决定，控制窗口尚未提交决定。时间来自测试夹具，次数用尽一项另用上限为一次的合同。
+
+| 路线 | 推演情境 | 已知条件 | 依次判定 | 可选决定 | 完成状态 | 静默条件 | 重做范围 | 最后确认 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| quiet | 14:11 刚满十分钟 | 第二次只跑第二步。14:01 报告通过，之前的第一步仍有效。其后没有新活动，尚有次数。 | E-REDO-03·静默已满 E-REDO-06·还有次数 | 重做或升级 | pending | 已达到 | 仅第二步 | 允许 request-another-attempt。满十分钟让重做可选，静默本身不能证明会话已经完成。 |
+| early | 14:05 还在等 | 同一份报告，目前只过了四分钟，仍然没有合格的结束记录。 | E-REDO-02·静默不足 | 仅升级 | pending | 未达到 | 暂不可申请 | 所有步骤都通过了，但还没有会话结束记录。此时请求重做会得到 target-completion-pending。 |
+| replaced | 确认会话被替换 | 报告之后换绑，读到 session-replaced。前一轮只有第二步在工作集里，剩余次数足够。 | E-REDO-04·替换已确认 E-REDO-06·还有次数 | 重做或升级 | session-replaced | 无需等待 | 仅第二步 | 无需等待静默。可以让当前会话重做这次尝试，不能用它的结束事件替旧报告作证。 |
+| full | 尝试次数已用尽 | 另一份合同只允许一次尝试。全部通过但完成记录缺失，且工作会话已被替换。 | E-REDO-04·替换已确认 E-REDO-05·已到上限 | 仅升级 | session-replaced | 无需等待 | 次数不足 | 重做被 attempt-capacity 阻止。与静默不足同样只剩升级，等待更久不会增加次数。 |
+| confirmed | 结束记录已确认 | 第三次再次跑第二步。15:01 报告，15:02 工作会话结束，第一步仍可沿用。 | E-REDO-01·完成已确认 | 接受或升级 | confirmed | 无需等待 | 无待跑项 | 此时才允许接受。示例在检查后另行提交决定，测试目标随后才进入 test-accepted。 |
+
 
 ## 合同定位
 

@@ -1,4 +1,25 @@
 /* The comparison desk and the inline source view share an evidence panel. */
+.guide-shortcuts { display:none; }
+.guide-shortcut, .guide-shortcuts a {
+  display:inline-flex; gap:8px; align-items:center; padding:9px 14px; border-radius:9px;
+  background:var(--primary-soft); color:var(--primary); text-decoration:none; font-size:14px; font-weight:550;
+}
+.tool-row-link { display:block; font-size:12px; color:var(--accent); margin:6px 0; }
+.guide-table { margin:14px 0 32px; }
+.guide-table summary { color:var(--muted); font-size:14px; cursor:pointer; }
+.guide-table summary:hover { color:var(--primary); }
+.desk-outcome footer { flex-wrap:wrap; }
+@media(max-width:1190px) {
+  .primary-nav { margin-left:0; gap:15px; }
+  .primary-nav a { font-size:13px; white-space:nowrap; }
+  .topbar-inner { gap:14px; }
+  #search-open { min-width:0; }
+}
+@media(max-width:1000px) {
+  .guide-shortcuts { display:flex; justify-content:center; gap:12px; margin:14px 0; }
+  .guide-shortcuts a { padding:7px 14px; font-size:13px; }
+  body:not(.home) .primary-nav { display:none; }
+}
 .case-entry, .desk-heading, .desk-heading button, .desk-layout nav button, .desk-choices,
 .desk-outcome footer, .desk-outcome :is(a,button), .relation-card :is(header,footer,footer a) {
   display:flex; align-items:center; gap:9px;
@@ -41,6 +62,9 @@
 .desk-outcome footer { justify-content:space-between; margin:15px 0 22px; color:var(--muted); font-size:13px; }
 .desk-outcome :is(a,button) { gap:5px; text-decoration:none; color:inherit; }
 .desk-outcome :is(a,button):hover { color:var(--primary); }
+.case-flows { display:flex; align-items:center; flex-wrap:wrap; gap:6px 15px; margin-top:16px; color:var(--muted); font-size:13px; }
+.desk-outcome .case-flows a { color:var(--primary); }
+.desk-outcome .case-flows a:hover { text-decoration:underline; text-underline-offset:4px; }
 .desk-evidence { container-type:inline-size; }
 .desk-evidence > a { display:inline-block; font-size:14px; margin:14px 0; }
 .desk-caption { color:var(--heading); font-size:15px; font-weight:590; margin:22px 0 10px; }

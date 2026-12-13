@@ -3,7 +3,7 @@ diagramId: "ts-reader-design-principles"
 viewType: "recovery"
 truthKind: "current-code"
 reviewDepth: "L2"
-verifiedAt: "2026-12-12"
+verifiedAt: "2026-12-13"
 baselineCommit: "095d1466"
 audience: ["reader", "maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
@@ -96,6 +96,18 @@ flowchart TB
 | `E-WHY-04` | A → E | 新键 | 打开时读取当前修订 | `tests/governance/demand/demand-append.test.ts#appendDemandCommand`，未传修订时按当前值追加 |
 | `E-WHY-05` | E → D | 修订不符 | 返回 stream-revision 及观察到的修订 | `tests/governance/demand/demand-append.test.ts#appendDemandCommand`，在领域决策之前拒绝 |
 | `E-WHY-06` | E → F | 修订匹配 | 决策完成后仍有并发检查 | `tests/governance/demand/demand-append.test.ts#appendDemandCommand`，检查竞争提交与补偿路径 |
+
+## 推演 · 重试一次，会不会多出一个任务？
+
+以同一份工作里的实现规划为例。请求已通过外层结构检查。比较的是一次调用对事件流的影响，重放仍可修复投影。新键成功的样例假定没有并发写入。
+
+| 路线 | 推演情境 | 已知条件 | 依次判定 | 调用结果 | 是否进入决策 | 新增提交 | 回执依据 | 最后确认 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| replay | 同键再交 | 原请求已提交，随后事件流又向前推进。操作键、请求摘要和首事件种类都匹配。 | E-WHY-01·找到旧提交 E-WHY-02·重放原回执 | idempotent | 否 | 0 | 原提交与原状态摘要 | 修订已经变化仍能重放。原回执回答当时写了什么，next 依据本轮读到的进度给出。 |
+| changed | 沿用键改目标 | 操作键仍绑定原提交，却改变了任务包中的 objective。 | E-WHY-01·找到旧提交 E-WHY-03·拒绝复用 | idempotency-mismatch | 否 | 0 | request-digest | 旧提交不变。即使修订也不匹配，这个分支先返回请求摘要冲突。 |
+| stale | 新键带错修订 | 使用新键。请求指定修订 2，打开时实际修订为 1，任务包还有重复的验收锚点。 | E-WHY-04·没有旧提交 E-WHY-05·拒绝过期修订 | concurrency-conflict | 否 | 0 | stream-revision | 先返回观测到的修订 1。此时没有进入规划决策，也不能断定任务包内容已经通过校验。 |
+| fresh | 新键首次提交 | 新键、修订匹配、任务包有效，本次追加成功。 | E-WHY-04·没有旧提交 E-WHY-06·执行规划决策 | committed | 是 | 1 | 本次事件与提交 | 目标为 planned，任务包投影已创建。下一步是准备投递，产品窗口还没有收到任务。 |
+
 
 ## 4　页面过期了，如何知道进度
 

@@ -1,0 +1,285 @@
+{
+  "baseline": "095d1466",
+  "fingerprint": "sha256:f5ec15841558ee0eaab1a4576de3e4a103f41478f076f3a1b5f03938d781b938",
+  "slices": {
+    "E-1005-01": [
+      {
+        "file": "src/governance/demand/model/demand-aggregate-state-lifecycle.ts",
+        "symbol": "completeDemandAggregateState",
+        "start": 483,
+        "lines": [
+          "  const targetsClosed =",
+          "    (implementationTargets.length > 0 || completion.testingMode === \"not-applicable\") &&",
+          "    implementationTargets.every((target) => target.phase === \"accepted\");",
+          "  if (",
+          "    current.lifecycle !== \"active\" ||",
+          "    completion.demandId !== current.demandId ||",
+          "    completion.authorityDigest !== current.authorityDigest ||",
+          "    completion.observedState.stateDigest !== computeDemandAggregateStateDigest(current) ||",
+          "    !targetsClosed ||",
+          "    current.awaitingDecision !== undefined ||",
+          "    current.continuation?.planningRequired === true ||",
+          "    !testingClosed",
+          "  ) {",
+          "    fail(\"transition\", \"$state\");",
+          "  }",
+          "  return parseDemandAggregateState({",
+          "    ...current,",
+          "    lifecycle: \"completed\",",
+          "  });"
+        ]
+      }
+    ],
+    "E-1005-02": [
+      {
+        "file": "src/governance/demand/model/demand-aggregate-state-lifecycle.ts",
+        "symbol": "continueDemandAggregateState",
+        "start": 167,
+        "lines": [
+          "): Readonly<DemandAggregateState> {",
+          "  if (current.lifecycle !== \"completed\") fail(\"transition\", \"$state/lifecycle\");",
+          "  // 已接受的目标留在状态里作为历史；续接要求先规划新的任务包，同一仓库允许再次规划。",
+          "  // 事件携带的 test 目标成为历史，新一轮真实环境测试从零开始。事件带了这份边界时，下面的比较核对它恰好是",
+          "  // 续接这一刻状态里的全部 test 目标（早期事件不带，按空表重放）；状态解析另外核对每一个都是已终结的 test 目标。",
+          "  const historicalTestTargetIds = historicalTestTargetIdsValue ?? [];",
+          "  if (historicalTestTargetIdsValue !== undefined) {",
+          "    const expected = historicalTestTargetIdsAtContinuation(current);",
+          "    if (",
+          "      historicalTestTargetIds.length !== expected.length ||",
+          "      expected.some((id) => !historicalTestTargetIds.includes(id))",
+          "    ) {",
+          "      fail(\"relation\", \"$/continuation/historicalTestTargetIds\");",
+          "    }",
+          "  }",
+          "  // supplement 包只随 requirement-supplement 续接并入；重复并入由状态解析拒绝。事件没有带包的续接（1.3.0",
+          "  // 之前的 requirement-supplement 也是如此）重放时不改这张表。",
+          "  if (supplementValue !== undefined && kindValue !== \"requirement-supplement\") {",
+          "    fail(\"relation\", \"$/continuation/supplement\");",
+          "  }",
+          "  return parseDemandAggregateState({",
+          "    ...current,",
+          "    lifecycle: \"active\",",
+          "    continuation: {",
+          "      eventId,",
+          "      kind: kindValue,",
+          "      planningRequired: true,",
+          "      ...(historicalTestTargetIds.length === 0 ? {} : { historicalTestTargetIds }),",
+          "    },"
+        ]
+      }
+    ],
+    "E-1005-03": [
+      {
+        "file": "src/governance/demand/model/demand-aggregate-state-lifecycle.ts",
+        "symbol": "planImplementationTargetTask",
+        "start": 418,
+        "lines": [
+          "      phase: \"planned\" as const,",
+          "    }),",
+          "  ].sort((left, right) => compareText(left.targetTaskId, right.targetTaskId));",
+          "  return parseDemandAggregateState({",
+          "    ...current,",
+          "    ...(current.continuation === undefined",
+          "      ? {}",
+          "      : {",
+          "          continuation: { ...current.continuation, planningRequired: false },",
+          "        }),",
+          "    targetTasks: nextTargetTasks,",
+          "  });"
+        ]
+      }
+    ],
+    "E-1005-04": [
+      {
+        "file": "src/governance/demand/model/demand-aggregate-state-lifecycle.ts",
+        "symbol": "cancelDemandAggregateState",
+        "start": 453,
+        "lines": [
+          "export function cancelDemandAggregateState(",
+          "  current: Readonly<DemandAggregateState>,",
+          "): Readonly<DemandAggregateState> {",
+          "  if (current.lifecycle !== \"active\") fail(\"transition\", \"$/lifecycle\");",
+          "  // The cancellation event ends the wait; the escalation remains in event history.",
+          "  const { awaitingDecision: _awaitingDecision, ...rest } = current;",
+          "  return parseDemandAggregateState({",
+          "    ...rest,",
+          "    lifecycle: \"cancelled\",",
+          "  });",
+          "}"
+        ]
+      }
+    ],
+    "closed": [
+      {
+        "file": "tests/scenarios/wakeflow-scenario-acceptance.chain.ts",
+        "symbol": "scenarioCompleteAndArchive",
+        "start": 2765,
+        "lines": [
+          "  equal(completed.disposition, \"completed\");",
+          "  equal(completed.package.status, \"archived\");",
+          "  // 1.4.12 批 E2a（L10 C1）：完成归档之后没有 Controller 的下一步，续接从使用者的愿望开始。",
+          "  equal(completed.next.frontier, null);",
+          "  if (!context.demandId) throw new Error(\"demand missing\");",
+          "  equal(",
+          "    existsSync(path.join(root, ...scenarioDemandRootRef(context.demandId).split(\"/\"))),",
+          "    false,",
+          "    \"active root survived completion\",",
+          "  );"
+        ]
+      }
+    ],
+    "resume": [
+      {
+        "file": "tests/scenarios/wakeflow-scenario-acceptance.chain.ts",
+        "symbol": "continueDemand",
+        "start": 2968,
+        "lines": [
+          "  equal(continued.disposition, \"continued\");",
+          "  equal(continued.package?.status, \"claimed\");",
+          "  equal(continued.next.frontier, \"implementation-task-planning\");",
+          "  const reopened = await inspectRoute(context);",
+          "  equal(reopened.archive, null);",
+          "  equal(reopened.route?.lifecycle, \"active\");",
+          "  equal(reopened.route?.disposition, \"work-available\");"
+        ]
+      },
+      {
+        "file": "tests/governance/demand/demand-aggregate-state.test.ts",
+        "symbol": "continueDemandAggregateState",
+        "start": 466,
+        "lines": [
+          "  const completed = parseDemandAggregateState({",
+          "    ...createInitialDemandAggregateState(TASKING_DEMAND_ID, TASKING_AUTHORITY_DIGEST),",
+          "    lifecycle: \"completed\",",
+          "  });",
+          "  const continued = continueDemandAggregateState(completed, \"optimization\", eventId);",
+          "  deepEqual(continued.continuation, {",
+          "    eventId,",
+          "    kind: \"optimization\",",
+          "    planningRequired: true,",
+          "  });"
+        ]
+      }
+    ],
+    "replan": [
+      {
+        "file": "tests/scenarios/wakeflow-scenario-acceptance.chain.ts",
+        "symbol": "planContinuationImplementation",
+        "start": 2854,
+        "lines": [
+          "      lineage: { kind: \"continuation\", continuesTargetTaskId: context.targetTaskId },",
+          "      sectionAnchors: [\"goal\"],",
+          "    },",
+          "  });",
+          "  assertNoPrivatePath(context, planned);",
+          "  const result = planned.structuredContent as {",
+          "    readonly status: string;",
+          "    readonly targetTask: {",
+          "      readonly phase: string;",
+          "      readonly targetTaskId: string;",
+          "      readonly taskPackageId: string;",
+          "    };",
+          "    readonly next: { readonly frontier: string | null };",
+          "  };",
+          "  equal(result.status, \"committed\", JSON.stringify(planned.structuredContent));",
+          "  equal(result.targetTask.phase, \"planned\");",
+          "  equal(result.next.frontier, \"implementation-delivery-planning\");"
+        ]
+      }
+    ],
+    "cancel": [
+      {
+        "file": "tests/scenarios/wakeflow-scenario-acceptance.chain.ts",
+        "symbol": "scenarioCompleteAndContinue",
+        "start": 3091,
+        "lines": [
+          "  equal(cancellation.disposition, \"cancelled\");",
+          "  equal(cancellation.package.status, \"withdrawn\");",
+          "  equal(await boardPackageStatus(context), \"withdrawn\");",
+          "  equal(",
+          "    existsSync(path.join(root, ...scenarioDemandRootRef(context.demandId).split(\"/\"))),",
+          "    false,",
+          "    \"active root survived cancellation\",",
+          "  );"
+        ]
+      },
+      {
+        "file": "tests/scenarios/wakeflow-scenario-acceptance.chain.ts",
+        "symbol": "scenarioCompleteAndContinue",
+        "start": 3109,
+        "lines": [
+          "  const blocked = afterCancel.structuredContent as {",
+          "    readonly status: string;",
+          "    readonly blockers: readonly string[];",
+          "  };",
+          "  equal(blocked.status, \"blocked\");",
+          "  equal(blocked.blockers.includes(\"archive-outcome:cancelled\"), true);"
+        ]
+      }
+    ],
+    "guard": [
+      {
+        "file": "src/capabilities/demand/decide.ts",
+        "symbol": "deriveContinueBlockers",
+        "start": 363,
+        "lines": [
+          "export function deriveContinueBlockers(input: Readonly<ContinueBlockerInput>): readonly string[] {",
+          "  const blockers: string[] = [];",
+          "  if (input.rootPresent) blockers.push(\"demand-root-present\");",
+          "  if (input.archiveOutcome === null) blockers.push(\"archive-absent\");",
+          "  else if (input.archiveOutcome !== \"completed\")",
+          "    blockers.push(`archive-outcome:${input.archiveOutcome}`);",
+          "  if (input.claim === null) blockers.push(\"package-unknown\");",
+          "  else if (input.claim.status !== \"archived\" || input.claim.archive?.demandId !== input.demandId) {",
+          "    blockers.push(`package-claim:${input.claim.status}`);",
+          "  }",
+          "  if (input.claim?.demandType === \"research\") blockers.push(\"demand-type:research\");",
+          "  if (typeof input.archivedPodId === \"string\" && input.pod === null)",
+          "    blockers.push(`pod-unknown:${input.archivedPodId}`);",
+          "  else if (input.pod != null && input.pod.lifecycle !== \"open\")",
+          "    blockers.push(`pod-closing:${input.pod.podId}`);",
+          "  if (input.otherActiveDemandId !== null) blockers.push(`pod-busy:${input.otherActiveDemandId}`);"
+        ]
+      }
+    ],
+    "result": [
+      {
+        "file": "src/capabilities/demand/lifecycle.ts",
+        "symbol": "finishTerminalSteps",
+        "start": 1038,
+        "lines": [
+          "  const packageState = await settlePackage(context, plan, plan.package);",
+          "  for (const supplement of plan.supplements ?? []) {",
+          "    await settlePackage(context, plan, supplement);",
+          "  }",
+          "  const releasedClaims = await releaseClaims(context, plan);",
+          "  await releaseDemandHandle(context);",
+          "  await retireDemandRoot(",
+          "    context.root,",
+          "    plan.demandId,",
+          "    settled.archive.payloadTreeDigest,",
+          "    context.signal,",
+          "    { residual: settled.residual },",
+          "  );",
+          "  await refreshDerivedPagesQuietly(context, plan.demandId);",
+          "  await deleteLifecycleJournal(context.root, plan.demandId, context.signal);",
+          "  return Object.freeze({",
+          "    disposition:",
+          "      disposition === \"recover\"",
+          "        ? \"recovered\"",
+          "        : settled.committed",
+          "          ? plan.action === \"complete\"",
+          "            ? \"completed\"",
+          "            : \"cancelled\"",
+          "          : \"current\",",
+          "    demandId: plan.demandId,",
+          "    terminalEvent: settled.terminal,",
+          "    archive: settled.archive,",
+          "    package: packageState,",
+          "    releasedClaims,",
+          "  });"
+        ]
+      }
+    ]
+  }
+}

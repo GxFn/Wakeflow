@@ -3,7 +3,7 @@ diagramId: "ts-14-runtime-call-flow"
 viewType: "call-flow"
 truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-12-12"
+verifiedAt: "2026-12-13"
 baselineCommit: "095d1466"
 audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
@@ -87,6 +87,19 @@ flowchart TB
 恢复入口仍核对本轮打开的配置快照是否保持当前。它和上表中“与捕获时的配置是否相同”是两个检查。前者见 `src/governance/evidence-publication/managed-evidence-publication-application-service.ts#ManagedEvidencePublicationApplicationService.recover`，后者见同文件的 `sameConfigRelation`。
 
 **最终目录已经可见，为什么日志还在？** `tests/governance/evidence-publication/managed-evidence-publication-application-service.test.ts#ManagedEvidencePublicationApplicationService` 模拟最终同步失败，目录可见但事务仍需恢复。再次执行时补同步、验证最终记录，之后才移除日志。另一用例删除来源并改变呈现语言，完整暂存仍可提交。
+
+## 推演 · 发布中断，恢复时还要重读源文件吗？
+
+这里比较受管证据发布服务的内部恢复结果。假设事务日志可读且与工作一致。只有在聚合与配置仍匹配、暂存尚未完成时，才需要按捕获方式补齐材料。公开工具会另外转换结果名称。
+
+| 路线 | 推演情境 | 已知条件 | 依次判定 | 服务处置 | 重读原来源 | 本次追加 | 日志结局 | 最后确认 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| staged | 暂存已完整 | 事件未提交，工作聚合仍匹配。原文件已删除，配置的显示语言也已改变。 | E-1403-06·未找到提交 E-1403-04·复用完整暂存 E-1403-08·追加事件 E-1403-05·发布记录 E-1403-09·核验并清理 | completed | 跳过 | 一次 | 已清理 | 已有完整暂存可以继续。它省去了重读来源的步骤，工作聚合的基线仍须核对。 |
+| committed | 事件已提交 | 找到与本事务匹配的提交，尚需发布最终目录，原文件已删除。 | E-1403-01·沿用匹配提交 E-1403-05·发布记录 E-1403-09·核验并清理 | completed | 跳过 | 零次 | 已清理 | 沿用原提交向前完成。最终记录可读，工作历史里仍只有一份对应证据。 |
+| stale | 工作已被取消 | 事件未提交，暂存只写了一部分。取消事件已经改变工作聚合。 | E-1403-06·未找到提交 E-1403-02·清退旧事务 | retired-stale | 跳过 | 零次 | 已清理 | 保留工作已取消的事实。再次确认没有该证据引用和匹配提交后，才清理过期候选与日志。 |
+| sync | 最终目录可见 | 事件已提交，最终目录已经可见，但上次同步失败，日志还在。 | E-1403-01·沿用匹配提交 E-1403-05·补做同步 E-1403-09·核验并清理 | completed | 跳过 | 零次 | 同步后清理 | 恢复复用原提交。测试先看到目录和日志共存，再确认同步次数增加、日志消失、证据数量仍为一。 |
+| partial | 暂存缺少材料 | 尚未提交，工作和配置均未改变。捕获的是受管路径，来源可用，补齐与后续写入均成功。 | E-1403-06·未找到提交 E-1403-03·重读来源 E-1403-07·补齐暂存 E-1403-08·追加事件 E-1403-05·发布记录 E-1403-09·核验并清理 | completed | 需要 | 一次 | 已清理 | 按源码推演。崩溃恢复测试只核对公开工具允许的收尾结果，没有逐次断言重读动作，也没有单独证明这条路径。 |
+
 
 ## 合同定位
 

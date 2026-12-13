@@ -20,6 +20,9 @@ const VERSIONS = ["1.4.12", "1.4.13", "1.4.14", "1.5.0", "1.5.1"];
 /** The batch words a slot of the current version names; one list per version, ruled with its plan. */
 const BATCHES = {
   "1.4.12": ["D0", "T0a", "T0b", "N1", "N2", "R", "T0c", "E1", "E2", "E3", "W", "K30", "工具"],
+  // The batch table of docs/reviews/2026-12-13-1.4.13-plan.md section 3, plus 讨论 for the one entry
+  // that is a discussion beside the batches (D27).
+  "1.4.13": ["V1", "V2", "N", "S1", "S2", "J", "T", "W", "工具", "讨论"],
 };
 const AFTER = "1.5.0 之后";
 const SLOTS = [...VERSIONS, AFTER, "等真实发生", "搁置"];

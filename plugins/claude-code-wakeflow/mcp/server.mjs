@@ -34,7 +34,7 @@ process.on("unhandledRejection", (error) => reportIncident("unhandled-rejection"
 try {
   const server = await import("../lib/entrypoints/claude-code-wakeflow-mcp.js");
   if (typeof server.runClaudeCodeWakeflowMcpStdio !== "function") throw new TypeError("runClaudeCodeWakeflowMcpStdio");
-  await server.runClaudeCodeWakeflowMcpStdio("1.4.12");
+  await server.runClaudeCodeWakeflowMcpStdio("1.4.13");
 } catch (error) {
   reportIncident("launcher", error);
 }

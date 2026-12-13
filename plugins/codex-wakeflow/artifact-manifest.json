@@ -4,7 +4,7 @@
   "hostId": "codex",
   "pluginName": "wakeflow",
   "packageName": "wakeflow",
-  "version": "1.4.12",
+  "version": "1.4.13",
   "releaseEligible": true,
   "generator": "tooling/artifacts/build-plugin-artifacts.ts",
   "sourceEntrypoint": "src/entrypoints/codex-wakeflow-mcp.ts",
@@ -193,7 +193,7 @@
     {
       "path": ".codex-plugin/plugin.json",
       "bytes": 2318,
-      "sha256": "sha256:246aea647bf66b6864a7801b3367929fe0707113961c4828d96e3700e1f7019d",
+      "sha256": "sha256:a88e45ad8bf35d71e605581e5736e0c07be17fb439652db2f3b3402c7db52a43",
       "mode": "0644",
       "scope": "metadata"
     },
@@ -3917,7 +3917,7 @@
     {
       "path": "mcp/server.mjs",
       "bytes": 1792,
-      "sha256": "sha256:3fda64f39ece30672710250b5a75dc18b1510785fb8b63ca8aa035b00be4b1a7",
+      "sha256": "sha256:aa31dec229ef5d68622c8131745ffb387ea80b8cdff2bac8fe3a88417ca49ed3",
       "mode": "0755",
       "scope": "entrypoint"
     },
@@ -7529,7 +7529,7 @@
     {
       "path": "package.json",
       "bytes": 1381,
-      "sha256": "sha256:394b422393a5b9e96e97292f325d08d478a55088a6e888e3f8176e29cdec9926",
+      "sha256": "sha256:b70086942aaa4520290273593bd0427f6da2ecb149b15783ba67cda2ea7c61b5",
       "mode": "0644",
       "scope": "metadata"
     },

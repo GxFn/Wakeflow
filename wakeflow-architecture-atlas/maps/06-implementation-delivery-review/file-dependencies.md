@@ -1,73 +1,69 @@
 ---
-diagramId: "ts-implementation-delivery-review-file-dependencies"
+diagramId: "ts-06-file-dependencies"
 viewType: "file-dependency"
-truthKind: "in-progress-worktree"
-reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-sourceFingerprint: "sha256:943ffbaed1fda6ba82474ab29aa77050bd5a1e697e1f74c60ef242e176d2458d"
-testEvidence: "anchored"
-audience: ["maintainer", "reviewer"]
+truthKind: "current-code"
+reviewDepth: "L3"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/prompt.ts", "src/capabilities/delivery/service.ts", "src/governance/delivery/delivery-envelope.ts", "src/kernel/hook-observations.ts", "src/kernel/work-claims.ts"]
-schemaPaths: []
-testPaths: []
-refreshTriggers: []
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/governance/delivery/work-claims.ts", "src/kernel/prompt-digest.ts"]
+schemaPaths: ["src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/delivery/delivery-rearm.schema.json"]
+testPaths: ["tests/capabilities/delivery/claim-after-committed-outcome.test.ts", "tests/capabilities/delivery/decide.test.ts", "tests/capabilities/delivery/service.test.ts"]
+refreshTriggers: ["src/contracts/vocabulary/wakeflow-target-phases.ts"]
+sourceFingerprint: "sha256:cf83d634b3d9ad125e67f061b274dff4d7064b89991a4d8f82279aa5cac00ba4"
 ---
 
-# 投递：决定、内容和观察的静态接缝
+# 签发和判定所用的直接依赖
 
-> 2026-10-03 当前工作树语义复核；含未提交实现。HEAD 只定位已提交基线，来源指纹覆盖本页实际引用的文件。图谱不拥有业务状态。本页仅声明静态导入，由 AST 核验；不把导入存在作为运行分支已覆盖的证明。
+哪部分代码决定“已经送达”？投递服务 `delivery/service.ts` 读取当前绑定和会话记录，再交给 `delivery/decide.ts` 判断。后者使用 `prompt-digest.ts` 匹配提示。窗口占用与释放则由服务直接引用 `work-claims.ts`。
 
 ```mermaid
 flowchart TB
-  accTitle: 投递切片的精选直接导入
-  accDescr: 图中连线仅表示当前 TypeScript 直接导入，不表示调用顺序或持久状态；完整路径与符号在表中定位。
-  S["[源码] 投递服务"]
-  D["[源码] 纯决定"]
-  P["[源码] Prompt 渲染"]
-  E["[源码] 信封合同"]
-  W["[源码] 工作声明"]
-  O["[源码] Hook 观察"]
-  S -->|"E-DLV03-01 导入"| D
-  S -->|"E-DLV03-02 导入"| P
-  S -->|"E-DLV03-03 导入"| E
-  S -->|"E-DLV03-04 导入"| W
-  S -->|"E-DLV03-05 导入"| O
-  P -->|"E-DLV03-06 导入"| D
+  accTitle: 签发和判定所用的直接依赖
+  accDescr: 服务负责读取和写入，纯决定只接收已经筛选的候选记录。
+  subgraph ROOTS["读写事实"]
+    A["[源码] A 准备命令 · service.ts"]
+  end
+  subgraph DOMAIN["工作声明与投递规则"]
+    W["[源码] W 窗口占用 · work-claims.ts"]
+    J["[源码] J 派生处置 · decide.ts"]
+  end
+  subgraph SHARED["提示匹配"]
+    M["[源码] M 匹配许可 · prompt-digest.ts"]
+  end
+  A -->|"E-0602-01 导入值与类型"| W
+  A -->|"E-0602-02 导入值与类型"| J
+  J -->|"E-0602-03 导入值"| M
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| [代码] | 确定性服务、守卫或纯决定；失败会拒绝转换。 |
-| [权威] | 持久事实；只能由指定写入者改变。 |
-| [视图] | 由权威派生的可重建数据，不授权写入。 |
+服务负责读取和写入，纯决定只接收已经筛选的候选记录。决定函数的输入同时包含传输能力、尝试状态与当前阶段。提示匹配器只比对提示摘要和许可标识，不能自行选择目标会话或时间下界。
 
-### 本图边级证据
+图中只保留这条路径涉及的直接引用。图上的**值**包括函数、类和常量，**类型**只参与编译检查。文件箭头不表示调用次序。表中列出导入成员，测试列标明相邻行为的断言。 [完整静态引用](../../plans/review-2026-12-12-1.4.12/import-graph.json)
 
-| 编号 | 代码证据 | 测试证据 | 关系与边界 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-DLV03-01 | `src/capabilities/delivery/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-DLV03-02 | `src/capabilities/delivery/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-DLV03-03 | `src/capabilities/delivery/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-DLV03-04 | `src/capabilities/delivery/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-DLV03-05 | `src/capabilities/delivery/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-DLV03-06 | `src/capabilities/delivery/prompt.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
+| A | `src/capabilities/delivery/service.ts#decidePrepare` | 准备命令 | 检查任务、绑定、宿主资产与窗口切换 |
+| W | `src/governance/delivery/work-claims.ts#takeWorkClaim` | 窗口占用 | 建立对应代际的工作声明 |
+| J | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 派生处置 | 返回处置与证据种类或拒绝原因 |
+| M | `src/kernel/prompt-digest.ts#findPromptLanding` | 匹配许可 | 摘要命中优先，否则找包含本许可标识的记录 |
 
-| 节点 | 完整路径 | 主要符号 |
-| --- | --- | --- |
-| S | `src/capabilities/delivery/service.ts` | `executePrepareDeliveryRequest` |
-| D | `src/capabilities/delivery/decide.ts` | `deriveDeliveryDisposition` |
-| P | `src/capabilities/delivery/prompt.ts` | `renderDeliveryPortablePrompt` |
-| E | `src/governance/delivery/delivery-envelope.ts` | `createDeliveryEnvelope` |
-| W | `src/kernel/work-claims.ts` | `takeWorkClaim` |
-| O | `src/kernel/hook-observations.ts` | `readHostHookObservations` |
+### 逐边证据
 
-折叠：窗口绑定、worktree 回执、事件仓储、返工/修复上下文、测试 attempt 合同。共享投递服务只取得 Profile 与绑定，未导入具体 Codex/Claude host 实现。
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0602-01` | A → W | 导入值与类型 | 服务检查窗口上是谁的声明，区分申请、精确释放与仅在仍持有时释放。值　`createWorkClaim`、`deriveWorkClaimId`、`inspectWorkClaim`、`MAXIMUM_WORK_CLAIM_GENERATION`、`releaseWorkClaim`、`releaseWorkClaimIfHeld`、`takeWorkClaim`。类型　`WorkClaim` | 间接覆盖：`tests/capabilities/delivery/claim-after-committed-outcome.test.ts#inspectWorkClaim`，观察提交后取消、遗留声明接管和落地后仍被持有 |
+| `E-0602-02` | A → J | 导入值与类型 | 准备、记结局和换代共用决定模块，各自读取不同的规则。值　`deriveClaimBlocker`、`deriveDeliveryDisposition`、`derivePrepareBlockers`、`deriveRearmBlockers`、`landingSilenceExceeded`。类型　`HookLandingRecord` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，经记录工具验证围栏、首次准备下界、变形提示和发送返回 |
+| `E-0602-03` | J → M | 导入值 | 自动匹配先查完整摘要，再查包含本许可标识的记录。值　`findPromptLanding` | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，比较摘要、许可身份、发送前失败与显式解决 |
 
-## 继续阅读
+## 合同定位
 
-[本专题总览](./README.md) · [文件导入](./file-dependencies.md) · [实际调用](./runtime-call-flow.md) · [逐文件审阅记录](../../plans/review-2026-10-03/demand-delivery.md) · [图谱入口](../README.md)
+- `src/contracts/schemas/governance/delivery/delivery-envelope.schema.json`
+- `src/contracts/schemas/governance/delivery/delivery-outcome.schema.json`
+- `src/contracts/schemas/governance/delivery/delivery-rearm.schema.json`
+
+[图谱目录](../README.md) · [本专题](./README.md) · [谁证明消息已经落地](./runtime-call-flow.md)

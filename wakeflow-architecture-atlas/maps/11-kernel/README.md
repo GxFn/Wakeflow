@@ -1,137 +1,102 @@
 ---
-diagramId: ts-11-kernel-overview
-viewType: vertical-slice
-truthKind: in-progress-worktree
-reviewDepth: L5
-verifiedAt: 2026-10-03
-baselineCommit: d8fafff33919c728e3a9b91ec04aa50ec5e07f0c
-testEvidence: anchored
-audience:
-  - maintainer
-  - reviewer
-documentationOwner: Wakeflow Architecture Atlas
-generatedBy: manual-review
-sourcePaths:
-  - src/foundation/filesystem/rooted-read-write-scope.ts
-  - src/capabilities/evidence/service.ts
-  - src/kernel/active-projection.ts
-  - src/kernel/append-command.ts
-  - src/kernel/command-shell.ts
-  - src/kernel/event-stream/stream-index.ts
-  - src/kernel/ids.ts
-  - src/kernel/limits.ts
-  - src/kernel/pod-mutation-lock.ts
-  - src/kernel/privacy-scan.ts
-  - src/kernel/publication-transaction.ts
-  - src/kernel/redaction.ts
-  - src/kernel/requirement-acceptance.ts
-  - src/kernel/work-claims.ts
-  - src/kernel/workspace-operation-scope.ts
+diagramId: "ts-11-readme"
+viewType: "vertical-slice"
+truthKind: "current-code"
+reviewDepth: "L2"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["reader", "maintainer"]
+documentationOwner: "Wakeflow Architecture Atlas"
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/application/command/publication-tool.ts", "src/capabilities/demand/lifecycle.ts", "src/capabilities/demand/service.ts", "src/capabilities/endpoint/service.ts", "src/capabilities/evidence/service.ts", "src/entrypoints/wakeflow-public-mcp-tool.ts", "src/governance/demand/demand-append.ts", "src/kernel/command-shell.ts", "src/kernel/error.ts", "src/kernel/public-request.ts", "src/kernel/publication-transaction.ts", "src/kernel/redaction.ts", "src/kernel/workspace-operation-scope.ts"]
 schemaPaths: []
-testPaths:
-  - tests/capabilities/workspace/operation-scope.test.ts
-  - tests/kernel/append-command.test.ts
-  - tests/kernel/command-shell.test.ts
-  - tests/kernel/publication-transaction.test.ts
-refreshTriggers:
-  - src/capabilities/evidence/service.ts
-  - src/kernel/active-projection.ts
-  - src/kernel/append-command.ts
-  - src/kernel/command-shell.ts
-  - src/kernel/event-stream/stream-index.ts
-  - src/kernel/ids.ts
-  - src/kernel/limits.ts
-  - src/kernel/pod-mutation-lock.ts
-  - src/kernel/privacy-scan.ts
-  - src/kernel/publication-transaction.ts
-  - src/kernel/redaction.ts
-  - src/kernel/requirement-acceptance.ts
-  - src/kernel/work-claims.ts
-sourceFingerprint: "sha256:3b4f792aa5ec5d61cde37c550ce86151914efc3ac3fd61fce4599728392bf3e2"
+testPaths: ["tests/kernel/command-shell.test.ts", "tests/kernel/publication-transaction.test.ts", "tests/kernel/workspace-operation-scope.test.ts"]
+refreshTriggers: []
+sourceFingerprint: "sha256:758cfdfa8e5f2a38ec25040eae778916450007dc2bc03e3a17abacc5551149d0"
 ---
 
-# 内核：共用机械边界与领域权限
+# 同一条命令怎样避免误写或重复执行
 
-> 核验于 2026-10-03，基线 `d8fafff` 加当前未提交工作树。图表达实际源码分支，未提交实现标为进行中；不把开发阶段计划当作运行事实。来源与测试锚点按本文精确范围列出。
+公开工具共用一层命令处理代码。它解析请求、打开工作区、检查允许返回的内容，并在成功和失败时都释放资源。**具体任务是否满足条件，由各业务能力判断。**
 
-内核提供可复用的准入、身份、协调与投影原语。业务允许什么由切片或治理 owner 决定；内核不拥有一个总业务状态机。
+先分辨调用属于哪一种。要做的事情不同，重试时所需的依据也不同。
 
-## 公共命令的实际调用边界
+| 调用意图 | 例子 | 重新调用时依据什么 |
+| --- | --- | --- |
+| 读取当前事实 | `wakeflow_status` | 重新观察。返回状态不改变 Demand，公共入口另记本机用量 |
+| 应用一份计划 | `wakeflow_maintain_workspace` | 应用前复算并比较摘要。维护中断后按原操作号恢复 |
+| 追加一个决定 | 规划任务或接受实现 | 同键先比请求内容，重复的请求读回已提交事件 |
+| 操作一个端点 | `wakeflow_register_window_binding` | inspect 只读。换绑须核对旧绑定的身份和摘要 |
+
+## 同样写着 apply，计划不满足条件时会怎样
+
+| 传入的请求 | 执行分支 | 计划没有就绪时 |
+| --- | --- | --- |
+| `preview` | 计算计划并返回预览 | 返回状态与阻塞原因 |
+| 带摘要的 `apply` | 先判断计划是否就绪，再比较摘要 | 未就绪报 `plan-blocked`，就绪但摘要不同报 `plan-drift` |
+| 允许直接应用的命令省略摘要 | 现场计算，就绪时执行 | 返回预览形状和阻塞原因，未执行应用 |
+| 普通命令省略应用摘要 | 在发布模式准入时拒绝 | `plan-digest-required`，还没有进入计划回调 |
+| `recover` | 按合同指定的操作标识调用恢复 | 不重新计算一份新计划 |
+
+只在 `src/kernel/publication-transaction.ts#runPublicationTransaction` 的适用范围内比较。创建工作、完成工作和登记证据允许直接应用。传了摘要就要核对。不同路径的断言见 `tests/kernel/publication-transaction.test.ts#runPublicationTransaction`。入口组合的[快速需求](../10-end-to-end-business-flow/runtime-call-flow.md)另有自己的计划摘要。
+
+## 以一条发布命令为例
+
+“命令外壳”是包住具体业务回调的共用代码。“读取请求数据”只接受请求数据，随后由工具合同检查字段。工作区范围限制并发，结果边界阻止私有路径和句柄进入答复。
 
 ```mermaid
 flowchart TB
-  accTitle: 公共命令的实际调用边界
-  accDescr: 所有三种形状最后进入同一个命令外壳，领域主体在已准入根与私有值边界内执行。
-  read["读形状：直接调用通用外壳"]
-  append["追加形状：身份与修订"]
-  effect["效果形状：计划重算"]
-  shell["解析、容量、根与已知私有值"]
-  scope["按read／shared／exclusive／maintenance准入"]
-  body["切片注入的主体"]
-  result["结果JSON／私有值／字节上限"]
-  close["scope内关闭上下文，再关闭根"]
-  read -->|"E-KERN-01 调用通用入口"| shell
-  append -->|"E-KERN-02 委托统一边界"| shell
-  effect -->|"E-KERN-03 委托统一边界"| shell
-  shell -->|"E-KERN-04 准入后选择范围"| scope
-  scope -->|"E-KERN-07 写范围内打开上下文并执行body"| body
-  body -->|"E-KERN-05 组装结果后校验"| result
-  result -->|"E-KERN-06 先关闭上下文，再结算作用域与根"| close
+  accTitle: 同一条命令怎样避免误写或重复执行
+  accDescr: 能力层给出计划与效果，发布事务按模式调度，命令外壳统一管理准入和资源。
+  subgraph G0["① 绑定发布规则"]
+    A["装配发布工具"]
+    P["发布事务"]
+  end
+  subgraph G1["② 选择执行模式"]
+    K["命令外壳"]
+    Q["读取请求数据"]
+  end
+  subgraph G2["③ 限制输入和结果"]
+    U["工作区范围"]
+    D["结果边界"]
+  end
+  A -->|"E-1101-01 绑定"| P
+  P -->|"E-1101-02 进入"| K
+  K -->|"E-1101-03 解析"| Q
+  K -->|"E-1101-04 协调并发"| U
+  K -->|"E-1101-05 检查可公开内容"| D
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| 外壳 | 只组织调用生命周期，具体业务提交由注入主体完成。 |
-| 准入 | 请求JSON、Schema、容量、根与私有值扫描通过后才调用领域主体。 |
-| 私有值边界 | 扫描已知根和句柄字符串；不是文本内容隐私分类器。 |
+planDigest 锁定预览内容。recover 只传规格指定的操作标识。声明 directApply 的命令可以省摘要，计划阻塞时返回预览，给摘要仍逐字比较。
 
-### 节点与源码定位
-
-| 节点 | 文件 / 符号 | 职责 |
-| --- | --- | --- |
-| read | `src/kernel/command-shell.ts#runCommandShell` | 读形状：直接调用通用外壳 |
-| append | `src/kernel/append-command.ts#runAppendCommand` | 追加形状：身份与修订 |
-| effect | `src/kernel/publication-transaction.ts#runPublicationTransaction` | 效果形状：计划重算 |
-| shell | `src/kernel/command-shell.ts#runCommandShell` | 解析、容量、根与已知私有值 |
-| scope | `src/kernel/command-shell.ts#runCommandShell` | 根据形状选择范围，再打开上下文 |
-| body | `src/capabilities/evidence/service.ts#executeRecordEvidenceRequest` | 切片注入的主体 |
-| result | `src/kernel/command-shell.ts#runCommandShell` | 结果JSON／私有值／字节上限 |
-| close | `src/kernel/command-shell.ts#runCommandShell` | scope内关闭上下文，再关闭根 |
-
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系依据 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-KERN-01 | `src/kernel/command-shell.ts#runCommandShell` | `tests/kernel/command-shell.test.ts#runCommandShell` | 调用通用入口 |
-| E-KERN-02 | `src/kernel/append-command.ts#runAppendCommand` | `tests/kernel/append-command.test.ts#runAppendCommand` | 委托统一边界 |
-| E-KERN-03 | `src/kernel/publication-transaction.ts#runPublicationTransaction` | `tests/kernel/publication-transaction.test.ts#runPublicationTransaction` | 委托统一边界 |
-| E-KERN-04 | `src/kernel/command-shell.ts#runCommandShell` | `tests/kernel/command-shell.test.ts#runCommandShell` | 准入后选择范围 |
-| E-KERN-07 | `src/kernel/command-shell.ts#runCommandShell` | 间接覆盖：`tests/capabilities/workspace/operation-scope.test.ts#executeCodexWakeflowMaintenance`，维护与投影交错证明上下文受准入范围保护 | 写范围内打开上下文并执行body |
-| E-KERN-05 | `src/kernel/command-shell.ts#runCommandShell` | `tests/kernel/command-shell.test.ts#runCommandShell` | 组装结果后校验 |
-| E-KERN-06 | `src/kernel/command-shell.ts#runCommandShell`、`src/kernel/command-shell.ts#releaseCommandShell` | `tests/kernel/command-shell.test.ts#runCommandShell` | execute 内上下文关闭错误不覆盖已有 body 错误；退出作用域后的根关闭也只补首个失败。租约结算有独立错误优先级，见下文。 |
+| A | `src/application/command/publication-tool.ts#definePublicationTool` | 装配发布工具 | 绑定能力合同和规格 |
+| P | `src/kernel/publication-transaction.ts#runPublicationTransaction` | 发布事务 | 区分预览、应用及凭操作标识恢复 |
+| K | `src/kernel/command-shell.ts#runCommandShell` | 命令外壳 | 受理请求、执行切片并关闭资源 |
+| Q | `src/kernel/public-request.ts#parsePublicRequestJson` | 读取请求数据 | 接受可解析的 JSON 值 |
+| U | `src/kernel/workspace-operation-scope.ts#withWorkspaceOperationScope` | 工作区范围 | 取得操作权限或借用当前调用链 |
+| D | `src/kernel/redaction.ts#assertPublicJson` | 结果边界 | 拦截工作区私有值 |
 
-## 所有权与容量
+### 逐边证据
 
-| 能力 | 输入与输出 | 写入边界 | 不应推断 |
-| --- | --- | --- | --- |
-| `src/kernel/workspace-operation-scope.ts#withWorkspaceOperationScope` | 根＋shared/exclusive＋闭包→有界执行 | 私有读写租约；维护残留阻挡入场 | 不替代事件CAS、Config权威或Controller决定 |
-| `src/kernel/ids.ts#deriveDemandCommitId` | Demand与幂等键→稳定commitId | 无 | 身份派生不证明提交成功 |
-| `src/kernel/work-claims.ts#takeWorkClaim` | 当前窗口与holder→围栏摘要 | 窗口唯一0600声明 | 2小时不是TTL自动过期 |
-| `src/kernel/pod-mutation-lock.ts#withPodMutation` | podId与短操作→互斥执行 | 私有锁；已证明inactive才退休 | 锁不是Pod状态权威 |
-| `src/kernel/event-stream/stream-index.ts#readLatestStreamIndex` | 不可变提交索引→可用检查点或null | 可重建索引，损坏回退 | 索引不替代事件流 |
-| `src/kernel/requirement-acceptance.ts#parseAcceptanceCriteria` | 验收H2顶层列表→ac序号 | 无 | 不能用表格或段落替代列表合同 |
-| `src/kernel/active-projection.ts#publishActiveProjection` | 调用方事实→标记页面 | 锁内CAS、完整观察才退休 | 页面不拥有Demand状态 |
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-1101-01` | A → P | 绑定 | 将规格与合同交给公共发布事务 | `tests/kernel/publication-transaction.test.ts#runPublicationTransaction`，验证摘要漂移、恢复不规划与直接应用受阻返回预览 |
+| `E-1101-02` | P → K | 进入 | preview 使用 read，变更沿用事务规定的范围 | `tests/kernel/publication-transaction.test.ts#runPublicationTransaction`，验证摘要漂移、恢复不规划与直接应用受阻返回预览 |
+| `E-1101-03` | K → Q | 解析 | 先读被动 JSON 和字节上限，再交合同解析 | `tests/kernel/command-shell.test.ts#runCommandShell`，核对解析、写前守卫、结果私有值及关闭顺序 |
+| `E-1101-04` | K → U | 协调并发 | 共享或独占经工作区准入，read 和 maintenance 直接执行上下文 | `tests/kernel/workspace-operation-scope.test.ts#withWorkspaceOperationScope`，核对嵌套、维护占位和超时分类 |
+| `E-1101-05` | K → D | 检查可公开内容 | 上下文中补入私有值，检查返回 JSON 和结果大小 | `tests/kernel/command-shell.test.ts#runCommandShell`，核对解析、写前守卫、结果私有值及关闭顺序 |
 
-`src/kernel/limits.ts#WAKEFLOW_LIMITS` 当前请求2MiB、结果24MiB、prompt65536个UTF-16码元、分页256项。源码注释中的未来4MiB结果预算不属于当前实现。`src/kernel/privacy-scan.ts#scanPrivacy`与`src/kernel/redaction.ts#assertPublicJson`是不同边界：前者查内容类别，后者拒绝已知私有字符串。
+请求摘要先去掉 root，再按规范 JSON 计算。非 read 请求在解析通过之后、打开根之前调用制品变更守卫。维护路径自行持门。
 
-本轮内容扫描统一了凭证规则、路径语境、CSI 装饰视图与原文位置，UUID 允许前缀还需完整词边界；这些变化不会把 command shell 变成自动的凭证输出扫描器。需求、报告与证据仍各自选择消费策略；未知编码或不透明载荷也不能仅因空命中列表而被称为不含秘密。详见[扫描器、调用方和披露边界](./privacy-boundary.md)。
+## 一份拒绝结果怎样读
 
-“主体错误优先”只适用于 command shell 自己合并上下文/根关闭错误的步骤。外层读写租约在 finally 中精确释放；若释放也失败，其错误可覆盖原来的 latch 或业务错误。未确认的替换节点仍保留，详见[许可交接与双失败](../02-foundation/admission-races-and-recovery.md)。
+先看 code 区别输入、前提、冲突或读写问题。再看 reason 和 path 定位哪一处检查失败。causeReason 只透露获准公开的下层原因，不复制任意异常文本。是否能直接重试还需看 retryable 和已提交记录。
 
-[工作区读写准入](./workspace-operation-scope.md) · [Hook记录与完整读取](./hook-history.md) · [投影恢复](../16-observation/projection-recovery.md)
+[错误如何返回](runtime-call-flow.md) · [为什么共享范围不能升为独占](workspace-operation-scope.md) · [凭证扫描边界](privacy-boundary.md) · [投递观察的保留](hook-history.md)
 
-## 继续阅读
-
-[文件导入](./file-dependencies.md) · [运行分支](./runtime-call-flow.md) · [本模块总览](./README.md) · [全局入口](../README.md) · [本轮增量审阅](../../plans/review-2026-10-03/coordination.md) · [前轮完整审阅](../../plans/review-2026-10-02/coordination-evidence.md)
+[图谱目录](../README.md) · [外壳与作用域导入](./file-dependencies.md) · [异常怎样变成可返回的字段](./runtime-call-flow.md) · [嵌套范围和维护保留](./workspace-operation-scope.md) · [观察历史如何写入和读取](./hook-history.md) · [凭证扫描怎样保留原文位置](./privacy-boundary.md) · [基础原语](../02-foundation/README.md) · [配置与工作区](../03-configuration-workspace/README.md) · [公共入口与宿主](../09-public-mcp-host-seams/README.md) · [受管证据](../14-evidence/README.md)

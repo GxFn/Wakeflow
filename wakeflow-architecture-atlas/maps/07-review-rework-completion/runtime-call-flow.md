@@ -1,77 +1,71 @@
 ---
-diagramId: "ts-review-rework-completion-runtime-call-flow"
+diagramId: "ts-07-runtime-call-flow"
 viewType: "call-flow"
-truthKind: "in-progress-worktree"
+truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-sourceFingerprint: "sha256:a0dc9458864fb8d3ac2ecade18fa350e24b1f7007fdb07bfbd57d6b47dbe4b68"
-testEvidence: "anchored"
-audience: ["maintainer", "reviewer"]
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/capabilities/delivery/service.ts", "src/capabilities/demand/lifecycle.ts", "src/capabilities/result-review/decide.ts", "src/capabilities/result-review/service.ts", "src/governance/delivery/target-delivery-rework-context.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts", "src/governance/demand/model/demand-aggregate-state.ts", "src/governance/review/controller-implementation-review-decision.ts", "src/governance/review/controller-review-decision-contract.ts", "src/governance/review/demand-result-review-snapshot.ts"]
-schemaPaths: []
-testPaths: ["tests/capabilities/result-review/service.test.ts"]
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/capabilities/result-review/prompt.ts", "src/capabilities/result-review/service.ts", "src/governance/result/target-result-callback.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-target-result-import-result.schema.json", "src/contracts/schemas/governance/demand/target-result-recorded-event-data-v2.schema.json"]
+testPaths: ["tests/capabilities/result-review/reported-commit-evidence.test.ts", "tests/capabilities/result-review/service-import-and-callback.test.ts"]
 refreshTriggers: []
+sourceFingerprint: "sha256:54e312a6a63947cd9ea9a2ebe1d5ccc6b935aff13739f863f83e7b88141f711e"
 ---
 
-# 评审分支：返工、条件恢复与升级回答
+# 从报告构造控制窗口回调
 
-> 2026-10-03 当前工作树语义复核；含未提交实现。HEAD 只定位已提交基线，来源指纹覆盖本页实际引用的文件。图谱不拥有业务状态。本页的测试锚点表示已核对的覆盖入口，运行结果见本轮总台账。
+回调目标由当前 Demand 的 Pod 选定，回调身份派生自结果身份。
 
 ```mermaid
 flowchart TB
-  accTitle: 同一结果的评审与恢复路径
-  accDescr: 同一结果的评审与恢复路径；每条关系由当前实现的调用或条件支持，错误停止与恢复保持显式。
-  A["[视图] reported 评审单元"]
-  B["[代码] accept"]
-  C["[代码] rework"]
-  D["[权威] review-blocked"]
-  F["[权威] escalated 与待用户决定"]
-  H["[代码] resumption 再决定"]
-  I["[计划] 按原任务包准备返工投递"]
-  A -->|"E-REV02-01 结果与完成门满足后允许接受"| B
-  A -->|"E-REV02-02 失败独立检查形成整改依据"| C
-  A -->|"E-REV02-03 blocked 保存当前决定；不是删除结果"| D
-  A -->|"E-REV02-04 escalate 同提交附带升级事件"| F
-  D -->|"E-REV02-05 引用当前决定，basis=condition-cleared"| H
-  F -->|"E-REV02-06 先 record-decision，再引用 escalationEventId"| H
-  C -->|"E-REV02-07 从真实决定与前结果构建 rework context"| I
+  accTitle: 从报告构造控制窗口回调
+  accDescr: 回调目标由当前 Demand 的 Pod 选定，回调身份派生自结果身份。
+    A["导入报告"]
+    B["签发回调"]
+    C["回调提示"]
+    D["[计划]回调记录"]
+  A -->|"E-0703-01 请求签发"| B
+  B -->|"E-0703-02 渲染"| C
+  B -->|"E-0703-03 冻结"| D
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| [代码] | 确定性服务、守卫或纯决定；失败会拒绝转换。 |
-| [权威] | 持久事实；只能由指定写入者改变。 |
-| [视图] | 由权威派生的可重建数据，不授权写入。 |
-| resumption | 对同一个结果继续评审的来源指针；必须引用当前决定。 |
-| rework | 保留原 TaskPackage 的返工；再次导入产生新评审单元并保留旧历史。 |
+报告摘要是目标的陈述。回调中的文本由渲染器引用和裁剪，动作信息由服务提供，目标不能借报告更改回调地址。
 
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系与边界 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-REV02-01 | `src/capabilities/result-review/decide.ts#deriveImplementationDecisionBlockers` | 间接覆盖：`tests/capabilities/result-review/service.test.ts#executeImplementationReviewDecisionRequest`（经公共切片入口执行此内部关系） | 结果与完成门满足后允许接受 |
-| E-REV02-02 | `src/capabilities/result-review/decide.ts#deriveImplementationDecisionBlockers` | 间接覆盖：`tests/capabilities/result-review/service.test.ts#decideFixtureImplementation`（经公共切片入口执行此内部关系） | 失败独立检查形成整改依据 |
-| E-REV02-03 | `src/capabilities/result-review/service.ts#executeImplementationDecision` | 间接覆盖：`tests/capabilities/result-review/service.test.ts#executeImplementationReviewDecisionRequest`（经公共切片入口执行此内部关系） | blocked 保存当前决定；不是删除结果 |
-| E-REV02-04 | `src/capabilities/result-review/service.ts#executeImplementationDecision` | 间接覆盖：`tests/capabilities/result-review/service.test.ts#executeImplementationReviewDecisionRequest`（经公共切片入口执行此内部关系） | escalate 同提交附带升级事件 |
-| E-REV02-05 | `src/capabilities/result-review/decide.ts#deriveResumptionBlockers` | 间接覆盖：`tests/capabilities/result-review/service.test.ts#executeImplementationReviewDecisionRequest`（经公共切片入口执行此内部关系） | 引用当前决定，basis=condition-cleared |
-| E-REV02-06 | `src/capabilities/result-review/decide.ts#deriveResumptionBlockers` | 间接覆盖：`tests/capabilities/result-review/service.test.ts#executeDemandContinuationRequest`（经公共切片入口执行此内部关系） | 先 record-decision，再引用 escalationEventId |
-| E-REV02-07 | `src/capabilities/delivery/service.ts#loadReworkSource` | 间接覆盖：`tests/capabilities/result-review/service.test.ts#prepareFixtureDelivery`（经公共切片入口执行此内部关系） | 从真实决定与前结果构建 rework context |
+| A | `src/capabilities/result-review/service.ts#decideImport` | 导入报告 | 复验投递、围栏、证据和已报提交 |
+| B | `src/capabilities/result-review/service.ts#issueCallback` | 签发回调 | 取本 Pod 的 Controller 窗口并固定绑定 |
+| C | `src/capabilities/result-review/prompt.ts#renderWakeControllerPrompt` | 回调提示 | 以受限摘要和身份渲染唤醒消息 |
+| D | `src/governance/result/target-result-callback.ts#createTargetResultCallbackRecord` | 【计划】回调记录 | 生成首代提示摘要与回调身份 |
 
-## 双摘要防止对旧输入作决定
+### 逐边证据
 
-`loadDecisionSources` 完整审计历史，先核 snapshotDigest，再定位结果并核 reviewUnitDigest，最后检查 resumption 和本次重新读取的 hook 观察。旧快照或旧单元分别返回 snapshot-stale / review-unit-stale。已绑定幂等键优先回放，避免刚提交的决定因当前 phase 已前进而被拒。
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0703-01` | A → B | 请求签发 | 以当前预期修订加一和已构造的结果传入 | 间接覆盖：`tests/capabilities/result-review/service-import-and-callback.test.ts#importFixtureImplementationResult`，通过导入夹具对照旧代围栏、幂等与评审前取代 |
+| `E-0703-02` | B → C | 渲染 | 把目标摘要、结果陈述、分支、提交与下一步工具写进提示 | 间接覆盖：`tests/capabilities/result-review/service-import-and-callback.test.ts#importFixtureImplementationResult`，通过导入夹具对照旧代围栏、幂等与评审前取代 |
+| `E-0703-03` | B → D | 冻结 | 传入控制窗口绑定与提示，生成可持久化记录 | 间接覆盖：`tests/capabilities/result-review/service-import-and-callback.test.ts#importFixtureImplementationResult`，通过导入夹具对照旧代围栏、幂等与评审前取代 |
 
-两份摘要不包含本次 hook 集合；工具写决定时再次读取目标完成和回调落地，并把当次采用的引用放进决定记录。snapshotDigest / reviewUnitDigest 防止对旧业务单元判断，不能当成“已冻结全部环境观察”的证明。accept 的可选性与实际判断准入也不同：Controller 仍需提交符合决定合同的 assessment、independentChecks、rationale 与必要的 anchorEvidence。
+## 导入提交前后，哪些失败会阻止报告入账
 
-blocked 解除不自动产生新结果；escalated 回答由 Demand 的 continue 工具 action=record-decision 追加，随后仍需 Controller 明确提交 resumption 决定。产品缺陷走测试专题的修复授权分支。
+| 时点 | 检查或效果 | 实际结果 |
+| --- | --- | --- |
+| 追加前 | `assertReportedCommitsKnown` 检查报告中列出的 Git 对象 | 明确缺失或不是提交对象时拒绝。仓库不可观察时允许导入，在评审中保留未核实状态 |
+| 组装事件 | `decideImport` 固定结果、回调、证据解析收据与会话提示观察 | 回调许可随结果一起保存。控制窗口是否收到靠后续观察证明 |
+| 追加后 | 释放仍属于这份报告的围栏，`settleImport` 尝试登记提交证据 | 每次最多处理前八条，每条单独取证据发布锁。单条失败计数后继续，取消信号另行上抛 |
+| 生成答复 | 如果新增了证据，重读当前聚合，然后生成回调提示文件 | 导入回执取原提交，`next` 可以看到刚补入的证据。重放前还会核对控制窗口绑定是否仍一致 |
 
-待答升级还有取消分支：取消结束 `awaitingDecision` 并按原事务归档，不记录一个虚构的用户回答。若用户选择继续，仍须先 record-decision 再 resumption。两条路径的事件历史不会互相代写，见[取消与归档](./state-and-recovery.md)。
+`commitRecording` 区分本次登记、已登记、无法观察、受阻、失败和未尝试。次数上限只限自动登记，追加前对所报提交的存在性检查仍遍历整份清单。见 `src/capabilities/result-review/service.ts#recordReportedCommitEvidence`、`src/capabilities/result-review/service.ts#settleImport`、`src/capabilities/result-review/service.ts#replayImport`。测试 `tests/capabilities/result-review/reported-commit-evidence.test.ts#importReport` 覆盖明确缺失、仓库不可观察、单条失败继续与超出八条。
 
-## 继续阅读
+## 合同定位
 
-[本专题总览](./README.md) · [文件导入](./file-dependencies.md) · [回调信任与只读评审](./callback-trust-and-review.md) · [逐文件审阅记录](../../plans/review-2026-10-03-rc4/callback-review.md) · [图谱入口](../README.md)
+- `src/contracts/schemas/governance/demand/target-result-recorded-event-data-v2.schema.json`
+- `src/contracts/schemas/entrypoints/wakeflow-target-result-import-result.schema.json`
+
+[图谱目录](../README.md) · [本专题](./README.md) · [报告与收尾分别依赖什么](./file-dependencies.md)

@@ -1,167 +1,93 @@
 ---
-diagramId: ts-15-pod-runtime-call-flow
-viewType: state
-truthKind: in-progress-worktree
-reviewDepth: L5
-verifiedAt: 2026-10-03
-baselineCommit: d8fafff33919c728e3a9b91ec04aa50ec5e07f0c
-testEvidence: anchored
-audience:
-  - maintainer
-  - reviewer
-documentationOwner: Wakeflow Architecture Atlas
-generatedBy: manual-review
-sourcePaths:
-  - src/capabilities/pod/decide.ts
-  - src/capabilities/pod/service.ts
-  - src/governance/observation/active-projection-refresh.ts
-  - src/governance/pod/pod-state.ts
-  - src/governance/pod/worktree-disposal.ts
-  - src/kernel/pod-mutation-lock.ts
-schemaPaths:
-  - src/contracts/schemas/configuration/wakeflow-config.schema.json
-testPaths:
-  - tests/capabilities/demand/pod-concurrency.test.ts
-  - tests/capabilities/pod/decide.test.ts
-  - tests/capabilities/pod/service.test.ts
-refreshTriggers:
-  - src/capabilities/pod/decide.ts
-  - src/capabilities/pod/service.ts
-  - src/governance/observation/active-projection-refresh.ts
-  - src/governance/pod/pod-state.ts
-  - src/governance/pod/worktree-disposal.ts
-  - src/kernel/pod-mutation-lock.ts
-sourceFingerprint: sha256:d670be080c0afb44c1be7da3db11e3232488dc57c5bf9b4c167f6a6e971a5228
+diagramId: "ts-15-runtime-call-flow"
+viewType: "call-flow"
+truthKind: "current-code"
+reviewDepth: "L4"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
+documentationOwner: "Wakeflow Architecture Atlas"
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/capabilities/pod/service.ts", "src/configuration/wakeflow-config-authority-replacement.ts", "src/governance/pod/pod-mutation-lock.ts", "src/governance/pod/pod-worktree-receipts.ts"]
+schemaPaths: ["src/contracts/schemas/configuration/wakeflow-config.schema.json", "src/contracts/schemas/entrypoints/wakeflow-pod-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-pod-result.schema.json"]
+testPaths: ["tests/capabilities/pod/close-crash-occupied.test.ts", "tests/capabilities/pod/service.test.ts"]
+refreshTriggers: []
+sourceFingerprint: "sha256:c0b1b688420521daeb8f49572f025874d43f64412d3cfdb85fd4b4254592bf27"
 ---
 
-# Pod：派生状态、两段关闭与Pod锁
+# 从关闭意向到移除配置
 
-> 核验于 2026-10-03，基线 `d8fafff` 加当前未提交工作树。图表达实际源码分支，未提交实现标为进行中；不把开发阶段计划当作运行事实。来源与测试锚点按本文精确范围列出。
-
-## 执行环境状态的纯派生
+变更锁内复查配置与完整计划摘要，分两次关闭。恢复入口只处理回执。
 
 ```mermaid
 flowchart TB
-  accTitle: 执行环境状态的纯派生
-  accDescr: open或closing配置与当前绑定、回执和检出事实计算四种视图状态，视图转换本身不写配置。
-  a["Config lifecycle"]
-  o["open：所有窗口已绑定"]
-  r["每worktree回执同binding代且检出在"]
-  ready["ready：可以接工作"]
-  creating["creating：等待登记或有效回执"]
-  cl["closing：是否仍有绑定或检出"]
-  busy["closing：等待外部处置"]
-  done["closed：视图已清空，配置仍待移除"]
-  a -->|"E-PODSTATE-01 lifecycle为open"| o
-  o -->|"E-PODSTATE-02 全部窗口绑定后检查回执"| r
-  r -->|"E-PODSTATE-03 全部条件满足"| ready
-  o -->|"E-PODSTATE-04 缺任一绑定"| creating
-  r -->|"E-PODSTATE-05 缺回执、代际不符或检出缺失"| creating
-  a -->|"E-PODSTATE-06 lifecycle为closing"| cl
-  cl -->|"E-PODSTATE-07 任一绑定或检出仍在"| busy
-  cl -->|"E-PODSTATE-08 两者都空"| done
+  accTitle: 从关闭意向到移除配置
+  accDescr: 变更锁内复查配置与完整计划摘要，分两次关闭。
+    G["变更入口"]
+    H["写分派"]
+    I["请求关闭"]
+    J["完成关闭"]
+    K["配置提交"]
+    L["权威替换"]
+    M["清理两端"]
+    N["回执对账"]
+  G -->|"E-1503-01 复算并分派"| H
+  H -->|"E-1503-02 第一段"| I
+  I -->|"E-1503-03 标记关闭"| K
+  H -->|"E-1503-04 第二段"| J
+  J -->|"E-1503-05 移除"| K
+  K -->|"E-1503-06 替换"| L
+  J -->|"E-1503-07 退休"| M
+  N -->|"E-1503-08 补清"| M
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| 派生 | 这些节点是视图分类，不是额外持久状态机。 |
-| 同代 | receipt.bindingId等于worktree目标窗口当前Binding。 |
-| closed | 还存在配置的closing Pod已经可进行第二段close；移除后结果pod为null。 |
+图上 H 的两条关闭分支由不同调用进入。每次应用都在 Pod 变更锁内核对配置，重新生成计划，要求计划就绪且摘要仍相符。创建分支在这张图中省略。
 
-### 节点与源码定位
+第一段把生命周期改为 `closing`，写下请求时间与各仓库分支的处置。第二段先从配置移走组及其窗口，再清理窗口投影和两个宿主下的回执。配置替换成功与回执清理成功之间存在可观察的中断点。
 
-| 节点 | 文件 / 符号 | 职责 |
-| --- | --- | --- |
-| a | `src/governance/pod/pod-state.ts#derivePodState` | Config lifecycle |
-| o | `src/governance/pod/pod-state.ts#derivePodState` | open：所有窗口已绑定 |
-| r | `src/governance/pod/pod-state.ts#worktreeReady` | 每worktree回执同binding代且检出在 |
-| ready | `src/governance/pod/pod-state.ts#derivePodState` | ready：可以接工作 |
-| creating | `src/governance/pod/pod-state.ts#derivePodState` | creating：等待登记或有效回执 |
-| cl | `src/governance/pod/pod-state.ts#derivePodState` | closing：是否仍有绑定或检出 |
-| busy | `src/governance/pod/pod-state.ts#derivePodState` | closing：等待外部处置 |
-| done | `src/governance/pod/pod-state.ts#derivePodState` | closed：视图已清空，配置仍待移除 |
-
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系依据 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-PODSTATE-01 | `src/governance/pod/pod-state.ts#derivePodState` | `tests/capabilities/pod/decide.test.ts#derivePodState` | lifecycle为open |
-| E-PODSTATE-02 | `src/governance/pod/pod-state.ts#derivePodState` | `tests/capabilities/pod/decide.test.ts#derivePodState` | 全部窗口绑定后检查回执 |
-| E-PODSTATE-03 | `src/governance/pod/pod-state.ts#derivePodState` | `tests/capabilities/pod/decide.test.ts#derivePodState` | 全部条件满足 |
-| E-PODSTATE-04 | `src/governance/pod/pod-state.ts#derivePodState` | `tests/capabilities/pod/decide.test.ts#derivePodState` | 缺任一绑定 |
-| E-PODSTATE-05 | `src/governance/pod/pod-state.ts#derivePodState` | `tests/capabilities/pod/decide.test.ts#derivePodState` | 缺回执、代际不符或检出缺失 |
-| E-PODSTATE-06 | `src/governance/pod/pod-state.ts#derivePodState` | `tests/capabilities/pod/decide.test.ts#derivePodState` | lifecycle为closing |
-| E-PODSTATE-07 | `src/governance/pod/pod-state.ts#derivePodState` | `tests/capabilities/pod/decide.test.ts#derivePodState` | 任一绑定或检出仍在 |
-| E-PODSTATE-08 | `src/governance/pod/pod-state.ts#derivePodState` | `tests/capabilities/pod/decide.test.ts#derivePodState` | 两者都空 |
+| G | `src/capabilities/pod/service.ts#applyPod` | 变更入口 | 在 Pod 变更锁内检查配置并重算计划 |
+| H | `src/capabilities/pod/service.ts#applyPodLocked` | 写分派 | 区分创建、开始关闭与完成关闭 |
+| I | `src/capabilities/pod/service.ts#applyCloseRequest` | 请求关闭 | 记录分支处置、请求时刻及 closing |
+| J | `src/capabilities/pod/service.ts#applyCloseComplete` | 完成关闭 | 从配置移除窗口和 Pod，清理投影与回执 |
+| K | `src/capabilities/pod/service.ts#replaceConfig` | 配置提交 | 以当前来源替换配置，刷新窗口投影 |
+| L | `src/configuration/wakeflow-config-authority-replacement.ts#replaceWakeflowConfigAuthority` | 权威替换 | 比较来源、配置意图与当前文件 |
+| M | `src/governance/pod/pod-worktree-receipts.ts#retirePodReceiptsAllHosts` | 清理两端 | 退休各宿主保留的回执目录 |
+| N | `src/capabilities/pod/service.ts#recoverPod` | 回执对账 | 依据现有配置、检出及绑定清理 |
 
-## 两段关闭与并发复验
+### 逐边证据
 
-```mermaid
-flowchart TB
-  accTitle: 两段关闭与并发复验
-  accDescr: 第一段只记录closing及分支处置，第二段要求窗口和检出全清；apply先进入工作区exclusive，再在Pod短锁内复验。
-  a["close intent→planClose"]
-  b["open：非primary、无活动Demand、处置齐全"]
-  c["closing：无绑定且回执检出不在"]
-  l["工作区exclusive内：applyPod短锁"]
-  v["重验Config与新计划digest"]
-  first["第一段：Config记closing＋branches"]
-  last["第二段：Config移除Pod与窗口"]
-  r["退役自有投影和回执目录"]
-  a -->|"E-PODCLOSE-01 尚未closing用第一段准入"| b
-  a -->|"E-PODCLOSE-02 已closing用第二段准入"| c
-  b -->|"E-PODCLOSE-03 ready计划允许apply"| l
-  c -->|"E-PODCLOSE-04 ready计划允许apply"| l
-  l -->|"E-PODCLOSE-05 锁内重读占用并重算计划"| v
-  v -->|"E-PODCLOSE-06 close-request分支"| first
-  v -->|"E-PODCLOSE-07 close-complete分支"| last
-  last -->|"E-PODCLOSE-08 只清Wakeflow自有记录"| r
-```
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-1503-01` | G → H | 复算并分派 | 锁内重新规划，非 ready 或摘要改变均报 plan-drift | 间接覆盖：`tests/capabilities/pod/service.test.ts#POD_TOOL`，驱动计划、幂等应用、工作树握手及跨宿主关闭 |
+| `E-1503-02` | H → I | 第一段 | 主 Pod 或仍有活动 Demand 被挡，已登记仓库要有分支处置 | 间接覆盖：`tests/capabilities/pod/service.test.ts#POD_TOOL`，驱动计划、幂等应用、工作树握手及跨宿主关闭 |
+| `E-1503-03` | I → K | 标记关闭 | 留下 closing 和分支处置，配置仍有窗口 | 间接覆盖：`tests/capabilities/pod/service.test.ts#POD_TOOL`，驱动计划、幂等应用、工作树握手及跨宿主关闭 |
+| `E-1503-04` | H → J | 第二段 | 任一宿主还有绑定、检出在场或无法确认均被挡 | 间接覆盖：`tests/capabilities/pod/service.test.ts#POD_TOOL`，驱动计划、幂等应用、工作树握手及跨宿主关闭 |
+| `E-1503-05` | J → K | 移除 | 身份与窗口从配置移除后再清理投影和回执 | 间接覆盖：`tests/capabilities/pod/service.test.ts#POD_TOOL`，驱动计划、幂等应用、工作树握手及跨宿主关闭 |
+| `E-1503-06` | K → L | 替换 | 按当前配置来源作条件写入 | 间接覆盖：`tests/capabilities/pod/service.test.ts#POD_TOOL`，驱动计划、幂等应用、工作树握手及跨宿主关闭 |
+| `E-1503-07` | J → M | 退休 | 清理所有宿主在该 Pod 下的回执 | 间接覆盖：`tests/capabilities/pod/service.test.ts#POD_TOOL`，驱动计划、幂等应用、工作树握手及跨宿主关闭 |
+| `E-1503-08` | N → M | 补清 | 配置已无该 Pod 时仅退休孤儿回执目录 | 间接覆盖：`tests/capabilities/pod/close-crash-occupied.test.ts#POD_TOOL`，在第二段关闭中断后对账，验证回执占用解除 |
 
-### 本图术语说明
+关闭时先退役窗口，随后由宿主处置工作树。旧配置已删除而清理中断时，旧回执仍可造成 worktree-occupied，按原 Pod 标识 recover 清理。
 
-| 术语 | 本图含义 |
-| --- | --- |
-| 分支处置 | Controller报告merged或abandoned；不通过此工具执行Git合并。 |
-| 两段关闭 | 中间由Agent退役窗口并处置检出；不能把这个等待画成一次锁内操作。 |
-| 并发复验 | Pod配置变更的exclusive阻挡shared运行；内部Pod锁再复验占用，不代表跨Pod配置变更可绕过exclusive。 |
+## 一条回执何时能删
 
-### 节点与源码定位
-
-| 节点 | 文件 / 符号 | 职责 |
+| 恢复时看到的事实 | `recoverPod` 的行为 | `retiredReceipts` 的计数口径 |
 | --- | --- | --- |
-| a | `src/capabilities/pod/service.ts#planClose` | close intent→planClose |
-| b | `src/capabilities/pod/decide.ts#deriveCloseRequestBlockers` | open：非primary、无活动Demand、处置齐全 |
-| c | `src/capabilities/pod/decide.ts#deriveCloseCompleteBlockers` | closing：无绑定且回执检出不在 |
-| l | `src/capabilities/pod/service.ts#applyPod` | exclusive范围内的Pod短锁 |
-| v | `src/capabilities/pod/service.ts#applyPod` | 重验Config与新计划digest |
-| first | `src/capabilities/pod/service.ts#applyCloseRequest` | 第一段：Config记closing＋branches |
-| last | `src/capabilities/pod/service.ts#applyCloseComplete` | 第二段：Config移除Pod与窗口 |
-| r | `src/capabilities/pod/service.ts#applyCloseComplete` | 退役自有投影和回执目录 |
+| 配置中已经没有该 Pod | 在所有宿主下清理这个 Pod 的孤立回执目录 | 成功清掉的宿主目录数 |
+| Pod 仍在，检出明确消失，或该窗口已有另一代绑定 | 逐条移除满足条件的回执 | 成功移除的记录数 |
+| Pod 仍在，窗口无绑定，检出存在或无法确认 | 保留回执。没有绑定本身不足以证明检出已释放 | 这些保留项不计入 |
 
-### 本图边级证据
+正常第二段关闭的计数又有区别。它先列出两个宿主的合并回执，再清理目录，`closed` 回执取清理之前的记录数。见 `src/capabilities/pod/service.ts#applyCloseComplete`。测试 `tests/capabilities/pod/close-crash-occupied.test.ts#POD_TOOL` 展示了为何配置中已找不到旧 Pod，新 Pod 登记同一检出时却仍收到 `worktree-occupied`。
 
-| 编号 | 代码证据 | 测试证据 | 关系依据 |
-| --- | --- | --- | --- |
-| E-PODCLOSE-01 | `src/capabilities/pod/service.ts#planClose` | `tests/capabilities/pod/service.test.ts#executePodRequest` | 尚未closing用第一段准入 |
-| E-PODCLOSE-02 | `src/capabilities/pod/service.ts#planClose` | `tests/capabilities/pod/service.test.ts#executePodRequest` | 已closing用第二段准入 |
-| E-PODCLOSE-03 | `src/capabilities/pod/service.ts#executePodRequest` | `tests/capabilities/pod/service.test.ts#executePodRequest` | ready计划允许apply |
-| E-PODCLOSE-04 | `src/capabilities/pod/service.ts#executePodRequest` | `tests/capabilities/pod/service.test.ts#executePodRequest` | ready计划允许apply |
-| E-PODCLOSE-05 | `src/capabilities/pod/service.ts#applyPod` | `tests/capabilities/demand/pod-concurrency.test.ts#executePodRequest` | 锁内重读占用并重算计划 |
-| E-PODCLOSE-06 | `src/capabilities/pod/service.ts#applyPodLocked` | `tests/capabilities/pod/service.test.ts#executePodRequest` | close-request分支 |
-| E-PODCLOSE-07 | `src/capabilities/pod/service.ts#applyPodLocked` | `tests/capabilities/pod/service.test.ts#executePodRequest` | close-complete分支 |
-| E-PODCLOSE-08 | `src/capabilities/pod/service.ts#applyCloseComplete` | `tests/capabilities/pod/service.test.ts#executePodRequest` | 只清Wakeflow自有记录 |
+## 合同定位
 
-## recover与残余边界
+- `src/contracts/schemas/configuration/wakeflow-config.schema.json`
+- `src/contracts/schemas/entrypoints/wakeflow-pod-request.schema.json`
+- `src/contracts/schemas/entrypoints/wakeflow-pod-result.schema.json`
 
-`src/capabilities/pod/service.ts#recoverPod`只做回执对账：配置无Pod时清孤儿私有目录；仍有Pod时退休检出已消失或bindingId不同代的回执。它不恢复配置事务，不创建/删除实际worktree；recover外层现在也进入工作区exclusive，但仍没有额外包入`src/kernel/pod-mutation-lock.ts#withPodMutation`或`src/governance/observation/active-projection-refresh.ts#afterMutationRefresh`。图只对apply声明内层Pod短锁与活动投影刷新。
-
-`src/governance/pod/worktree-disposal.ts#worktreeDisposalGuidance`按宿主profile的worktree启动方式及登记时locked标记给unlock与remove建议，路径做POSIX引用和512字符限制。输出是建议文本；被截断的异常长路径需Agent从真实回执核对后执行。
-
-并发测试区分两层：普通Demand创建使用shared并按Pod占用锁，同Pod竞争被pod-busy或plan-drift拒绝，不同Pod的Demand创建仍可并行；Pod工具改配置使用exclusive，需要等待在途shared操作。
-
-## 继续阅读
-
-[文件导入](./file-dependencies.md) · [运行分支](./runtime-call-flow.md) · [本模块总览](./README.md) · [全局入口](../README.md) · [本轮增量审阅](../../plans/review-2026-10-03/coordination.md) · [前轮完整审阅](../../plans/review-2026-10-02/coordination-evidence.md)
+[图谱目录](../README.md) · [本专题](./README.md) · [配置、窗口和检出各自的依赖](./file-dependencies.md)

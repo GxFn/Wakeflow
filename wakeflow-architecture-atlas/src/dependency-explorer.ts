@@ -1,5 +1,8 @@
 import cytoscape from "cytoscape";
 import elk from "cytoscape-elk";
+import {icon} from "./atlas-visuals";
+import type {Relation} from "./reader-state";
+import {fileRoute} from "./evidence-view";
 
 cytoscape.use(elk);
 
@@ -51,14 +54,17 @@ export interface DependencyExplorerSelection {
 
 export interface DependencyExplorerOptions {
   readonly source: string;
+  readonly relations: ReadonlyMap<string,Relation>;
+  readonly selectRelation: (token: string | null) => void;
   readonly filePaths?: Readonly<Record<string, string>>;
   readonly theme: ExplorerTheme;
-  readonly onSelection: (selection: DependencyExplorerSelection | null) => void;
   readonly onLocateEvidence: (token: string) => void;
 }
 
 export interface DependencyExplorerHandle {
   readonly root: HTMLElement;
+  hasElement(key: string): boolean;
+  reveal(key: string): void;
   destroy(): void;
 }
 
@@ -72,17 +78,14 @@ export async function mountDependencyExplorer(
   host.className = "dependency-explorer";
   host.innerHTML = `
     <header class="dependency-explorer-header">
-      <div>
-        <p class="dependency-eyebrow">文件级依赖探索</p>
-        <h3>交互式文件依赖图</h3>
-        <p>默认隐藏证据编号；选择节点后聚焦关系，选择连线后再显示边语义与证据。</p>
-      </div>
+      <span class="figure-label">${icon("tree",16)} 文件依赖</span>
       <div class="dependency-count" aria-live="polite"></div>
+      <button type="button" class="import-switch">逐条读</button>
     </header>
     <div class="dependency-toolbar" aria-label="文件依赖图控制栏">
       <label class="dependency-search">
         <span>查找文件</span>
-        <input type="search" placeholder="文件名、路径或 F-编号" autocomplete="off" />
+        <input type="search" placeholder="文件、路径、符号或编号" autocomplete="off" />
       </label>
       <label class="dependency-filter">
         <span>关系</span>
@@ -96,25 +99,35 @@ export async function mountDependencyExplorer(
         <legend>聚焦范围</legend>
         <button type="button" data-focus-mode="overview" class="active">入口概览</button>
         <button type="button" data-focus-mode="all">全图</button>
-        <button type="button" data-focus-mode="neighborhood" disabled>1-hop</button>
+        <button type="button" data-focus-mode="neighborhood" disabled>相邻</button>
         <button type="button" data-focus-mode="upstream" disabled>上游</button>
         <button type="button" data-focus-mode="downstream" disabled>下游</button>
       </fieldset>
       <div class="dependency-view-controls">
-        <button type="button" data-graph-action="layout">重新布局</button>
-        <button type="button" data-graph-action="fit">适配视图</button>
-        <button type="button" data-graph-action="fullscreen">全屏</button>
+        <button type="button" data-graph-action="less" aria-label="缩小依赖图" title="缩小">${icon("minus",16)}</button>
+        <button type="button" data-graph-action="more" aria-label="放大依赖图" title="放大">${icon("plus",16)}</button>
+        <button type="button" data-graph-action="layout" aria-label="重新布局" title="重新布局">${icon("sliders",16)}</button>
+        <button type="button" data-graph-action="fit" aria-label="适配视图" title="适配视图">${icon("target",16)}</button>
+        <button type="button" data-graph-action="fullscreen" aria-label="全屏" title="全屏">${icon("expand",16)}</button>
       </div>
+    </div>
+    <div class="import-results" hidden></div>
+    <div class="import-list" hidden></div>
+    <div class="import-pager" hidden>
+      <button type="button" aria-label="上一条引用">${icon("left",16)}</button>
+      <output></output>
+      <button type="button" aria-label="下一条引用">${icon("right",16)}</button>
+      <button type="button">恢复全图</button>
     </div>
     <div class="dependency-workspace">
       <div class="dependency-canvas-wrap">
         <div class="dependency-loading" role="status">ELK 正在计算正交布局…</div>
         <div class="dependency-canvas" role="application" tabindex="0" aria-label="交互式 TypeScript 文件依赖图"></div>
-        <p class="dependency-canvas-hint">滚轮缩放 · 拖动画布 · 单击文件聚焦 · 单击空白恢复入口概览</p>
+        <p class="dependency-canvas-hint">拖动画布 · Ctrl / ⌘ + 滚轮缩放 · 点选文件查看关联</p>
       </div>
       <aside class="dependency-inspector" aria-label="所选文件或关系的审阅信息">
         <p class="dependency-inspector-kind">尚未选择</p>
-        <h4>选择一个文件开始 Review</h4>
+        <h4>选择文件或关系</h4>
         <p class="dependency-inspector-summary">你将看到所属边界、入站/出站关系以及可定位的证据编号。</p>
         <dl></dl>
         <button type="button" class="dependency-evidence-button" disabled>定位边级证据</button>
@@ -123,10 +136,10 @@ export async function mountDependencyExplorer(
     <footer class="dependency-legend">
       <div class="dependency-legend-items" aria-label="节点分组图例"></div>
       <dl class="dependency-terms">
-        <div><dt>1-hop</dt><dd>当前文件及与它直接相连的一层文件。</dd></div>
+        <div><dt>相邻</dt><dd>当前文件及与它直接相连的一层文件。</dd></div>
         <div><dt>上游/下游</dt><dd>分别表示依赖当前文件、以及被当前文件依赖的方向。</dd></div>
-        <div><dt>ELK</dt><dd>Eclipse Layout Kernel；用于分层、正交布局并减少交叉线。</dd></div>
-        <div><dt>证据编号</dt><dd>F- 表示文件，E- 表示关系；默认不常驻画布。</dd></div>
+        <div><dt>线型</dt><dd>实线包含值导入，虚线只导入类型。选中后可核对成员。</dd></div>
+        <div><dt>证据编号</dt><dd>选择文件或连线可以跳到下方证据表。</dd></div>
       </dl>
     </footer>
   `;
@@ -135,6 +148,16 @@ export async function mountDependencyExplorer(
   const loading = requiredChild<HTMLElement>(host, ".dependency-loading");
   const count = requiredChild<HTMLElement>(host, ".dependency-count");
   const search = requiredChild<HTMLInputElement>(host, ".dependency-search input");
+  const results = requiredChild<HTMLElement>(host,".import-results");
+  const list = requiredChild<HTMLElement>(host,".import-list");
+  const toggle = requiredChild<HTMLButtonElement>(host,".import-switch");
+  const pager = requiredChild<HTMLElement>(host,".import-pager");
+  const [previous,next,restore] = pager.querySelectorAll("button");
+  const evidence = new Map(model.nodes.map(node => {
+    const edge = model.edges.find(e => e.source === node.id || e.target === node.id);
+    const data = edge && options.relations.get(edge.id);
+    return [node.id,edge?.source === node.id ? data?.from : data?.to];
+  }));
   const relationFilter = requiredChild<HTMLSelectElement>(host, ".dependency-filter select");
   const inspectorKind = requiredChild<HTMLElement>(host, ".dependency-inspector-kind");
   const inspectorTitle = requiredChild<HTMLElement>(host, ".dependency-inspector h4");
@@ -146,6 +169,7 @@ export async function mountDependencyExplorer(
   renderLegend(requiredChild<HTMLElement>(host, ".dependency-legend-items"), model);
   search.value = "";
   relationFilter.value = "all";
+  relationFilter.parentElement!.hidden = !model.edges.some(edge => edge.kind === "contract");
 
   const cy = cytoscape({
     container: canvas,
@@ -155,10 +179,23 @@ export async function mountDependencyExplorer(
     maxZoom: 3.5,
     selectionType: "single",
     boxSelectionEnabled: false,
+    userZoomingEnabled: false,
   });
 
+  function zoom(factor: number, x = cy.width()/2, y = cy.height()/2): void {
+    cy.zoom({level: cy.zoom()*factor, renderedPosition: {x,y}});
+  }
+  const wheelZoom = (event: WheelEvent) => {
+    if (!event.ctrlKey && !event.metaKey && document.fullscreenElement !== host) return;
+    event.preventDefault();
+    const bounds = canvas.getBoundingClientRect();
+    zoom(Math.exp(-Math.max(-100, Math.min(100,event.deltaY))*.003),event.clientX-bounds.left,event.clientY-bounds.top);
+  };
+  canvas.addEventListener("wheel",wheelZoom,{passive:false});
+  requiredChild<HTMLButtonElement>(host,"[data-graph-action='less']").onclick = () => zoom(1/1.2);
+  requiredChild<HTMLButtonElement>(host,"[data-graph-action='more']").onclick = () => zoom(1.2);
   let destroyed = false;
-  let focusMode: FocusMode = "overview";
+  let focusMode: FocusMode = "all";
   let activeNodeId: string | null = null;
   let selectedEvidenceToken: string | null = null;
   let fullscreenFitTimer: number | null = null;
@@ -166,29 +203,43 @@ export async function mountDependencyExplorer(
   let layoutReady = false;
   const fullPositions = new Map<string, cytoscape.Position>();
 
+  function fitVisible(): void {
+    if (selectedEvidenceToken && cy.getElementById(selectedEvidenceToken).isEdge()) {
+      focusPair(cy.getElementById(selectedEvidenceToken));
+      return;
+    }
+    const visible = cy.elements().not(".is-filtered, .is-context-muted");
+    if (focusMode === "all") cy.fit(visible, 30);
+    else fitElements(cy, visible);
+  }
+
   const resizeObserver = new ResizeObserver(() => {
     cy.resize();
     if (!layoutReady || destroyed) return;
     if (resizeFitTimer !== null) window.clearTimeout(resizeFitTimer);
     resizeFitTimer = window.setTimeout(() => {
       if (destroyed) return;
-      fitElements(cy, cy.elements().not(".is-filtered, .is-context-muted"));
+      fitVisible();
     }, 120);
   });
   resizeObserver.observe(canvas);
 
   function updateCount(): void {
-    const visibleEdges = cy.edges().not(".is-filtered").length;
+    const visibleEdges = cy.edges().not(".is-filtered, .is-context-muted").length;
     const fileNodes = cy.nodes().filter((node) => !Boolean(node.data("isGroup")));
-    const mutedNodes = fileNodes.filter(".is-context-muted, .is-search-muted").length;
+    const mutedNodes = fileNodes.filter(".is-context-muted").length;
     const focusDescription = mutedNodes > 0 ? ` · 聚焦 ${model.nodes.length - mutedNodes} 个文件` : "";
-    count.textContent = `${model.nodes.length} 个文件 · ${visibleEdges} 条可见关系${focusDescription}`;
+    count.textContent = !list.hidden ? `${model.edges.length} 条关系`
+      : selectedEvidenceToken && !activeNodeId ? selectedEvidenceToken + " · 2 个文件"
+      : `${model.nodes.length} 个文件 · ${visibleEdges} 条可见关系${focusDescription}`;
   }
 
   function updateFocusButtons(): void {
     for (const button of focusButtons) {
       const mode = button.dataset.focusMode as FocusMode;
-      button.classList.toggle("active", mode === focusMode);
+      const active = mode === focusMode && !(selectedEvidenceToken && !activeNodeId);
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
       button.disabled = mode !== "overview" && mode !== "all" && activeNodeId === null;
     }
   }
@@ -198,15 +249,18 @@ export async function mountDependencyExplorer(
     rows: readonly [string, string][] = [],
   ): void {
     inspectorList.replaceChildren();
+    host.classList.toggle("pair-view",selection?.kind === "关系");
+    pager.hidden = selection?.kind !== "关系";
+    if (selection?.kind !== "关系") options.selectRelation(null);
+    requiredChild<HTMLElement>(host, ".dependency-inspector").scrollTop = 0;
     if (selection === null) {
       host.classList.remove("has-selection");
       inspectorKind.textContent = "尚未选择";
-      inspectorTitle.textContent = "选择一个文件开始 Review";
+      inspectorTitle.textContent = "选择文件或关系";
       inspectorSummary.textContent = "你将看到所属边界、入站/出站关系以及可定位的证据编号。";
       selectedEvidenceToken = null;
       evidenceButton.disabled = true;
       evidenceButton.textContent = "定位证据";
-      options.onSelection(null);
       return;
     }
     host.classList.add("has-selection");
@@ -217,13 +271,18 @@ export async function mountDependencyExplorer(
       const term = document.createElement("dt");
       term.textContent = termValue;
       const description = document.createElement("dd");
-      description.textContent = descriptionValue;
+      if (/^(src|tooling)\/[\w./-]+\.ts$/u.test(descriptionValue)) {
+        const link = document.createElement("a");
+        link.href = fileRoute(descriptionValue);
+        link.textContent = descriptionValue;
+        link.title = "查看完整静态上下游";
+        description.append(link);
+      } else description.textContent = descriptionValue;
       inspectorList.append(term, description);
     }
     selectedEvidenceToken = selection.evidenceToken ?? null;
     evidenceButton.disabled = selectedEvidenceToken === null;
     evidenceButton.textContent = selection.kind === "节点" ? "定位文件证据" : "定位边级证据";
-    options.onSelection(selection);
   }
 
   function setFocusMode(nextMode: FocusMode, fit = true): void {
@@ -231,7 +290,7 @@ export async function mountDependencyExplorer(
     focusMode = needsActiveNode && activeNodeId === null ? "overview" : nextMode;
     if (focusMode === "overview") applyOverviewPositions(cy);
     else restoreFullPositions(cy, fullPositions);
-    cy.elements().removeClass("is-context-muted");
+    cy.elements().removeClass("is-context-muted narrow-link");
     if (focusMode === "overview" || (focusMode !== "all" && activeNodeId !== null)) {
       const keep = focusMode === "overview"
         ? collectOverviewIds(cy)
@@ -239,11 +298,16 @@ export async function mountDependencyExplorer(
       cy.elements().forEach((element) => {
         element.toggleClass("is-context-muted", !keep.has(element.id()));
       });
+      const links = cy.edges().not(".is-context-muted, .is-filtered");
+      if (links.length === 1 && host.clientWidth < 540) {
+        links.addClass("narrow-link");
+        links.source().position({x:0,y:0});
+        links.target().position({x:0,y:182});
+      }
       if (fit) fitElements(cy, cy.elements().not(".is-context-muted, .is-filtered"));
     } else if (fit) {
-      fitElements(cy, cy.elements().not(".is-filtered"));
+      fitVisible();
     }
-    if (fit && activeNodeId !== null && cy.width() < 700) cy.panBy({x: -120, y: 0});
     updateFocusButtons();
     updateCount();
   }
@@ -252,35 +316,55 @@ export async function mountDependencyExplorer(
     activeNodeId = null;
     cy.elements().unselect();
     setInspector(null);
-    setFocusMode("overview", fit);
+    setFocusMode("all", fit);
   }
 
   function selectNode(node: cytoscape.NodeSingular): void {
+    displayList(false);
+    results.hidden = true;
+    search.value = "";
     activeNodeId = node.id();
+    cy.elements().unselect();
+    node.select();
     const incoming = node.incomers("edge").not(".is-filtered").length;
     const outgoing = node.outgoers("edge").not(".is-filtered").length;
     const selection: DependencyExplorerSelection = {
       kind: "节点",
       title: String(node.data("label")),
-      summary: `${String(node.data("groupLabel"))} · ${incoming} 条入站 / ${outgoing} 条出站`,
+      summary: `${evidence.get(node.id())?.name ?? node.data("groupLabel")} · ${incoming} 条入站 / ${outgoing} 条出站`,
       evidenceToken: optionalString(node.data("evidenceId")),
     };
     setInspector(selection, [
       ["路径", String(node.data("path"))],
-      ["来源", String(node.data("sourceKind"))],
+      ["符号", evidence.get(node.id())?.ref.split("#")[1] ?? "见节点表"],
+      ["职责", evidence.get(node.id())?.effect ?? String(node.data("sourceKind"))],
       ["边界", String(node.data("groupLabel"))],
       ["文件证据", optionalString(node.data("evidenceId")) ?? "未标注"],
     ]);
-    setFocusMode(focusMode === "all" ? "neighborhood" : focusMode);
+    setFocusMode(focusMode === "all" || focusMode === "overview" ? "neighborhood" : focusMode);
   }
 
-  function selectEdge(edge: cytoscape.EdgeSingular): void {
+  function selectEdge(edge: cytoscape.EdgeSingular, remember = true): void {
+    displayList(false);
+    results.hidden = true;
     activeNodeId = null;
     focusMode = "all";
     restoreFullPositions(cy, fullPositions);
-    cy.elements().removeClass("is-context-muted");
+    search.value = "";
+    cy.elements().removeClass("is-context-muted narrow-link");
     const source = edge.source();
     const target = edge.target();
+    cy.elements().unselect();
+    edge.select();
+    const data = options.relations.get(edge.id());
+    if (remember) options.selectRelation(edge.id());
+    const index = model.edges.findIndex(item => item.id === edge.id());
+    previous.disabled = index <= 0;
+    next.disabled = index === model.edges.length - 1;
+    pager.querySelector("output")!.value = `引用 ${index+1} / ${model.edges.length}`;
+    previous.onclick = () => selectEdge(cy.getElementById(model.edges[index-1].id));
+    next.onclick = () => selectEdge(cy.getElementById(model.edges[index+1].id));
+    restore.onclick = () => clearSelection();
     const selection: DependencyExplorerSelection = {
       kind: "关系",
       title: String(edge.data("relation")),
@@ -290,11 +374,23 @@ export async function mountDependencyExplorer(
     setInspector(selection, [
       ["起点", String(source.data("path"))],
       ["终点", String(target.data("path"))],
-      ["关系", String(edge.data("relation"))],
+      ["依据", data?.basis.replaceAll("`","") ?? String(edge.data("relation"))],
+      ["测试", data?.coverage ?? "见证据表"],
       ["边证据", optionalString(edge.data("evidenceId")) ?? "未标注"],
     ]);
     updateFocusButtons();
+    focusPair(edge);
     updateCount();
+  }
+
+  function focusPair(edge: cytoscape.EdgeSingular): void {
+    // Keep the complete pair legible even if the original edge spans many layers.
+    const pair = edge.connectedNodes();
+    const vertical = cy.width() < 500;
+    cy.elements().not(pair.union(edge)).addClass("is-context-muted");
+    edge.source().position({x:0,y:0});
+    edge.target().position(vertical ? {x:0,y:182} : {x:374,y:0});
+    fitElements(cy,pair,24);
   }
 
   function applyRelationFilter(): void {
@@ -308,28 +404,50 @@ export async function mountDependencyExplorer(
 
   function applySearch(): void {
     const query = search.value.trim().toLocaleLowerCase("zh-CN");
-    if (query.length > 0 && focusMode === "overview") setFocusMode("all", false);
-    cy.elements().removeClass("is-search-muted search-match");
-    if (query.length === 0) {
-      updateCount();
-      return;
+    results.replaceChildren();
+    results.hidden = !query;
+    if (!query) return;
+    for (const node of model.nodes) {
+      const symbol = evidence.get(node.id)?.ref.split("#")[1] ?? "";
+      if (![node.label,node.path,symbol,node.id].some(s => s.toLowerCase().includes(query))) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = [node.id,node.shortLabel,symbol].filter(Boolean).join(" · ");
+      button.onclick = () => selectNode(cy.getElementById(node.id));
+      results.append(button);
     }
-    const fileNodes = cy.nodes().filter((node) => !Boolean(node.data("isGroup")));
-    const matches = fileNodes.filter((node) => String(node.data("searchText")).includes(query));
-    fileNodes.forEach((node) => {
-      node.toggleClass("is-search-muted", !matches.contains(node));
-    });
-    matches.addClass("search-match");
-    cy.edges().forEach((edge) => {
-      edge.toggleClass("is-search-muted", !matches.contains(edge.source()) && !matches.contains(edge.target()));
-    });
-    cy.nodes().filter((node) => Boolean(node.data("isGroup"))).forEach((group) => {
-      const hasMatch = group.descendants().some((node) => matches.contains(node));
-      group.toggleClass("is-search-muted", !hasMatch);
-    });
-    if (matches.length > 0) fitElements(cy, matches.union(matches.parents()), 110);
-    count.textContent = `${matches.length} 个匹配文件 · ${cy.edges().not(".is-filtered").length} 条可见关系`;
+    for (const edge of model.edges) {
+      const data = options.relations.get(edge.id);
+      if (![edge.id,data?.basis ?? ""].some(value => value.toLowerCase().includes(query))) continue;
+      results.append(edgeButton(edge));
+    }
+    if (!results.childElementCount) results.textContent = "本图没有匹配的文件、符号或关系。";
   }
+
+  function edgeButton(edge: DependencyEdge) {
+    const button = document.createElement("button");
+    button.type = "button";
+    const label = document.createElement("small");
+    label.textContent = edge.id + " · " + edge.relation;
+    const name = (id: string) => model.nodes.find(n => n.id === id)?.shortLabel ?? id;
+    button.append(label,name(edge.source) + " → " + name(edge.target));
+    button.onclick = () => selectEdge(cy.getElementById(edge.id));
+    return button;
+  }
+  list.append(...model.edges.map(edgeButton));
+
+  function displayList(active:boolean) {
+    host.classList.toggle("show-import-list",active);
+    list.hidden = !active;
+    toggle.setAttribute("aria-pressed",String(active));
+    toggle.textContent = active ? "查看画布" : "逐条读";
+    updateCount();
+  }
+  toggle.onclick = () => {
+    search.value = "";
+    applySearch();
+    displayList(Boolean(list.hidden));
+  };
 
   async function runLayout(): Promise<void> {
     layoutReady = false;
@@ -352,13 +470,15 @@ export async function mountDependencyExplorer(
   cy.on("mouseover", "edge", (event) => (event.target as cytoscape.EdgeSingular).addClass("is-hovered"));
   cy.on("mouseout", "edge", (event) => (event.target as cytoscape.EdgeSingular).removeClass("is-hovered"));
   cy.on("tap", (event) => {
-    if (event.target === cy) clearSelection(false);
+    if (event.target === cy && (activeNodeId || selectedEvidenceToken)) clearSelection();
   });
 
   for (const button of focusButtons) {
     button.addEventListener("click", () => {
       const mode = button.dataset.focusMode as FocusMode;
       if (mode === "overview" || mode === "all") {
+        search.value = "";
+        results.hidden = true;
         activeNodeId = null;
         cy.elements().unselect();
         setInspector(null);
@@ -369,6 +489,7 @@ export async function mountDependencyExplorer(
   relationFilter.addEventListener("change", applyRelationFilter);
   search.addEventListener("input", applySearch);
   search.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing && !results.hidden) results.querySelector("button")?.click();
     if (event.key !== "Escape") return;
     search.value = "";
     applySearch();
@@ -380,22 +501,27 @@ export async function mountDependencyExplorer(
   requiredChild<HTMLButtonElement>(host, "[data-graph-action='layout']")
     .addEventListener("click", () => void runLayout());
   requiredChild<HTMLButtonElement>(host, "[data-graph-action='fit']")
-    .addEventListener("click", () => fitElements(cy, cy.elements().not(".is-filtered, .is-context-muted")));
+    .addEventListener("click", () => fitVisible());
   fullscreenButton.addEventListener("click", () => {
     if (document.fullscreenElement === host) void document.exitFullscreen();
     else void host.requestFullscreen();
   });
   canvas.addEventListener("keydown", (event) => {
     if (event.key === "Escape") clearSelection();
-    if (event.key === "0") fitElements(cy, cy.elements().not(".is-filtered, .is-context-muted"));
+    if (event.key === "+" || event.key === "=") zoom(1.2);
+    if (event.key === "-") zoom(1/1.2);
+    if (event.key === "0") fitVisible();
   });
 
   const fullscreenListener = () => {
-    fullscreenButton.textContent = document.fullscreenElement === host ? "退出全屏" : "全屏";
+    const fullscreen = document.fullscreenElement === host;
+    fullscreenButton.innerHTML = icon(fullscreen ? "shrink" : "expand",16);
+    fullscreenButton.title = fullscreen ? "退出全屏" : "全屏";
+    fullscreenButton.setAttribute("aria-label",fullscreenButton.title);
     const resizeAndFit = () => {
       if (destroyed) return;
       cy.resize();
-      fitElements(cy, cy.elements().not(".is-filtered, .is-context-muted"));
+      fitVisible();
     };
     requestAnimationFrame(() => requestAnimationFrame(resizeAndFit));
     if (fullscreenFitTimer !== null) window.clearTimeout(fullscreenFitTimer);
@@ -406,10 +532,29 @@ export async function mountDependencyExplorer(
   updateCount();
   updateFocusButtons();
   await runLayout();
+  // On small screens show a legible, connected pair first. The full reference
+  // list remains a single tap away. Mounting a second figure never changes URL.
+  if (canvas.clientWidth < 540 && model.edges.length) {
+    selectEdge(cy.getElementById(model.edges[0].id),false);
+  }
 
   return {
     root: host,
+    hasElement: key => cy.getElementById(key).length > 0,
+    reveal: key => {
+      search.value = "";
+      applySearch();
+      relationFilter.value = "all";
+      applyRelationFilter();
+      const element = cy.getElementById(key);
+      cy.elements().unselect();
+      if (element.isNode()) selectNode(element);
+      if (element.isEdge()) {
+        selectEdge(element);
+      }
+    },
     destroy: () => {
+      canvas.removeEventListener("wheel",wheelZoom);
       destroyed = true;
       if (fullscreenFitTimer !== null) window.clearTimeout(fullscreenFitTimer);
       if (resizeFitTimer !== null) window.clearTimeout(resizeFitTimer);
@@ -486,7 +631,7 @@ function parseMermaidDependencyGraph(source: string, filePaths: Readonly<Record<
 
   return {
     groups: [...groups.values()],
-    nodes: [...nodes.values()].map((node) => ({...node, evidenceId: node.evidenceId ?? edges.find((edge) => edge.source === node.id || edge.target === node.id)?.evidenceId})),
+    nodes: [...nodes.values()].map(node => ({...node, evidenceId: node.evidenceId ?? node.id})),
     edges: edges.filter((edge) => nodes.has(edge.source) && nodes.has(edge.target)),
   };
 }
@@ -514,6 +659,7 @@ function createElements(model: DependencyGraphModel): cytoscape.ElementDefinitio
     data: {
       id: node.id,
       label: node.shortLabel,
+      wrapped: node.shortLabel.replaceAll("-", "-\u200b").replaceAll("/", "/\u200b"),
       fullLabel: node.label,
       path: node.path,
       evidenceId: node.evidenceId ?? "",
@@ -533,7 +679,7 @@ function createElements(model: DependencyGraphModel): cytoscape.ElementDefinitio
       evidenceId: edge.evidenceId ?? "",
       kind: edge.kind,
     },
-    classes: `dependency-edge relation-${edge.kind}`,
+    classes: `dependency-edge relation-${edge.kind}` + (edge.relation === "仅导入类型" ? " type-only" : ""),
   }));
   return [...nodeElements, ...edgeElements];
 }
@@ -569,15 +715,16 @@ function legendKind(kind: NodeKind): "root" | "shared" | "host" | "domain" | "ge
 
 function createStyles(theme: ExplorerTheme): cytoscape.StylesheetJson {
   const dark = theme === "dark";
-  const foreground = dark ? "#e8eef9" : "#172238";
-  const muted = dark ? "#aab7ca" : "#5b687d";
-  const surface = dark ? "#172235" : "#ffffff";
+  const foreground = dark ? "#ebecf7" : "#232439";
+  const muted = dark ? "#a0a5b9" : "#63697e";
+  const surface = dark ? "#151722" : "#ffffff";
+  const selectionColor = dark ? "#b6adff" : "#6457d9";
   const groupBackground = dark ? "#202e45" : "#edf2fa";
   return [
     {
       selector: "node.dependency-node",
       style: {
-        label: "data(label)",
+        label: "data(wrapped)",
         shape: "round-rectangle",
         width: 190,
         height: 64,
@@ -588,10 +735,10 @@ function createStyles(theme: ExplorerTheme): cytoscape.StylesheetJson {
         color: foreground,
         "font-family": "Inter, ui-sans-serif, system-ui, sans-serif",
         "font-size": 15,
-        "font-weight": 600,
+        "font-weight": 500,
         "text-wrap": "wrap",
-        "text-overflow-wrap": "anywhere",
-        "text-max-width": "166px",
+        "text-overflow-wrap": "whitespace",
+        "text-max-width": "176px",
         "text-valign": "center",
         "text-halign": "center",
         "overlay-opacity": 0,
@@ -621,7 +768,7 @@ function createStyles(theme: ExplorerTheme): cytoscape.StylesheetJson {
       },
     },
     {selector: "node.kind-root", style: {"background-color": dark ? "#263a60" : "#e5edfc", "border-color": "#5f8fe7"}},
-    {selector: "node.kind-shared", style: {"background-color": dark ? "#173c3b" : "#e2f8f4", "border-color": "#32a88f"}},
+    {selector: "node.kind-shared", style: {"background-color": dark ? "#1c3135" : "#e7f8f4", "border-color": dark ? "#4c9c9d" : "#6fb5b3"}},
     {selector: "node.kind-host-entry", style: {"background-color": dark ? "#352852" : "#f0e7fc", "border-color": "#9364d6"}},
     {selector: "node.kind-domain", style: {"background-color": dark ? "#173c31" : "#e4f5eb", "border-color": "#3e9b65"}},
     {selector: "node.kind-host-impl", style: {"background-color": dark ? "#49331f" : "#fff0dd", "border-color": "#d4872e"}},
@@ -651,7 +798,7 @@ function createStyles(theme: ExplorerTheme): cytoscape.StylesheetJson {
       },
     },
     {
-      selector: "edge.relation-contract",
+      selector: "edge.type-only",
       style: {
         "line-color": "#9364d6",
         "target-arrow-color": "#9364d6",
@@ -659,27 +806,27 @@ function createStyles(theme: ExplorerTheme): cytoscape.StylesheetJson {
       },
     },
     {
+      selector: "edge:selected, edge.narrow-link",
+      style: {"curve-style":"straight","text-rotation":"none"},
+    },
+    {
       selector: "edge:selected, edge.is-hovered",
       style: {
         label: "data(relation)",
         width: 4,
-        "line-color": "#315ca8",
-        "target-arrow-color": "#315ca8",
+        "line-color": selectionColor,
+        "target-arrow-color": selectionColor,
         "text-background-opacity": 1,
         "z-index": 30,
       },
     },
     {
       selector: "node:selected",
-      style: {"border-width": 5, "border-color": "#315ca8", "z-index": 25},
+      style: {"border-width": 5, "border-color": selectionColor, "z-index": 25},
     },
     {
-      selector: ".search-match",
-      style: {"border-width": 5, "border-color": "#d18b10", "z-index": 24},
-    },
-    {
-      selector: ".is-context-muted, .is-search-muted",
-      style: {opacity: 0.035, "events": "no"},
+      selector: ".is-context-muted",
+      style: {opacity: 0, "events": "no"},
     },
     {
       selector: ".is-filtered",
@@ -761,17 +908,17 @@ function applyOverviewPositions(cy: cytoscape.Core): void {
     sourceIds = overviewIds.slice(0, split);
     targetIds = overviewIds.slice(split);
   }
-  const sourceStart = 250 - Math.max(0, sourceIds.length - 1) * 85;
-  const targetStart = 250 - Math.max(0, targetIds.length - 1) * 85;
+  const sourceStart = 250 - Math.max(0, sourceIds.length - 1) * 68;
+  const targetStart = 250 - Math.max(0, targetIds.length - 1) * 68;
   for (const [index, id] of sourceIds.entries()) {
     const node = cy.getElementById(id);
     if (!node.isNode()) continue;
-    (node as cytoscape.NodeSingular).position({x: 160, y: sourceStart + index * 170});
+    (node as cytoscape.NodeSingular).position({x: 160, y: sourceStart + index * 136});
   }
   for (const [index, id] of targetIds.entries()) {
     const node = cy.getElementById(id);
     if (!node.isNode()) continue;
-    (node as cytoscape.NodeSingular).position({x: 650, y: targetStart + index * 170});
+    (node as cytoscape.NodeSingular).position({x: 536, y: targetStart + index * 136});
   }
   cy.nodes().filter((node) => !overviewSet.has(node.id())).unselect();
 }
@@ -890,17 +1037,17 @@ function selectOverviewNodeIds(cy: cytoscape.Core): string[] {
 
 function fitElements(
   cy: cytoscape.Core,
-  elements: cytoscape.CollectionReturnValue,
-  padding = 80,
+  elements: cytoscape.CollectionReturnValue | cytoscape.NodeCollection,
+  padding = 36,
 ): void {
   if (elements.length === 0) return;
   const fitTarget = elements.nodes().filter((node) => !Boolean(node.data("isGroup")));
   if (fitTarget.length === 0) return;
   cy.stop();
   cy.fit(fitTarget, padding);
-  const minimumReadableZoom = cy.width() > 1200 ? 0.48 : cy.width() < 700 ? 0.72 : 0.58;
+  const minimumReadableZoom = cy.width() < 540 ? 0.55 : 0.65;
   const fittedZoom = cy.zoom();
-  const targetZoom = Math.max(fittedZoom, minimumReadableZoom);
+  const targetZoom = Math.min(1.4,Math.max(fittedZoom, minimumReadableZoom));
   cy.zoom(targetZoom);
   const fileNodes = fitTarget;
   const rootNodes = fileNodes.filter(".kind-root");

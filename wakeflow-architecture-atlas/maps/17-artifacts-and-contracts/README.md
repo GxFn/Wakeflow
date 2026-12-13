@@ -1,131 +1,97 @@
 ---
-diagramId: "ts-artifacts-contracts-readme"
-viewType: "architecture"
-truthKind: "in-progress-worktree"
-reviewDepth: "L4"
-testEvidence: "anchored"
-verifiedAt: "2026-10-04"
-baselineCommit: "04769897ea0376112eb1c052223aa546045f5a45"
-sourceFingerprint: "sha256:223fff6adf873a9a30d38779a7bdc04a1f423bc9c55a639055f79d8518d04d30"
-audience: ["maintainer","reviewer"]
+diagramId: "ts-17-readme"
+viewType: "vertical-slice"
+truthKind: "current-code"
+reviewDepth: "L2"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["reader", "maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/hosts/claude-code/claude-code-agent-text-profile.ts","src/hosts/claude-code/claude-code-hook-fragment.ts","src/hosts/claude-code/claude-code-mcp-configuration.ts","src/hosts/codex/codex-agent-text-profile.ts","src/hosts/codex/codex-hook-fragment.ts","src/hosts/codex/codex-process-launch-profile.ts","tooling/artifacts/build-plugin-artifacts.ts","tooling/artifacts/plugin-dependency-closure.ts","tooling/artifacts/plugin-metadata.ts","tooling/cli.ts"]
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["tooling/artifacts/build-plugin-artifacts.ts", "tooling/artifacts/plugin-dependency-closure.ts", "tooling/artifacts/plugin-metadata.ts", "tooling/diagnostics/public-summary.ts", "tooling/lab/workflow.ts", "tooling/live/round-check.ts", "tooling/verification/verify.ts"]
 schemaPaths: []
-testPaths: ["tests/artifacts/plugin-artifact-check.test.ts","tests/artifacts/plugin-artifacts.test.ts","tests/artifacts/plugin-dependency-closure.test.ts","tests/tooling/verification/verify.test.ts"]
-refreshTriggers: ["package.json","package-lock.json","assets/release/version.json","assets/agent-text/**/*.md","assets/brand/*.svg","LICENSE","src/entrypoints/tsconfig.json",".agents/plugins/marketplace.json",".claude-plugin/marketplace.json",".github/workflows/verify.yml"]
+testPaths: ["tests/artifacts/plugin-artifacts.test.ts"]
+refreshTriggers: ["assets/agent-text/**/*", "assets/release/version.json", "package-lock.json", "src/hosts/*/*agent-text-profile.ts"]
+sourceFingerprint: "sha256:8addb2b7ff963555514835502289ce2e3b9625c47135ee144a8c4ddddc25fc8d"
 ---
 
-# 制品与合同：从源码到两个宿主可加载的目录
+# 同一份源码怎样交付给两个宿主
 
-本仓库维护 Wakeflow 源码及生成插件。`src/` 的业务代码、Schema 派生合同、`assets/agent-text/` 与宿主 profile 是输入；`plugins/codex-wakeflow/`、`plugins/claude-code-wakeflow/` 是构建器输出，不能手改。以下按 **1.1.0-rc.5 源码候选**核验：候选保留先前租约清理、隐私判定和回调渲染修复，Controller 技能由统一文本来源渲染。本轮维护测试捕获和回执工具也不进入制品闭包；本图描述源码到候选的生成机制，不替代原生会话验收。
+使用者安装的是独立的插件目录。两份插件共享治理规则和合同，各自携带入口、宿主适配器和运行依赖。维护者用来检查源码、创建实验和分析记录的命令留在开发仓库里。
+
+## 先认清三类输入
+
+| 输入 | 如何变成运行文件 | 由什么检查 |
+| --- | --- | --- |
+| 业务代码与 Schema | 从每个入口追踪编译后的模块，取到它要用的生成合同 | [合同检查](schema-and-validation.md)与候选重建 |
+| 两个宿主的差异 | 读宿主配置、钩子、脚本和文本取值，分别装配 | 每个制品都核对文件清单与内容摘要 |
+| 发布版本与依赖 | 读唯一版本输入，按锁文件确定外部包 | [制品检查](runtime-call-flow.md)再核对市场条目 |
+
+**模块闭包**就是从指定入口逐层追踪所需引用，直到收齐可达模块。它限定了某个插件必须随附哪些运行文件。
+
+## 装配和输出的顺序
 
 ```mermaid
-flowchart LR
-  accTitle: 源码按真实闭包生成双宿主插件与文件清单
-  accDescr: TypeScript先编译，构建器分别展开每宿主MCP与共享hook入口闭包，合入宿主渲染数据、唯一版本和精确依赖文件，生成清单后整组替换两个制品目录。
-  subgraph A["① 源与编译"]
-    S["[源码] 手写 TS 与 generated 合同"]
-    T["[工具] tsc -b"]
-    J["[生成] .build/src 的 JS"]
+flowchart TB
+  accTitle: 同一份源码怎样交付给两个宿主
+  accDescr: 构建器为两个宿主分别装配候选，完成后统一替换目标目录。
+  subgraph G0["① 读取版本"]
+    A["构建入口"]
+    J["版本输入"]
+    B["装配单宿主"]
   end
-  subgraph B["② 真实依赖与宿主数据"]
-    C["[工具] candidateClosure MCP 与 hook 分别展开"]
-    H["[源码] 当前宿主数据模块"]
-    X["[源码] agent-text 与品牌资产"]
-    V["[权威] release/version.json"]
-    N["[输入] lock v3 与已安装 npm 包"]
-    D["[工具] 运行依赖闭包与文件裁剪"]
+  subgraph G1["② 逐宿主收集文件"]
+    C["可达模块"]
+    D["运行依赖"]
   end
-  subgraph G["③ 确定性组装"]
-    P["[工具] assembleCandidate payload + artifact-manifest"]
-    R["[工具] 整组 stage 输出替换"]
+  subgraph G2["③ 替换构建输出"]
+    E["随包说明"]
+    F["替换输出"]
   end
-  subgraph O["④ 可安装输出"]
-    CO["[生成] plugins/codex-wakeflow"]
-    CL["[生成] plugins/claude-code-wakeflow"]
-  end
-  S -->|"E-ART-01 编译当前源码"| T
-  T -->|"E-ART-02 生成 JS 供构建器读取"| J
-  J -->|"E-ART-03 解析静态及字面动态 import"| C
-  C -->|"E-ART-04 提供直接外部包集合"| D
-  N -->|"E-ART-05 锁版本与安装版本交叉核对"| D
-  C -->|"E-ART-06 复制准入编译模块"| P
-  H -->|"E-ART-07 构建期动态读取 hook MCP 与文本值"| P
-  X -->|"E-ART-08 渲染文本并复制资产"| P
-  V -->|"E-ART-09 填写两宿主版本元数据"| P
-  D -->|"E-ART-10 内置精确运行依赖文件"| P
-  P -->|"E-ART-11 两宿主完成后才发布 stage"| R
-  R -->|"E-ART-12 生成 Codex 目录"| CO
-  R -->|"E-ART-13 生成 Claude 目录"| CL
+  A -->|"E-1701-01 读版本"| J
+  A -->|"E-1701-02 循环装配"| B
+  B -->|"E-1701-03 沿入口追踪"| C
+  B -->|"E-1701-04 解析依赖"| D
+  B -->|"E-1701-05 渲染"| E
+  A -->|"E-1701-06 切换目录"| F
 ```
 
 ### 本图术语说明
 
-| 术语 | 含义 |
-| --- | --- |
-| 编译闭包 | 从每宿主 MCP 入口与共享 hook observer 入口出发，按编译后 JS 的真实 import 展开的模块集合；不是复制整个 src。 |
-| 构建期动态读取 | 构建器通过固定配置路径 import 已编译宿主模块，取得 hook、MCP 配置和 agent-text 渲染函数；这与运行时静态 import 分开。 |
-| 内置依赖 | 制品自带 node_modules 的运行文件，宿主无需替插件执行 npm install；不通过 bundling 隐藏领域文件。 |
-| artifact-manifest | 每个 payload 文件的路径、字节数、sha256、模式及 scope，加入口/依赖/文本来源元数据；清单自身不递归列入 files。 |
-| stage | 先把两个宿主都组装到临时目录，成功后才更换目标根；缺省输出在 .build，只有 --committed 选择 plugins。 |
+候选默认进入构建区，显式的 committed 模式才写插件目录。制品清单列文件身份，不能证明已经安装或当前宿主已经装载。
 
-### 本图边级证据
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| A | `tooling/artifacts/build-plugin-artifacts.ts#buildWakeflowPluginArtifacts` | 构建入口 | 读取已编译源码、宿主定义与发布版本 |
+| J | `tooling/artifacts/plugin-metadata.ts#readReleaseVersion` | 版本输入 | 从版本文件取得发布版本 |
+| B | `tooling/artifacts/build-plugin-artifacts.ts#assembleCandidate` | 装配单宿主 | 汇合模块、文本、钩子、依赖和元数据 |
+| C | `tooling/artifacts/build-plugin-artifacts.ts#candidateClosure` | 可达模块 | 按启动模块追踪编译依赖，核查观察器共享边界 |
+| D | `tooling/artifacts/plugin-dependency-closure.ts#resolveRuntimeDependencyClosure` | 运行依赖 | 用锁文件与安装内容核实外部包 |
+| E | `tooling/artifacts/build-plugin-artifacts.ts#agentTextFiles` | 随包说明 | 解析宿主标记和占位表，渲染逐宿主文本 |
+| F | `tooling/artifacts/build-plugin-artifacts.ts#replaceOutputAtomically` | 替换输出 | 两个候选均完成后移动输出目录 |
 
-| 编号 | 代码证据 | 测试证据 |
+### 逐边证据
+
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-1701-01` | A → J | 读版本 | 发布版本来自 assets/release/version.json | `tests/artifacts/plugin-artifacts.test.ts#buildWakeflowPluginArtifacts`，经构建核对自包含模块、宿主差异和依赖集合 |
+| `E-1701-02` | A → B | 循环装配 | 每份宿主定义独立进入临时目录 | `tests/artifacts/plugin-artifacts.test.ts#buildWakeflowPluginArtifacts`，经构建核对自包含模块、宿主差异和依赖集合 |
+| `E-1701-03` | B → C | 沿入口追踪 | 分析编译入口，校验观察器可达模块边界 | 间接覆盖：`tests/artifacts/plugin-artifacts.test.ts#buildWakeflowPluginArtifacts`，经构建核对自包含模块、宿主差异和依赖集合 |
+| `E-1701-04` | B → D | 解析依赖 | 以外部依赖名收集运行包和允许随包的文件 | 间接覆盖：`tests/artifacts/plugin-artifacts.test.ts#buildWakeflowPluginArtifacts`，经构建核对自包含模块、宿主差异和依赖集合 |
+| `E-1701-05` | B → E | 渲染 | 读取共同文本及宿主取值，未登记占位或多余取值均拒绝 | 间接覆盖：`tests/artifacts/plugin-artifacts.test.ts#buildWakeflowPluginArtifacts`，经构建核对自包含模块、宿主差异和依赖集合 |
+| `E-1701-06` | A → F | 切换目录 | 写完两份清单才切换输出 | `tests/artifacts/plugin-artifacts.test.ts#buildWakeflowPluginArtifacts`，经构建核对自包含模块、宿主差异和依赖集合 |
+
+本目录只读这些构建与验收路径。验证、实验、导入观察和真实会话分别有自己的证据。下列维护入口不进入插件运行时。
+
+## 什么证据能回答你的问题
+
+| 想确认什么 | 阅读入口 | 该证据能回答到哪里 |
 | --- | --- | --- |
-| E-ART-01 | root package.json 的 build:artifacts / build:artifacts:committed 先执行 tsc -b tooling 与 entrypoints 项目；`tooling/artifacts/build-plugin-artifacts.ts#buildWakeflowPluginArtifacts` 自身只消费编译产物。 | 未覆盖：npm script 到 tsc 的启动顺序来自实际脚本，构建函数测试不代替编译器调用证明。 |
-| E-ART-02 | `tooling/artifacts/build-plugin-artifacts.ts#COMPILED_SOURCE_ROOT` 固定 .build/src；没有编译根则拒绝。 | 间接覆盖：`tests/artifacts/plugin-artifacts.test.ts#buildWakeflowPluginArtifacts` 消费真实编译根。 |
-| E-ART-03 | `tooling/artifacts/build-plugin-artifacts.ts#compiledModuleClosure` 用 es-module-lexer，拒绝非字面动态 import、越界与非JS模块。 | 间接覆盖：`tests/artifacts/plugin-artifacts.test.ts#buildWakeflowPluginArtifacts` 检查完整闭包清单。 |
-| E-ART-04 | `tooling/artifacts/build-plugin-artifacts.ts#candidateClosure` / assembleCandidate 将 closure.externalPackages 交依赖求解器。 | `tests/artifacts/plugin-artifacts.test.ts#resolveRuntimeDependencyClosure` |
-| E-ART-05 | `tooling/artifacts/plugin-dependency-closure.ts#resolveRuntimeDependencyClosure` 读 lock v3，逐包 assertInstalledVersion。 | `tests/artifacts/plugin-dependency-closure.test.ts#resolveRuntimeDependencyClosure` |
-| E-ART-06 | `tooling/artifacts/build-plugin-artifacts.ts#compiledFileScope` 拒对端执行模块；`assertSharedClosure` 拒 hook 闭包中的任何 hosts 模块。 | `tests/artifacts/plugin-artifacts.test.ts#assertSharedClosure` |
-| E-ART-07 | `tooling/artifacts/build-plugin-artifacts.ts#importCompiledHostModule` 被 hooksJsonBytes / mcpConfigurationBytes / agentTextFiles 固定调用。 | 间接覆盖：`tests/artifacts/plugin-artifacts.test.ts#buildWakeflowPluginArtifacts` 比较渲染文件与源profile。 |
-| E-ART-08 | `tooling/artifacts/build-plugin-artifacts.ts#agentTextFiles` 检查占位符闭合，staticAssetFiles 读取 LICENSE/brand。 | `tests/artifacts/plugin-artifacts.test.ts#buildWakeflowPluginArtifacts` |
-| E-ART-09 | `tooling/artifacts/plugin-metadata.ts#readReleaseVersion` 为唯一版本输入；renderPluginManifest / renderPackageJson 被组装器使用。 | `tests/artifacts/plugin-artifacts.test.ts#readReleaseVersion` |
-| E-ART-10 | `tooling/artifacts/plugin-dependency-closure.ts#collectVendoredFiles` 返回排序文件，assembleCandidate 以0644写出。 | `tests/artifacts/plugin-dependency-closure.test.ts#collectVendoredFiles` |
-| E-ART-11 | `tooling/artifacts/build-plugin-artifacts.ts#buildWakeflowPluginArtifacts` 完成 CANDIDATES 循环后调用 replaceOutputAtomically。 | `tests/artifacts/plugin-artifacts.test.ts#buildWakeflowPluginArtifacts` |
-| E-ART-12 | `tooling/artifacts/build-plugin-artifacts.ts#replaceOutputAtomically` 整根改名；`tooling/artifacts/plugin-metadata.ts#pluginDirectoryName` 给出Codex目录名。 | `tests/artifacts/plugin-artifact-check.test.ts#checkWakeflowPluginArtifacts` |
-| E-ART-13 | 同一整组输出包含Claude目录；宿主专用文件在 CANDIDATES 中固定。 | `tests/artifacts/plugin-artifact-check.test.ts#checkWakeflowPluginArtifacts` |
+| 仓库里的制品是否与源码相符 | [重建与比较](runtime-call-flow.md) | 文件集合、字节和元数据 |
+| 安装位置是否可以复用 | [安装预检](installation-and-runtime-identity.md) | 版本目录与清单，不确认宿主实际装载 |
+| 业务主线的两个样本来自哪里 | [固定实验](lab-business-scenarios.md) | 新建实验中的执行、复算和归档断言 |
+| 哪些步骤需要真实会话 | [实验与原生回执](lab-and-live-tools.md) · [现场判定](rounds-and-metrics.md) | 分开查看合成记录、导入材料和现场采集 |
+| 团队能复核什么 | [验证回执](maintainer-verification.md) · [CI 报告](ci-and-model-evidence.md) · [故障摘要](diagnostic-bundles.md) | 从私有来源得到有范围限制的核验结果 |
 
-### 每份制品实际包括什么
-
-| 内容 | 来源与生成者 | 消费者 / 边界 |
-| --- | --- | --- |
-| lib/ | compiledModuleClosure 的JS集合，去掉尾部sourceMappingURL | 各宿主MCP入口和共享hook入口；不包括测试/tooling的运行逻辑。 |
-| mcp/server.mjs | `tooling/artifacts/build-plugin-artifacts.ts#mcpLauncherBytes` | 调相应 runCodexWakeflowMcpStdio / runClaudeCodeWakeflowMcpStdio，携带唯一版本。 |
-| hooks/observe.mjs | `tooling/artifacts/build-plugin-artifacts.ts#hookObserverLauncherBytes` | 动态导入共享observer；装载失败时固定stderr，exit0，不泄露路径/栈。 |
-| hooks/hooks.json | `src/hosts/codex/codex-hook-fragment.ts#renderCodexHooksJson` / `src/hosts/claude-code/claude-code-hook-fragment.ts#renderClaudeCodeHooksJson` | 宿主读取；构建器复核渲染字节与profile声明摘要。 |
-| .mcp.json | `src/hosts/codex/codex-process-launch-profile.ts#CODEX_MCP_CONFIGURATION` / `src/hosts/claude-code/claude-code-mcp-configuration.ts#CLAUDE_CODE_MCP_CONFIGURATION` | 宿主启动MCP；Codex优先宿主Node路径，Claude使用插件根参数。 |
-| skills / README / commands | `src/hosts/codex/codex-agent-text-profile.ts#renderCodexAgentText` / `src/hosts/claude-code/claude-code-agent-text-profile.ts#renderClaudeCodeAgentText` | 当前宿主闭合占位符；Claude四commands，Codex不输出commands目录。 |
-| node_modules/ | 精确lock闭包；裁剪类型声明、map、Markdown和隐藏文件 | 只接受扁平依赖；单包/文件/总字节均有预算，符号链接拒绝。 |
-| artifact-manifest.json | `tooling/artifacts/build-plugin-artifacts.ts#assembleCandidate` | build:check与运行中的制品身份读取；不是运行时业务状态权威。 |
-
-### 发布界限
-
-`releaseEligible:true` 只表示唯一版本输入的主版本号至少为1。它不证明 tests、smoke、tag、push或发布成功。构建、committed校验、smoke、release:check 是独立动作；本链没有自动安装或缓存刷新节点。
-
-输出改名先保留backup，stage rename失败且原位置缺席时恢复backup，成功后再删除backup。这里是开发构建器的文件树替换流程，没有借用Foundation业务事务的持久性、并发锁或断电恢复保证。
-
-[Schema与验证层次](./schema-and-validation.md) · [直接文件依赖](./file-dependencies.md) · [公共MCP与宿主](../09-public-mcp-host-seams/README.md) · [本轮逐文件覆盖](../02-file-review-index.md)
-
-新安装边界：[版本目录只读预检与运行进程分派门](./installation-and-runtime-identity.md)。install:check不安装、不预留、不选择宿主版本；本服务manifest一致也不证明目标窗口已加载当前运行时。
-
-## 当前维护工具的独立职责
-
-维护工具当前为38个手写文件，统一入口为 `tooling/cli.ts#runToolingCli`。它们消费既有构建器、检查器和公共 MCP，不进入制品运行时闭包，也不成为需求或验收权威。新增 fast-check/yaml 为开发依赖，锁文件变化没有改变当前双制品清单摘要。
-
-| 维护问题 | 当前实现 | 图与边界 |
-| --- | --- | --- |
-| 哪些字节跑过哪些门 | verify 与原生 Node 事件记录；timings 只输出建议 | [维护验证](./maintainer-verification.md)，不自动重试、重建或签名 |
-| 安装和实际运行是否一致 | doctor 分开核验环境、制品与导入报告；workspace 用新进程只读汇总 | [安装与身份](./installation-and-runtime-identity.md)，不推断宿主激活 |
-| 如何稳定重建和回收实验 | 新根、合成 Git、真实协议业务场景、成功回执与清单匹配、逐项清理 | [实验与行动单](./lab-and-live-tools.md)，失败保留、未知资源拒绝 |
-| 合成业务与 worktree 如何验证 | 三种固定场景、实际 Node/Git、合成 hook、逻辑 Test 与归档 | [业务实验](./lab-business-scenarios.md)，原生验收仍未验证 |
-| 原生聊天如何避免重复创建 | live 生成行动单、持久尝试记录并核对导入字段 | 同页；已有绑定对账，来源/原生关联始终未验证 |
-| 故障如何重放、CI如何留证 | 五类回归、有界隐私模型、CI受限摘要与下载校验 | [CI与模型](./ci-and-model-evidence.md)，远端作业未执行 |
-
-本轮以 `04769897` 加维护工具未提交字节为新审阅基线，核对来源与测试范围；原 rc.5 运行时审阅保持历史记录。本轮完整门与制品验证单独执行，结果见[当前验证来源](../../plans/review-2026-10-04-lab-workflows/validation-provenance.md)；旧1280项门只作为历史，不替代本轮新字节的验证。
-
-新增[测试输入封存、单步捕获与导入回执](./test-capture-and-receipts.md)覆盖真实场景暴露的临时snapshot依赖、重复运行与摘要约定问题；仍不拥有宿主或Controller状态。
-
-本轮[只读故障包](./diagnostic-bundles.md)只属于维护CLI，分享时使用封闭投影；不进入上述制品闭包。新观察器的候选信息在后续失败时保留，也不等于宿主已激活。
+[图谱目录](../README.md) · [构建、检查和安装预检的直接导入](./file-dependencies.md) · [怎样判断制品与源码重建一致](./runtime-call-flow.md) · [一百份 Schema 的生成边界](./schema-and-validation.md) · [相同版本目录是否可复用](./installation-and-runtime-identity.md) · [验证回执怎样结算](./maintainer-verification.md) · [持续集成报告的证明范围](./ci-and-model-evidence.md) · [实验、原生尝试与导入回执](./lab-and-live-tools.md) · [固定业务实验核对到哪里](./lab-business-scenarios.md) · [故障包如何生成可分享摘要](./diagnostic-bundles.md) · [现场判定与下一步度量](./rounds-and-metrics.md) · [受限审阅副本的四个入口](./review-copy.md) · [九层与组合根](../01-overall-architecture/README.md) · [公共入口与宿主](../09-public-mcp-host-seams/README.md) · [观察与投影](../16-observation/README.md)

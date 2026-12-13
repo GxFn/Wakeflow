@@ -1,154 +1,65 @@
 ---
-diagramId: ts-11-kernel-runtime-call-flow
-viewType: call-flow
-truthKind: in-progress-worktree
-reviewDepth: L5
-verifiedAt: 2026-10-03
-baselineCommit: d8fafff33919c728e3a9b91ec04aa50ec5e07f0c
-testEvidence: anchored
-audience:
-  - maintainer
-  - reviewer
-documentationOwner: Wakeflow Architecture Atlas
-generatedBy: manual-review
-sourcePaths:
-  - src/kernel/append-command.ts
-  - src/kernel/command-shell.ts
-  - src/kernel/error.ts
-  - src/kernel/ids.ts
-  - src/kernel/publication-transaction.ts
+diagramId: "ts-11-runtime-call-flow"
+viewType: "call-flow"
+truthKind: "current-code"
+reviewDepth: "L4"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
+documentationOwner: "Wakeflow Architecture Atlas"
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/entrypoints/wakeflow-public-mcp-tool.ts", "src/kernel/command-shell.ts", "src/kernel/error.ts", "src/kernel/incident.ts"]
 schemaPaths: []
-testPaths:
-  - tests/kernel/append-command.test.ts
-  - tests/kernel/ids.test.ts
-  - tests/kernel/publication-transaction.test.ts
-refreshTriggers:
-  - src/kernel/append-command.ts
-  - src/kernel/command-shell.ts
-  - src/kernel/error.ts
-  - src/kernel/ids.ts
-  - src/kernel/publication-transaction.ts
-sourceFingerprint: sha256:d69c83d7fc3d2527121640e427ec472608efcb8598affc48ce038d57c9e6224d
+testPaths: ["tests/kernel/command-shell.test.ts", "tests/kernel/error.test.ts"]
+refreshTriggers: []
+sourceFingerprint: "sha256:78120c8701bd72871b647e065a232fb7460432c543c38b796b72ca1ccc197714"
 ---
 
-# 内核：追加与效果的精确调用形状
+# 异常怎样变成可返回的字段
 
-> 核验于 2026-10-03，基线 `d8fafff` 加当前未提交工作树。图表达实际源码分支，未提交实现标为进行中；不把开发阶段计划当作运行事实。来源与测试锚点按本文精确范围列出。
-
-追加命令外壳不持久化幂等表；效果外壳不拥有各领域日志。下面分别展示这两种真实调用形状。
-
-## 追加形状：稳定身份交给真正提交者
+先看失败发生在哪个阶段。请求结构不合、变更被旧制品守卫拒绝、业务回调失败、结果不能公开，走的是不同的出口。下面的图跟踪已经进入外壳执行区的失败如何变成公共字段。
 
 ```mermaid
 flowchart TB
-  accTitle: 追加形状：稳定身份交给真正提交者
-  accDescr: 追加外壳校验幂等键与修订，派生身份后调用切片，由切片自己的事件提交决定幂等和并发结局。
-  a["runAppendCommand"]
-  b["parseIdempotencyKey与非负安全整数修订"]
-  c["deriveDemandCommitId"]
-  d["spec.execute：领域决定及追加"]
-  e["spec.next或NO_NEXT"]
-  f["spec.result后返回外壳边界"]
-  a -->|"E-KAPP-01 admit校验"| b
-  b -->|"E-KAPP-02 Demand加幂等键派生"| c
-  c -->|"E-KAPP-03 交入requestDigest与expectedStreamRevision"| d
-  d -->|"E-KAPP-04 提交结果派生next"| e
-  e -->|"E-KAPP-05 组装结果"| f
+  accTitle: 异常怎样变成可返回的字段
+  accDescr: 外壳清理后按统一错误边界报告失败，公共字段只投影有限的原因信息。
+    K["命令外壳"]
+    E["错误归一"]
+    T["公开字段"]
+    R["原因投影"]
+  K -->|"E-1103-01 归一"| E
+  E -->|"E-1103-02 供调用端投影"| T
+  T -->|"E-1103-03 提取"| R
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| 幂等键 | 客户端稳定短标识；相同Demand和键得到相同commitId。 |
-| requestDigest | 请求去掉root后的规范JSON摘要。 |
-| next | 下一责任建议；不是自动执行授权。 |
+code 是错误类别，reason 是本出口的固定原因。下层原因可单独出现。稳定读取反复变化经 failIo 映为可重试的 concurrency-conflict 与 read-changed。
 
-### 节点与源码定位
-
-| 节点 | 文件 / 符号 | 职责 |
-| --- | --- | --- |
-| a | `src/kernel/append-command.ts#runAppendCommand` | runAppendCommand |
-| b | `src/kernel/ids.ts#parseIdempotencyKey` | parseIdempotencyKey与非负安全整数修订 |
-| c | `src/kernel/ids.ts#deriveDemandCommitId` | deriveDemandCommitId |
-| d | `src/kernel/append-command.ts#AppendCommandSpec` | spec.execute：领域决定及追加 |
-| e | `src/kernel/append-command.ts#runAppendCommand` | spec.next或NO_NEXT |
-| f | `src/kernel/append-command.ts#runAppendCommand` | spec.result后返回外壳边界 |
-
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系依据 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-KAPP-01 | `src/kernel/append-command.ts#runAppendCommand` | `tests/kernel/append-command.test.ts#runAppendCommand` | admit校验 |
-| E-KAPP-02 | `src/kernel/append-command.ts#runAppendCommand` | `tests/kernel/ids.test.ts#deriveDemandCommitId` | Demand加幂等键派生 |
-| E-KAPP-03 | `src/kernel/append-command.ts#runAppendCommand` | `tests/kernel/append-command.test.ts#runAppendCommand` | 交入requestDigest与expectedStreamRevision |
-| E-KAPP-04 | `src/kernel/append-command.ts#runAppendCommand` | `tests/kernel/append-command.test.ts#runAppendCommand` | 提交结果派生next |
-| E-KAPP-05 | `src/kernel/append-command.ts#runAppendCommand` | `tests/kernel/append-command.test.ts#runAppendCommand` | 组装结果 |
+| K | `src/kernel/command-shell.ts#runCommandShell` | 命令外壳 | 受理请求、执行切片并关闭资源 |
+| E | `src/kernel/error.ts#toWakeflowError` | 错误归一 | 保留已知拒绝，包装陌生异常 |
+| T | `src/kernel/error.ts#WakeflowError.toPublicDetails` | 公开字段 | 只返回结构化原因与许可的细节 |
+| R | `src/kernel/error.ts#causeProjection` | 原因投影 | 从原因链提取可公开的代码与原因 |
 
-## 效果形状：模式准入与计划重算
+### 逐边证据
 
-```mermaid
-flowchart TB
-  accTitle: 效果形状：模式准入与计划重算
-  accDescr: preview只返回计划，apply在当前状态重算，只有就绪且摘要相同才调用领域apply；recover单独交给领域owner。
-  a["runPublicationTransaction"]
-  b["admitEnvelope模式合同"]
-  p["spec.plan：当前状态零写推导"]
-  v["preview回传ready或blocked"]
-  c["apply：ready且planDigest相等"]
-  d["spec.apply：领域具体事务"]
-  r["recover：只交operationId"]
-  x["拒绝plan-blocked／plan-drift"]
-  a -->|"E-KEFF-01 校验摘要和操作标识的适用模式"| b
-  b -->|"E-KEFF-02 preview或apply重新plan"| p
-  p -->|"E-KEFF-03 preview立即返回"| v
-  p -->|"E-KEFF-04 apply比较服务端新计划"| c
-  c -->|"E-KEFF-05 相同摘要才执行"| d
-  c -->|"E-KEFF-06 阻塞或漂移立即失败"| x
-  b -->|"E-KEFF-07 recover跳过plan"| r
-```
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-1103-01` | K → E | 归一 | 未知错误变为 unexpected，原始异常保留在 cause | `tests/kernel/command-shell.test.ts#runCommandShell`，核对解析、写前守卫、结果私有值及关闭顺序 |
+| `E-1103-02` | E → T | 供调用端投影 | 公共适配器取错误对象的 toPublicDetails，不直接复制消息 | `tests/kernel/error.test.ts#toWakeflowError`，验证陌生异常消息不进入公共答复 |
+| `E-1103-03` | T → R | 提取 | 从原因链选出 causeCode 和 causeReason | 间接覆盖：`tests/kernel/error.test.ts#failIo`，通过 I/O 拒绝检查 causeReason 与可重试的读取变化 |
 
-### 本图术语说明
+## 输入检查、写入与关闭的先后
 
-| 术语 | 本图含义 |
-| --- | --- |
-| planDigest | 对当前服务端计划的绑定，不是权限令牌。 |
-| recover | 每个领域对操作标识的解释不同，不存在统一的业务恢复状态机。 |
+- `parsePublicRequestJson`、大小检查和合同解析在打开根之前执行。计算请求摘要时，`payloadWithoutRoot` 只移除顶层 `root`，其余已传字段仍参与摘要，包括显式提供的流修订。对同一份重试输入，历史在外部推进与调用方自己改动修订字段是两回事。
+- 确定模式后，非只读分支调用注入的 `beforeMutation`，随后才打开工作区根。打开根之后还有模式特有的 `admit` 和隐私扫描。只读和维护模式直接运行执行回调，其他模式由工作区范围包裹。
+- 打开业务上下文后，先取得结果并核对公开边界，再关闭上下文。业务已经失败时，关闭上下文的第二个错误不会覆盖第一个失败。业务执行成功后，结果若含禁止公开的内容，外壳仍会拒绝返回。
 
-### 节点与源码定位
+对照 `tests/kernel/command-shell.test.ts#runCommandShell` 的调用顺序、隐私和变更守卫断言。`src/kernel/error.ts#toWakeflowError` 保留已知错误，把操作中止映为 `io-failure/aborted`，陌生错误落到 `unexpected/unhandled`。`causeProjection` 分别提取首个可公开系统码与原因，两者可来自原因链的不同位置。
 
-| 节点 | 文件 / 符号 | 职责 |
-| --- | --- | --- |
-| a | `src/kernel/publication-transaction.ts#runPublicationTransaction` | runPublicationTransaction |
-| b | `src/kernel/publication-transaction.ts#admitEnvelope` | admitEnvelope模式合同 |
-| p | `src/kernel/publication-transaction.ts#runPhase` | spec.plan：当前状态零写推导 |
-| v | `src/kernel/publication-transaction.ts#PublicationTransactionPhase` | preview回传ready或blocked |
-| c | `src/kernel/publication-transaction.ts#runPhase` | apply：ready且planDigest相等 |
-| d | `src/kernel/publication-transaction.ts#PublicationTransactionSpec` | spec.apply：领域具体事务 |
-| r | `src/kernel/publication-transaction.ts#runPhase` | recover：只交operationId |
-| x | `src/kernel/publication-transaction.ts#runPhase` | 拒绝plan-blocked／plan-drift |
+入口对 unexpected 和 io-failure 另记事故。记录过程与返回的拒绝分开，用量记录也不承载异常原文。
 
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系依据 |
-| --- | --- | --- | --- |
-| E-KEFF-01 | `src/kernel/publication-transaction.ts#admitEnvelope` | `tests/kernel/publication-transaction.test.ts#runPublicationTransaction` | 校验摘要和操作标识的适用模式 |
-| E-KEFF-02 | `src/kernel/publication-transaction.ts#runPhase` | `tests/kernel/publication-transaction.test.ts#runPublicationTransaction` | preview或apply重新plan |
-| E-KEFF-03 | `src/kernel/publication-transaction.ts#runPhase` | `tests/kernel/publication-transaction.test.ts#runPublicationTransaction` | preview立即返回 |
-| E-KEFF-04 | `src/kernel/publication-transaction.ts#runPhase` | `tests/kernel/publication-transaction.test.ts#runPublicationTransaction` | apply比较服务端新计划 |
-| E-KEFF-05 | `src/kernel/publication-transaction.ts#runPhase` | `tests/kernel/publication-transaction.test.ts#runPublicationTransaction` | 相同摘要才执行 |
-| E-KEFF-06 | `src/kernel/publication-transaction.ts#runPhase` | `tests/kernel/publication-transaction.test.ts#runPublicationTransaction` | 阻塞或漂移立即失败 |
-| E-KEFF-07 | `src/kernel/publication-transaction.ts#runPhase` | `tests/kernel/publication-transaction.test.ts#runPublicationTransaction` | recover跳过plan |
-
-## 2026-10-03：执行范围也属于调用形状
-
-追加固定 `shared`；效果的 preview 固定 `read`，apply/recover 使用 owner 声明的 `mutationScope`。`runCommandShell` 在上下文打开之前进入范围，主体、结果准入及上下文关闭均在范围内结算，根最后关闭。只读调用不写协调租约；维护由自己的 gate 和 exclusive 范围负责准入，不能理解为免锁执行。详见[准入与借用分支](./workspace-operation-scope.md)。
-
-## 读写与错误边界
-
-`src/kernel/command-shell.ts#runCommandShell`先打开真实工作区根，再运行形状admit；无效幂等键会在打开切片上下文之前被拒绝，不能把旧测试标题理解成“打开根之前”。输出是校验和拒绝，不是把任意结果改写成脱敏文本。durability只能进程内注入，生产默认fsync；请求中的同名字段不能更改持久化级别。
-
-`src/kernel/error.ts#toWakeflowError`只为未归类错误公开unexpected/unhandled。错误cause留在本地；关闭失败仅在主体成功时成为本次错误。
-## 继续阅读
-
-[文件导入](./file-dependencies.md) · [运行分支](./runtime-call-flow.md) · [本模块总览](./README.md) · [全局入口](../README.md) · [本轮增量审阅](../../plans/review-2026-10-03/coordination.md) · [前轮完整审阅](../../plans/review-2026-10-02/coordination-evidence.md)
+[图谱目录](../README.md) · [本专题](./README.md) · [外壳与作用域导入](./file-dependencies.md)

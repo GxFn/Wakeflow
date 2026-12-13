@@ -1,108 +1,188 @@
 ---
-diagramId: "ts-current-business-handoff"
+diagramId: "ts-10-readme"
 viewType: "vertical-slice"
-truthKind: "in-progress-worktree"
-reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-audience: ["maintainer","reviewer"]
+truthKind: "current-code"
+reviewDepth: "L2"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["reader", "maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
+generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/requirement/service.ts","src/capabilities/demand/service.ts","src/capabilities/demand/lifecycle.ts","src/capabilities/tasking/service.ts","src/capabilities/delivery/service.ts","src/capabilities/result-review/service.ts","src/governance/review/demand-post-acceptance-route.ts","src/governance/demand/demand-acceptance-coverage.ts","assets/agent-text/skills/wakeflow-controller/SKILL.md","assets/agent-text/skills/wakeflow-target/SKILL.md","src/capabilities/delivery/prompt.ts","src/hosts/codex/codex-window-launch-instructions.ts"]
-schemaPaths: ["src/contracts/schemas/governance/tasking/task-package.schema.json"]
-testPaths: ["tests/capabilities/requirement/service.test.ts","tests/capabilities/demand/service.test.ts","tests/capabilities/tasking/service.test.ts","tests/capabilities/delivery/service.test.ts","tests/capabilities/result-review/service.test.ts","tests/capabilities/demand/acceptance-coverage.test.ts","tests/governance/tasking/target-task-planning-service.fixture.ts","tests/governance/tasking/test-task-planning.fixture.ts","tests/governance/review/controller-implementation-review-decision-service.fixture.ts","tests/capabilities/delivery/prompt.test.ts"]
+sourcePaths: ["assets/agent-text/skills/wakeflow-controller/SKILL.md", "assets/agent-text/skills/wakeflow-design/SKILL.md", "assets/agent-text/skills/wakeflow-target/SKILL.md", "assets/agent-text/skills/wakeflow-test/SKILL.md", "src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/capabilities/delivery/tool.ts", "src/capabilities/demand/lifecycle.ts", "src/capabilities/demand/service.ts", "src/capabilities/demand/tool.ts", "src/capabilities/requirement/service.ts", "src/capabilities/requirement/tool.ts", "src/capabilities/result-review/decide.ts", "src/capabilities/result-review/service.ts", "src/capabilities/result-review/tool.ts", "src/capabilities/tasking/tool.ts", "src/contracts/vocabulary/wakeflow-role-tool-access.ts", "src/entrypoints/wakeflow-hook-observer.ts", "src/entrypoints/wakeflow-public-mcp-quick-demand.ts", "src/governance/demand/demand-acceptance-coverage.ts", "tooling/lab/synthetic-host.ts", "tooling/lab/workflow-context.ts", "tooling/lab/workflow-demand.ts", "tooling/lab/workflow-target.ts", "tooling/lab/workflow-test.ts", "tooling/lab/workflow.ts"]
+schemaPaths: ["src/contracts/schemas/governance/archive/demand-archive-manifest.schema.json", "src/contracts/schemas/governance/board/requirement-claim-state.schema.json", "src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/demand/demand-identity.schema.json", "src/contracts/schemas/governance/demand/target-result-recorded-event-data-v2.schema.json", "src/contracts/schemas/governance/ledger/requirement-record.schema.json", "src/contracts/schemas/governance/lifecycle/demand-completion.schema.json", "src/contracts/schemas/governance/review/controller-implementation-review-decision.schema.json", "src/contracts/schemas/governance/review/controller-test-review-decision.schema.json", "src/contracts/schemas/governance/tasking/task-package.schema.json"]
+testPaths: ["tests/capabilities/delivery/service.test.ts", "tests/capabilities/requirement/service.test.ts", "tests/entrypoints/wakeflow-hook-observer.test.ts", "tests/entrypoints/wakeflow-public-mcp-lifecycle.test.ts", "tests/entrypoints/wakeflow-public-mcp-quick-demand.test.ts", "tests/scenarios/wakeflow-scenario-acceptance.chain.ts", "tests/tooling/lab/workflow-matrix.fixture.ts", "tests/tooling/lab/workflow-matrix.manual.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:97bc3e417e27e3214c04e332ef0532212115edd1eff16291f727c8d86702ec9b"
+sourceFingerprint: "sha256:5ef9612621c0bc2055bf39776e75d61266d5a1089b95b00f37cc7457a1ca35c6"
 ---
 
+# 跟一条需求走到归档
 
-# 业务接力：从用户确认到可追溯归档
+Alpha 的消息送达了。随后产品窗口说“做完了”。**这两条记录都还不能证明实现通过验收。** 跟着一项跨仓库的需求，看控制窗口怎样一步步取得足够的依据。
 
-这是跨角色的业务顺序图。箭头表示下一次有依据的动作，不表示 Wakeflow 自动打开窗口、发送消息或替 Controller 判断。失败、返工、等待用户、取消和恢复分别在下钻图中展开。
+两个仓库都要实现 `summarize`，返回一组数的数量与总和。这里沿用仓库内置的双产品实验（`dual-product`）。实验用合成事件代表宿主观察，下文按源码和断言讲解，未实际运行。
+
+## 1　先约定怎样算做完
+
+设计窗口把两条要求写进需求包，用户看过摘要后确认。控制窗口认领需求包，生成一个 Demand，也就是这一次有独立历史的工作。每份产品任务都带着自己要回答的那条要求。
+
+| 验收条目 | 产品仓库 | 输入样本 | 预期 |
+| --- | --- | --- | --- |
+| `ac-1` | Alpha | 1、2、3 | 3 个数，总和 6 |
+| `ac-2` | Beta | −2、5、8 | 3 个数，总和 11 |
 
 ```mermaid
-flowchart TB
-  accTitle: 用户与四类窗口的成功主线
-  accDescr: Design将已确认内容发布，Controller认领和规划，Agent执行宿主发送，Target导入结果，Controller独立评审，按需求决定是否进行真实环境测试，最后完整核验与归档。
-  designRole["Design 与用户确认需求摘要"]
-  requirementFact["Wakeflow：不可变需求记录与pending看板"]
-  controllerClaim["Controller：认领包并创建 Demand"]
-  taskFact["Wakeflow：冻结任务包与验收锚点"]
-  deliveryPermit["Wakeflow：信封、工作声明与发送许可"]
-  agentSend["Controller Agent：调用宿主发送并记录结局"]
-  targetWork["Target：按任务执行目录工作并导入报告"]
-  callbackSend["Target Agent：用返回许可唤醒 Controller"]
-  reviewRole["Controller：读取评审单元并独立检查"]
-  testingRoute{"需求冻结的测试决策"}
-  testRole["Test：按冻结合同执行并回传逐步证据"]
-  testReview["Controller：评审测试结果"]
-  completeDemand["Wakeflow：完整验收、封存归档、释放占用"]
-  designRole -->|"E-BIZ01-01 发布确认后的内容"| requirementFact
-  requirementFact -->|"E-BIZ01-02 查看板并认领"| controllerClaim
-  controllerClaim -->|"E-BIZ01-03 规划一个有边界的目标"| taskFact
-  taskFact -->|"E-BIZ01-04 prepare_delivery"| deliveryPermit
-  deliveryPermit -->|"E-BIZ01-05 显式执行一次宿主动作"| agentSend
-  agentSend -->|"E-BIZ01-06 Target收到任务后执行"| targetWork
-  targetWork -->|"E-BIZ01-07 导入返回固定回调许可"| callbackSend
-  callbackSend -->|"E-BIZ01-08 Controller重新观察结果"| reviewRole
-  reviewRole -->|"E-BIZ01-09 实现被接受后派生路由"| testingRoute
-  testingRoute -->|"E-BIZ01-10 real-environment"| testRole
-  testRole -->|"E-BIZ01-11 导入记录而不是自行验收"| testReview
-  testReview -->|"E-BIZ01-12 当前验收全集已被接受"| completeDemand
-  testingRoute -->|"E-BIZ01-13 controller-only且完整覆盖"| completeDemand
+sequenceDiagram
+  accTitle: 把两个要求变成可分别评审的任务
+  accDescr: 设计窗口发布已确认的需求。控制窗口认领后按仓库分别规划目标。
+  participant U as 用户
+  participant D as 设计窗口
+  participant W as Wakeflow
+  participant C as 控制窗口
+  D->>U: E-CLAIM-01 展示两项验收要求
+  U->>D: E-CLAIM-02 确认内容
+  D->>W: E-CLAIM-03 发布需求包
+  C->>W: E-CLAIM-04 认领并创建工作
+  C->>W: E-CLAIM-05 规划当前仓库的目标
 ```
 
 ### 本图术语说明
 
-| 术语 | 含义 |
-| --- | --- |
-| 需求记录 / 看板 | 前者不可变；后者独立持有pending、claimed等认领状态。 |
-| TaskPackage | 完整任务合同、需求成员/锚点、谱系、工作位置；prompt只承担即时目标与返回指针。 |
-| 落地 | Codex发送返回或匹配目标hook所证明的事实；Claude粘贴和readback本身不能证明。 |
-| 导入 / 接受 | 导入保存Target报告；接受是Controller独立检查之后的另一条决定。 |
-| testing decision | 来自需求和冻结authority，不是运行时随意新增的审批层。 |
+自上向下读时序。**验收锚点**把任务要验证的结论指向需求中的具体条目。图中是角色分工，合成实验以构造的确认字段代替真实对话。
 
-### 本图边级证据
-
-| 编号 | 代码定位 | 测试 / 核验 | 关系依据 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-BIZ01-01 | `src/capabilities/requirement/service.ts#applyPublish` | 间接覆盖：`tests/capabilities/requirement/service.test.ts#executeRequirementPublicationRequest`（确认、不可变记录与看板发布） | 内容与确认先于认领。 |
-| E-BIZ01-02 | `src/capabilities/demand/service.ts#applyCreate` | 间接覆盖：`tests/capabilities/demand/service.test.ts#createTargetTaskPlanningWorkspaceFixture`（认领创建事务） | 当前pod占用在锁内复验。 |
-| E-BIZ01-03 | `src/capabilities/tasking/service.ts#execute` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`（任务包写入事件） | 不是从简短prompt反推任务上下文。 |
-| E-BIZ01-04 | `src/capabilities/delivery/service.ts#executePrepare` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`（信封与许可） | Wakeflow准备内容，不执行发送。 |
-| E-BIZ01-05 | `src/capabilities/delivery/service.ts#permitBody` | 未覆盖：宿主发送由Agent工具执行，单元测试和一次性场景不能替代真实宿主会话。 | 程序返回hostAction，由Agent执行。 |
-| E-BIZ01-06 | `src/capabilities/delivery/service.ts#executeOutcome` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（落地和不确定分支） | 主线只示例已送达；prompt明确执行目录，阅读条目仍相对该目录；其他结局见投递页。 |
-| E-BIZ01-07 | `src/capabilities/result-review/service.ts#executeImport` | 间接覆盖：`tests/capabilities/result-review/service.test.ts#importFixtureImplementationResult`（结果与callback合同） | 回调由Target Agent另行发送。 |
-| E-BIZ01-08 | `src/capabilities/result-review/service.ts#inspectReview` | 间接覆盖：`tests/capabilities/result-review/service.test.ts#inspectFixtureReview`（评审单元） | 回调落地不自动记录accept；没有回调落地也不等同不能评审。 |
-| E-BIZ01-09 | `src/governance/review/demand-post-acceptance-route.ts#buildDemandPostAcceptanceRoute` | 间接覆盖：`tests/capabilities/result-review/service.test.ts#executeImplementationReviewDecisionRequest`（实现接受后的路由） | 判断由Controller写入，路由由事实派生。 |
-| E-BIZ01-10 | `src/capabilities/tasking/service.ts#buildTestPackage` | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTestTask`（冻结测试合同） | 指定环境、步骤、基线和尝试上限。 |
-| E-BIZ01-11 | `src/capabilities/result-review/service.ts#executeImport` | 间接覆盖：`tests/capabilities/result-review/service.test.ts#importFixtureTestResult`（测试报告导入与逐步记录） | Test导入事实；后续测试决定由Controller另行提交。 |
-| E-BIZ01-12 | `src/capabilities/demand/lifecycle.ts#planTerminal` | 间接覆盖：`tests/capabilities/demand/acceptance-coverage.test.ts#executeDemandCompletionRequest`（真实环境覆盖不足拒绝） | 当前接受的测试合同必须覆盖需求全集。 |
-| E-BIZ01-13 | `src/governance/demand/demand-acceptance-coverage.ts#readDemandAcceptanceCoverage` | 间接覆盖：`tests/capabilities/demand/acceptance-coverage.test.ts#executeDemandCompletionRequest`（实现锚点覆盖全集） | 不能用少数已完成任务推定整个需求完成。 |
+| U | `assets/agent-text/skills/wakeflow-design/SKILL.md` | 用户 | 阅读摘要并确认工作范围 |
+| D | `src/capabilities/requirement/service.ts#planPublish` | 设计窗口 | 提交正式需求文档和实施说明 |
+| W | `src/capabilities/demand/service.ts#CREATE_DEMAND_SPEC` | Wakeflow | 建立身份，记录认领，保存后续规划 |
+| C | `src/capabilities/tasking/tool.ts#PLAN_TARGET_TASK_TOOL` | 控制窗口 | 给每个目标指定仓库和验收锚点 |
 
-## 顺着问题下钻
+### 逐边证据
 
-| 现在的问题 | 阅读位置 | 重点区别 |
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-CLAIM-01` | D → U | 展示两项验收要求 | 设计窗口展示验收要求。Alpha 和 Beta 各有一条，用户能分别核对输入和预期。 | 间接覆盖：`tests/capabilities/requirement/service.test.ts#PUBLISH_REQUIREMENT_TOOL`，用缺确认请求读取摘要 |
+| `E-CLAIM-02` | U → D | 确认内容 | 用户确认范围。设计窗口提交确认时间，实验用构造的确认字段代表这一步。 | 未覆盖：确认由用户作出，自动用例只提供输入 |
+| `E-CLAIM-03` | D → W | 发布需求包 | 发布后，看板上出现一份待认领的需求包。到这里还没有产品任务。见 `src/capabilities/requirement/service.ts#PUBLISH_REQUIREMENT_SPEC`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过publishLabDemand检查本例上板 |
+| `E-CLAIM-04` | C → W | 认领并创建工作 | 控制窗口选择需求包，创建一次有独立标识的工作。认领记录将二者关联起来。见 `src/capabilities/demand/service.ts#CREATE_DEMAND_SPEC`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，实验核对认领回执指向原需求 |
+| `E-CLAIM-05` | C → W | 规划当前仓库的目标 | 先规划 Alpha，任务指向第一条验收要求。Beta 稍后另行规划，指向第二条。见 `src/capabilities/tasking/tool.ts#PLAN_TARGET_TASK_TOOL`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过implementLabProduct检查目标生成 |
+
+## 2　跟着 Alpha 的一次投递
+
+先看 Alpha。控制窗口拿到许可后，通过宿主把消息发给产品窗口。读图时留意第 6 步和第 9 步，分别看清是谁确认了什么。
+
+```mermaid
+sequenceDiagram
+  accTitle: 发送、落地和接受分别发生在何时
+  accDescr: 控制窗口按许可发送，宿主提供观察，产品窗口回报，控制窗口复核并决定。
+  participant C as 控制窗口
+  participant W as Wakeflow
+  participant H as 宿主
+  participant P as 产品窗口
+  C->>W: E-SEND-01 申请投递
+  W-->>C: E-SEND-02 签发许可
+  C->>H: E-SEND-03 按许可发送
+  H->>P: E-SEND-04 目标收到提示
+  H->>W: E-SEND-05 记录收到的提示
+  C->>W: E-SEND-06 提交发送情况
+  P->>W: E-SEND-07 导入报告与证据
+  C->>W: E-SEND-08 读取结果与完成证据
+  C->>W: E-SEND-09 记录接受决定
+```
+
+### 本图术语说明
+
+**落地**指此次消息确实到达目标会话。这里用 Claude Code 的成功路径说明，实验用合成记录替代外部动作。第 7、8 步之间还发生两件事，工作会话结束这一轮，控制窗口收到提醒。两者各有[独立的观察记录](../07-review-rework-completion/callback-trust-and-review.md)。
+
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| C | `assets/agent-text/skills/wakeflow-controller/SKILL.md` | 控制窗口 | 按许可执行宿主动作，读取评审单元并记录决定 |
+| W | `src/capabilities/delivery/service.ts#PREPARE_DELIVERY_SPEC` | Wakeflow | 记录准备，检查落地证据并接收报告 |
+| H | `src/entrypoints/wakeflow-hook-observer.ts#runWakeflowHookObserver` | 宿主 | 提供消息通道与会话事件。符号指观察接收端 |
+| P | `src/capabilities/result-review/service.ts#IMPORT_TARGET_RESULT_SPEC` | 产品窗口 | 在指定检出工作，导入报告与证据引用 |
+
+### 逐边证据
+
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-SEND-01` | C → W | 申请投递 | 控制窗口指定 Alpha 的目标、工作重点和边界，申请一次发送许可。见 `tooling/lab/workflow-target.ts#deliverLabTarget` 第 137 行。 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#prepareDelivery`，场景核对准备提交 |
+| `E-SEND-02` | W → C | 签发许可 | 许可带有要发的提示和工作声明摘要。现在可以发送，尚无送达证据。见 `src/capabilities/delivery/service.ts#PREPARE_DELIVERY_SPEC`。 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，核对首次签发和重放 |
+| `E-SEND-03` | C → H | 按许可发送 | 控制窗口的智能体按许可调用宿主。合成实验跳过了这次原生发送。 | 未覆盖：测试驱动替代外部发送，未运行原生宿主 |
+| `E-SEND-04` | H → P | 目标收到提示 | 在这条成功路径里，Alpha 所绑定的会话收到了本次任务的提示。 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#landPrompt`，用目标会话的合成提示事件表示收到 |
+| `E-SEND-05` | H → W | 记录收到的提示 | 观察器记录目标会话收到的提示，给下一步判定投递提供依据。见 `src/entrypoints/wakeflow-hook-observer.ts#runWakeflowHookObserver`。 | 间接覆盖：`tests/entrypoints/wakeflow-hook-observer.test.ts#runWakeflowHookObserver`，检查绑定和事件匹配 |
+| `E-SEND-06` | C → W | 提交发送情况 | 本例的提示与许可匹配，投递结局为 accepted。此时还没有 Alpha 的工作报告。见 `src/capabilities/delivery/service.ts#RECORD_DELIVERY_OUTCOME_SPEC`。 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#acceptImplementation`，此分支先有提示记录再调用recordOutcome |
+| `E-SEND-07` | P → W | 导入报告与证据 | Alpha 报告样本有 3 个数、总和为 6，并带回可核对的证据引用。报告已导入，评审尚未完成。见 `src/capabilities/result-review/service.ts#IMPORT_TARGET_RESULT_SPEC`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过importLabResult校验结果和回调目标 |
+| `E-SEND-08` | C → W | 读取结果与完成证据 | 控制窗口读取报告、工作会话的结束记录和回调状态，取得当前评审单元的摘要。见 `src/capabilities/result-review/service.ts#INSPECT_TARGET_RESULT_REVIEW_SPEC`。 | 间接覆盖：`tests/entrypoints/wakeflow-public-mcp-lifecycle.test.ts#callTool`，核对评审单元指向导入结果 |
+| `E-SEND-09` | C → W | 记录接受决定 | 控制窗口复算样本并核对证据，用本次评审摘要提交接受决定。此时 Alpha 的实现才通过。见 `src/capabilities/result-review/service.ts#IMPLEMENTATION_REVIEW_DECISION_SPEC`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，实验核对实现目标进入accepted |
+
+## 同一个 accepted，在哪一步改变了含义
+
+第 6 步的主语是投递，第 9 步的主语是 Alpha 这个实现目标。中间还差一份报告、工作会话结束的证据和控制窗口的独立复核。时序图里的同一条泳道代表一个参与者，每次交接使用的入口见该步的代码依据。
+
+| 实验中读取的字段 | 能确认的事实 | 看哪一步 |
 | --- | --- | --- |
-| 窗口没登记 / 工作位置不对 | [端点](../12-endpoint/README.md)、[Pod](../15-pod/README.md) | 逻辑窗口、私有宿主句柄、检出回执和实际位置 |
-| 发送返回了但没有运行证据 | [投递结局](../06-implementation-delivery-review/runtime-call-flow.md) | accepted / rejected-before-send / indeterminate；独立发送证据回退 |
-| 报告写着完成但不能接受 | [评审](../07-review-rework-completion/README.md) | 结果内容、Target完成hook、评审单元摘要和独立检查 |
-| 测试失败下一步是什么 | [测试分类](../08-real-environment-testing/runtime-call-flow.md) | 产品缺陷、测试工具、环境、flaky、缺证据与用户决定 |
-| 中断、残留或取消失败 | [状态与恢复](./state-and-recovery.md) | 事件提交点、日志、候选、工作声明和完整历史 |
-| 看板/状态页与事实不一致 | [观察与投影](../16-observation/README.md) | 只读观察、派生页面和真正业务权威 |
-| 想并行开展另一项工作 | [Pod](../15-pod/README.md) | 独立完整窗口组；同pod一个活动Demand，未结事务也占用 |
+| `outcome.disposition` | 目标收到提示。实验用合成记录代替宿主发送，回读仍是 `pending` | [第 6 步](README.md#E-SEND-06) · `tooling/lab/workflow-target.ts#deliverLabTarget` 第 150–169 行 |
+| `imported.status` | `committed` 表示报告写入。实验随后才补入工作会话结束和控制窗口收到回调的记录 | [第 7 步](README.md#E-SEND-07) · `tooling/lab/workflow-target.ts#importLabResult` 第 194–218 行 |
+| `decided.target.phase` | 控制窗口复算样本、核对摘要，提交独立评审后才有实现目标的 `accepted` | [第 9 步](README.md#E-SEND-09) · `tooling/lab/workflow-target.ts#implementLabProduct` 第 323–341 行 |
 
-research 使用文档证据完成语义，不走实现与测试任务主线。无 document 的 research 取消、等待用户决定时取消及混合失败的产品缺陷窄授权已按当前代码和回归闭合；取消仍保留归档完整性与隐私等门，修复授权也不让其他失败自动通过。详见[修复闭环与限制](./review-evidence.md)。
+[切换四种返回结果](../00-core-objects.md#两次-accepted-分别接受了什么) · [如果提交后换了会话](../07-review-rework-completion/callback-trust-and-review.md#新会话停下了能为旧报告作证吗)
 
-本轮还分开核对两处输入边界：需求 preview 的隐私命中不再依赖可能截断的 blockers 列表来决定是否回显摘要；Target callback 的引用数据不会因宿主 user 角色而获得授权，inspect 也不会确认回调或接受结果。分别见[需求披露判定](../13-requirement/privacy-preview.md)和[回调信任与评审](../07-review-rework-completion/callback-trust-and-review.md)。
+Alpha 通过后，实验才规划 Beta 的目标并重复这段交接。Beta 的输入有一个负数，控制窗口复算的总和是 11。两个仓库各有一份评审决定。
 
-[总体架构](../01-overall-architecture/README.md) · [需求包](../13-requirement/README.md) · [受管证据](../14-evidence/README.md)。
+| 路径发生变化时 | 读哪份事实 | 下一步 |
+| --- | --- | --- |
+| 发了消息却没有匹配的观察 | 当前投递的结局和工作声明 | 先[确认落地依据](../06-implementation-delivery-review/runtime-call-flow.md)，不能据此认定发送前失败 |
+| 结果与验收标准不符 | 本次报告及独立检查 | 控制窗口可[记录返工](../07-review-rework-completion/state-and-recovery.md)，下一次投递带上纠正要求 |
+| 有问题必须由用户决定 | 升级事件与待回答项 | 记录答复后恢复评审，其他独立目标按各自条件推进 |
 
-## 当前项目与执行范围
+## 3　为什么还要测一次
 
-Codex角色聊天共用外层Workspace项目，并从Workspace启动；执行命令时使用角色目录或已准入产品检出，任务阅读路径相对该执行根。项目归属、真实SessionStart、私有绑定与worktree证据分别核对，不用cwd推断侧栏归属；宿主尚未返回新聊天时保留原创建结果并查明，避免重复创建。
+两个实现都通过后，控制窗口还要回答另一个问题。**两条用户要求是否都经过独立测试？** 本例采用真实环境测试模式，完成检查按已接受的测试目标计算覆盖范围。测试合同的第一步检查 Alpha，第二步检查 Beta，每一步都单独保存证据。
 
-已修复的混合失败授权、research无成果取消和等待决定取消，见[修复闭环与限制](./review-evidence.md)。修复不会把自动运行结果变成Controller的独立接受决定。
+```mermaid
+sequenceDiagram
+  accTitle: 两个实现都已接受后怎样完成整项工作
+  accDescr: 测试窗口独立核对两个样本并提交报告，控制窗口检查后记录测试决定，最后取回归档。
+  participant C as 控制窗口
+  participant W as Wakeflow
+  participant T as 测试窗口
+  C->>W: E-TEST-01 规划两步测试
+  C->>T: E-TEST-02 经宿主投递测试任务
+  T->>W: E-TEST-03 导入两步的观察和证据
+  C->>W: E-TEST-04 复核并接受测试
+  C->>W: E-TEST-05 申请完成并归档
+  W-->>C: E-TEST-06 返回归档引用
+```
 
-[项目聊天和执行根](../09-public-mcp-host-seams/project-chats-and-execution-roots.md) · [工作区准入](../11-kernel/workspace-operation-scope.md) · [运行证据的主体](../16-observation/runtime-evidence.md)。
+### 本图术语说明
+
+**测试合同**列出本次要核对的对象、步骤和停止条件。**归档**保留这次工作的结束事实与依据。本例要求独立测试，控制者自行检查的模式没有这一步。
+
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| C | `tooling/lab/workflow-test.ts#testLabProducts` | 控制窗口 | 规划测试步骤，独立核对证据并作出测试决定 |
+| W | `src/capabilities/demand/lifecycle.ts#COMPLETE_DEMAND_SPEC` | Wakeflow | 检查完成条件并结算归档 |
+| T | `tooling/lab/workflow-test.ts#testLabProducts` | 测试窗口 | 运行每个步骤并保存证据。实验函数同时模拟测试和控制角色 |
+
+### 逐边证据
+
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-TEST-01` | C → W | 规划两步测试 | 控制窗口把两条验收要求写成两步测试，分别指向 Alpha 和 Beta。见 `tooling/lab/workflow-test.ts#testLabProducts` 第 40 行。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过双产品实验核对独立测试 |
+| `E-TEST-02` | C → T | 经宿主投递测试任务 | 测试目标也要取得投递许可。图中把上一段的申请、发送和落地核对合在这一步。见 `tooling/lab/workflow-target.ts#deliverLabTarget`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，通过deliverLabTarget生成合成观察 |
+| `E-TEST-03` | T → W | 导入两步的观察和证据 | 测试窗口分别复算 6 和 11。两步各有独立的观察和证据，一起进入测试报告。见 `tooling/lab/workflow-test.ts#testLabProducts` 第 95 行。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，实验核对每一步的test-step依据 |
+| `E-TEST-04` | C → W | 复核并接受测试 | 控制窗口核对样本和测试文件摘要，接受测试结果。此时测试目标进入 test-accepted。见 `src/capabilities/result-review/service.ts#TEST_REVIEW_DECISION_SPEC`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，驱动检查测试目标为test-accepted |
+| `E-TEST-05` | C → W | 申请完成并归档 | 完成工具核对验收覆盖及其余完成条件。条件满足后，记录终态并封存归档。见 `src/capabilities/demand/lifecycle.ts#COMPLETE_DEMAND_SPEC`。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，读取归档清单并核对看板状态 |
+| `E-TEST-06` | W → C | 返回归档引用 | 实验从完成回执得到归档引用，随后按同一个 Demand 查询，确认已经没有活动路线。见 `tooling/lab/workflow-demand.ts#completeLabDemand` 第 112–133 行。 | 间接覆盖：`tests/tooling/lab/workflow-matrix.fixture.ts#runToolingCli`，复核归档并比较恢复后的终态事件身份 |
+
+## 4　事后怎样复查
+
+按原 Demand 查询 `wakeflow_status`，本例返回归档信息，活动路线为空。看板中的需求包已归档。实验还以相同的工作标识调用完成恢复，核对终态事件和归档清单摘要没有改变。
+
+归档里的两条验收结论由 `tooling/lab/workflow-test.ts#assertCriteriaMetByTestSteps` 核对。原始步骤见 `tooling/lab/workflow.ts#runWorkflowScenario`、`tooling/lab/workflow-demand.ts#publishLabDemand`、`tooling/lab/workflow-target.ts#implementLabProduct`、`tooling/lab/workflow-test.ts#testLabProducts` 与 `tooling/lab/workflow-demand.ts#completeLabDemand`。普通宿主的责任顺序另见 `tests/scenarios/wakeflow-scenario-acceptance.chain.ts#acceptImplementation`。实验断言覆盖范围见[场景证据](review-evidence.md)。
+
+**另一条入口**　单仓库、一个实现目标、控制者自行检查且 Pod 空闲时，[快速需求](runtime-call-flow.md)可以把发布、认领、规划与准备合成一次调用。它停在许可交出这一步。
+
+[上一篇 · 认识项目](../00-project-overview.md) · [下一篇 · 核心对象](../00-core-objects.md)
+
+[图谱目录](../README.md) · [快速需求直接复用的工具](./file-dependencies.md) · [快速需求的四步调用](./runtime-call-flow.md) · [接受之后可以紧接哪一步](./quick-and-follow-up.md) · [归档后如何再回到活动状态](./state-and-recovery.md) · [怎样读场景证据](./review-evidence.md) · [事件与权威](../04-governance-event-sourcing/README.md) · [任务规划](../05-tasking-slice/README.md) · [投递与落地](../06-implementation-delivery-review/README.md) · [评审与生命周期](../07-review-rework-completion/README.md) · [测试合同](../08-real-environment-testing/README.md) · [需求与看板](../13-requirement/README.md)

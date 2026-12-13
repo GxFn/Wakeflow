@@ -1,71 +1,73 @@
 ---
-diagramId: "ts-real-environment-testing-file-dependencies"
+diagramId: "ts-08-file-dependencies"
 viewType: "file-dependency"
-truthKind: "in-progress-worktree"
-reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-sourceFingerprint: "sha256:6781b5808f01385a29c1bdea167a4d9b3aff4e52c617f60eb646fb214374fd46"
-testEvidence: "anchored"
-audience: ["maintainer", "reviewer"]
+truthKind: "current-code"
+reviewDepth: "L3"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/capabilities/delivery/service.ts", "src/capabilities/result-review/decide.ts", "src/capabilities/result-review/service.ts", "src/capabilities/tasking/service.ts", "src/governance/tasking/task-package.ts", "src/governance/testing/test-execution-attempt.ts"]
-schemaPaths: []
-testPaths: []
-refreshTriggers: []
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/capabilities/delivery/service.ts", "src/capabilities/result-review/service.ts", "src/governance/demand/demand-test-step-views.ts", "src/governance/result/test-step-view.ts", "src/governance/result/test-target-result.ts"]
+schemaPaths: ["src/contracts/schemas/governance/result/test-target-result-report-v2.schema.json", "src/contracts/schemas/governance/tasking/task-package.schema.json", "src/contracts/schemas/governance/testing/test-execution-attempt.schema.json"]
+testPaths: ["tests/capabilities/result-review/test-review-rerun-scope.test.ts", "tests/capabilities/result-review/test-step-states-retest.test.ts", "tests/governance/demand/demand-test-step-views.test.ts"]
+refreshTriggers: ["src/contracts/vocabulary/test-step-vocabulary.ts"]
+sourceFingerprint: "sha256:1332a4fc7a7f23d61f8431ffddfc4889120a9c6ba824696083bd9203c566a7dd"
 ---
 
-# 测试：规划、尝试与评审的文件责任
+# 工作集的三个读者
 
-> 2026-10-03 当前工作树语义复核；含未提交实现。HEAD 只定位已提交基线，来源指纹覆盖本页实际引用的文件。图谱不拥有业务状态。本页仅声明静态导入，由 AST 核验；不把导入存在作为运行分支已覆盖的证明。
+投递要写清本轮做什么，导入要检查报告是否完整，评审要解释哪一步可以沿用。三个读者如何得出一致的范围？投递服务和测试结果模块直接导入 `testAttemptWorkSet`，评审服务经 `demand-test-step-views.ts` 使用同一规则。
 
 ```mermaid
 flowchart TB
-  accTitle: 测试合同的精选直接导入
-  accDescr: 图中连线仅表示当前 TypeScript 直接导入，不表示调用顺序或持久状态；完整路径与符号在表中定位。
-  T["[源码] 任务规划服务"]
-  D["[源码] 投递服务"]
-  A["[源码] 测试 attempt 合同"]
-  R["[源码] 结果评审服务"]
-  Q["[源码] 评审纯决定"]
-  P["[源码] 测试 TaskPackage"]
-  T -->|"E-TST03-01 导入"| P
-  D -->|"E-TST03-02 导入"| A
-  A -->|"E-TST03-03 导入"| P
-  R -->|"E-TST03-04 导入"| Q
-  Q -->|"E-TST03-05 导入"| P
+  accTitle: 工作集的三个读者
+  accDescr: 投递和结果合同直接依赖工作集函数，评审服务经逐步视图间接使用它。
+  subgraph ROOTS["投递与评审"]
+    P["[源码] P 提示范围 · service.ts"]
+    V["[源码] V 评审输入 · service.ts"]
+  end
+  subgraph DOMAIN["结果与尝试"]
+    A["[源码] A 导入覆盖 · test-target-result.ts"]
+    D["[源码] D 全部步骤 · demand-test-step-views.ts"]
+  end
+  subgraph SHARED["步骤规则"]
+    W["[源码] W 工作集 · test-step-view.ts"]
+  end
+  P -->|"E-0802-01 导入值"| W
+  A -->|"E-0802-02 导入值"| W
+  D -->|"E-0802-03 导入值与类型"| W
+  V -->|"E-0802-04 导入值"| D
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| [代码] | 确定性服务、守卫或纯决定；失败会拒绝转换。 |
-| [权威] | 持久事实；只能由指定写入者改变。 |
-| [视图] | 由权威派生的可重建数据，不授权写入。 |
+投递和结果合同直接依赖工作集函数，评审服务经逐步视图间接使用它。`demand-test-step-views.ts` 还负责从有效历史中找出跨代沿用的依据。
 
-### 本图边级证据
+图中只保留这条路径涉及的直接引用。图上的**值**包括函数、类和常量，**类型**只参与编译检查。文件箭头不表示调用次序。表中列出导入成员，测试列标明相邻行为的断言。 [完整静态引用](../../plans/review-2026-12-12-1.4.12/import-graph.json)
 
-| 编号 | 代码证据 | 测试证据 | 关系与边界 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-TST03-01 | `src/capabilities/tasking/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-TST03-02 | `src/capabilities/delivery/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-TST03-03 | `src/governance/testing/test-execution-attempt.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-TST03-04 | `src/capabilities/result-review/service.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
-| E-TST03-05 | `src/capabilities/result-review/decide.ts` | 未覆盖：此边仅声明静态 import，由 AST 核验；运行分支覆盖见相邻调用页。 | 导入 |
+| P | `src/capabilities/delivery/service.ts#testContractSection` | 提示范围 | 将工作集写入测试提示 |
+| A | `src/governance/result/test-target-result.ts#assertReportMatchesContract` | 导入覆盖 | 检查合同、步骤、工作集及被取代报告 |
+| D | `src/governance/demand/demand-test-step-views.ts#demandTestStepViews` | 全部步骤 | 从仍有效的历史计算状态和尝试范围 |
+| W | `src/governance/result/test-step-view.ts#testAttemptWorkSet` | 工作集 | 决定范围优先，否则取未沿用的条目 |
+| V | `src/capabilities/result-review/service.ts#testUnitView` | 评审输入 | 组合历史、步骤与完成观察 |
 
-| 节点 | 完整路径 | 主要符号 |
-| --- | --- | --- |
-| T | `src/capabilities/tasking/service.ts` | `executeTargetTaskPlanningPublicRequest` |
-| D | `src/capabilities/delivery/service.ts` | `testAttemptFor` |
-| A | `src/governance/testing/test-execution-attempt.ts` | `createRerunTestExecutionAttempt` |
-| R | `src/capabilities/result-review/service.ts` | `executeTestReviewDecisionRequest` |
-| Q | `src/capabilities/result-review/decide.ts` | `deriveTestDecisionBlockers` |
-| P | `src/governance/tasking/task-package.ts` | `TestTaskPackage` |
+### 逐边证据
 
-折叠：test-result 报告与结果编解码、测试决定与修复授权、事件归约器。测试没有独立“自动执行器”文件：Agent 依技能执行环境动作，Wakeflow 负责冻结合同与验证回报。
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0802-01` | P → W | 导入值 | 提示中是否限制只跑指定步骤由工作集决定。值　`testAttemptWorkSet` | 间接覆盖：`tests/capabilities/result-review/test-step-states-retest.test.ts#attemptRound`，经复测导入检查基线变化后漏报与补跑 |
+| `E-0802-02` | A → W | 导入值 | 报告声明 completed 时以工作集核对缺项。值　`testAttemptWorkSet` | 间接覆盖：`tests/capabilities/result-review/test-step-states-retest.test.ts#attemptRound`，经复测导入检查基线变化后漏报与补跑 |
+| `E-0802-03` | D → W | 导入值与类型 | 历史视图还负责比较前代步骤以及生成合同全集的逐步结论。值　`deriveStepViews`、`testAttemptWorkSet`、`unchangedStepIn`。类型　`PriorTestResultView`、`StepBaselineView`、`StepView` | `tests/governance/demand/demand-test-step-views.test.ts#demandTestStepViews`，核实跨代沿用及中间基线变更 |
+| `E-0802-04` | V → D | 导入值 | 评审服务通过历史视图取工作集和沿用来源，供导入与评审分别使用。值　`demandTestCarriedSources`、`demandTestStepViews` | 间接覆盖：`tests/capabilities/result-review/test-review-rerun-scope.test.ts#attemptRound`，经重跑决定核对遗漏步骤及已无待跑步骤 |
 
-## 继续阅读
+## 合同定位
 
-[本专题总览](./README.md) · [文件导入](./file-dependencies.md) · [实际调用](./runtime-call-flow.md) · [逐文件审阅记录](../../plans/review-2026-10-03/demand-delivery.md) · [图谱入口](../README.md)
+- `src/contracts/schemas/governance/testing/test-execution-attempt.schema.json`
+- `src/contracts/schemas/governance/result/test-target-result-report-v2.schema.json`
+- `src/contracts/schemas/governance/tasking/task-package.schema.json`
+
+[图谱目录](../README.md) · [本专题](./README.md) · [测试决定如何使用全合同结论](./runtime-call-flow.md)

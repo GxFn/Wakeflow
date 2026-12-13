@@ -1,86 +1,101 @@
 ---
-diagramId: "ts-governance-event-sourcing-state-and-recovery"
+diagramId: "ts-04-state-and-recovery"
 viewType: "recovery"
-truthKind: "in-progress-worktree"
+truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-sourceFingerprint: sha256:fa5a2c1e32e2c4da6b24ebcdf2b3cb4afeaa6475bb275725eae6a4a78e0bd401
-testEvidence: "anchored"
-audience: ["maintainer", "reviewer"]
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/capabilities/demand/lifecycle.ts", "src/capabilities/demand/service.ts", "src/capabilities/workspace/maintain-workspace.ts", "src/foundation/filesystem/rooted-exclusive-file-lock.ts", "src/governance/demand/demand-runtime-recovery.ts", "src/governance/demand/event-sourcing/demand-file-event-store.ts", "src/governance/demand/model/demand-aggregate-state.ts", "src/governance/demand/publication/demand-active-guard.ts", "src/governance/demand/publication/demand-event-sourcing-publication-storage.ts", "src/kernel/command-shell.ts", "src/kernel/pod-mutation-lock.ts", "src/kernel/publication-transaction.ts", "src/kernel/workspace-operation-scope.ts"]
-schemaPaths: []
-testPaths: ["tests/capabilities/demand/pod-concurrency.test.ts", "tests/capabilities/workspace/demand-runtime-recovery.test.ts", "tests/foundation/filesystem/rooted-exclusive-file-lock.test.ts", "tests/support/append-crash-process.ts"]
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/governance/demand/demand-append.ts", "src/governance/demand/demand-interruption.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-snapshot.ts", "src/governance/demand/event-sourcing/demand-event-stream-commit.ts", "src/governance/demand/event-sourcing/demand-file-event-store.ts"]
+schemaPaths: ["src/contracts/schemas/governance/demand/demand-event-sourcing-snapshot.schema.json", "src/contracts/schemas/governance/demand/demand-event-stream-commit.schema.json"]
+testPaths: ["tests/governance/demand/demand-append.test.ts", "tests/governance/demand/demand-event-sourcing-repository.test.ts", "tests/governance/demand/demand-file-event-store.test.ts", "tests/governance/demand/demand-interruption.test.ts", "tests/governance/demand/event-sourcing/demand-event-sourcing-golden-replay.test.ts", "tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts"]
 refreshTriggers: []
+sourceFingerprint: "sha256:84d7e665d87142df3d3e415437e229234e6e1926f4ea9440efc2da51a3361008"
 ---
 
-# Demand：候选提交恢复与 Pod 持久占用
+# 快照失效时怎样读回进度
 
-> 2026-10-03 当前工作树语义复核；含未提交实现。HEAD 只定位已提交基线，来源指纹覆盖本页实际引用的文件。图谱不拥有业务状态。本页的测试锚点表示已核对的覆盖入口，运行结果见本轮总台账。
+**能加载当前状态，不代表已经核对过每一批历史。** 仓储的普通读取会利用快照缩短重放范围。完整审计从第一批开始。两者在历史完好时得到相同的状态，遇到早期提交损坏时却能给出不同结果。
+
+## 同一个需求，两种读法
+
+下面四行来自 `tests/governance/demand/demand-event-sourcing-repository.test.ts#DemandEventSourcingRepository` 的连续断言。第一批创建工作，第二批取消。
+
+| 读取条件 | 入口 | 实际重放 | 结果 |
+| --- | --- | --- | --- |
+| 有第一批的有效快照 | `load` | 只重放第二批 | `used`，工作已取消 |
+| 同一条完整历史 | `audit` | 从第一批重放两批 | 末批摘要与上行相同 |
+| 第一批快照的版本兼容摘要被换掉 | `load` | 从头重放两批 | `invalid`，工作仍为已取消，未改写快照文件 |
+| 新发布第二批快照，再把第一批提交内容改成空对象 | `load` 与 `audit` | 前者核对第二批锚点，尾部为零批。后者仍从第一批开始 | 前者返回 `used`，后者拒绝并报告 `stream` |
+
+## 读取入口和验证范围
 
 ```mermaid
 flowchart TB
-  accTitle: 候选恢复先独占准入，再按当前摘要与发布锁结算
-  accDescr: 只读预览绑定配置、身份与候选摘要，公共apply取得独占作用域后再次核对计划；逐Demand锁内复验，有漂移拒绝、已恢复则跳过，旧commit字节不改写。
-  A["[代码] inspectDemandRuntimeRecovery"]
-  B["[计划] 配置、根身份、候选节点摘要"]
-  C["[停止] 活跃或不明拥有者列入 blockers"]
-  P["[代码] 公共 apply 进入 exclusive 作用域"]
-  D["[代码] 重新 inspect 并比较计划摘要"]
-  F["[代码] Demand 发布锁与锁内复验"]
-  H["[代码] recoverAppendCandidates"]
-  N["[结果] 该 Demand 已被恢复，跳过"]
-  X["[停止] 漂移或锁失败；保留未结算事实"]
-  R["[回执] 仅记录实际退休的候选数量"]
-  A -->|"E-DEM04-01 只读枚举候选，绑定 identity 与 config 摘要"| B
-  A -->|"E-DEM04-02 ownerState 非 inactive 列出 busy"| C
-  B -->|"E-DEM04-03 外壳重算摘要通过才申请作用域"| P
-  P -->|"E-DEM04-06 入场后重新读取恢复事实"| D
-  D -->|"E-DEM04-07 摘要不同或仍有 blocker"| X
-  D -->|"E-DEM04-04 逐项仅退休 inactive 锁，再申请发布锁"| F
-  F -->|"E-DEM04-05 仍有候选且摘要相同"| H
-  F -->|"E-DEM04-08 本 Demand 已无候选"| N
-  F -->|"E-DEM04-09 候选漂移或锁无法安全取得"| X
-  H -->|"E-DEM04-10 精确结算成功"| R
+  accTitle: 读进度时，快照失效会发生什么
+  accDescr: 普通加载可用快照加尾部或回退到全量。完整审计直接从第一批提交开始。
+  M["普通加载"]
+  A["完整审计"]
+  S["从快照恢复"]
+  F["从头读提交"]
+  Y["依次重放"]
+  Z["更新内存中的状态"]
+  M -->|"E-0404-03 找到有效边界"| S
+  A -->|"E-0404-06 核对完整历史"| F
+  M -->|"E-0404-04 无可用快照"| F
+  S -->|"E-0404-01 只取后续提交"| Y
+  F -->|"E-0404-05 从第一批开始"| Y
+  Y -->|"E-0404-02 逐批应用"| Z
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| [代码] | 确定性服务、守卫或纯决定；失败会拒绝转换。 |
-| [权威] | 持久事实；只能由指定写入者改变。 |
-| [视图] | 由权威派生的可重建数据，不授权写入。 |
-| 候选 | 追加过程中尚未退休的 staging 资源；不等于新领域命令。 |
-| inactive | 拥有者明确不活动；unknown 不可按死亡处理。 |
-| exclusive | 工作区写者准入许可；不是只读工具的全局快照锁，也不是维护 intent/journal 的权威。 |
-| 双重摘要检查 | 外壳计划比对与进入独占后再次 inspect 分属两个调用边界，后者防止等待期间计划已变。 |
+**快照**保存某个提交边界的状态。返回值 used 表示使用了快照，missing 表示缺少快照，invalid 表示有快照问题且退回完整重放。索引帮助查找提交，快照帮助减少读取量，提交历史才是重建依据。
 
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系与边界 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-DEM04-01 | `src/governance/demand/demand-runtime-recovery.ts#inspectDemandRuntimeRecovery` | 间接覆盖：`tests/capabilities/workspace/demand-runtime-recovery.test.ts#executeCodexWakeflowMaintenance`（经公共切片入口执行此内部关系） | 只读枚举候选，绑定 identity 与 config 摘要 |
-| E-DEM04-02 | `src/governance/demand/demand-runtime-recovery.ts#inspectDemandRuntimeRecovery` | 间接覆盖：`tests/capabilities/workspace/demand-runtime-recovery.test.ts#executeCodexWakeflowMaintenance`（经公共切片入口执行此内部关系） | ownerState 非 inactive 列出 busy |
-| E-DEM04-03 | `src/kernel/publication-transaction.ts#runPhase` / `src/capabilities/workspace/maintain-workspace.ts#executeWakeflowMaintenancePublicRequest` | 间接覆盖：`tests/capabilities/workspace/demand-runtime-recovery.test.ts#executeCodexWakeflowMaintenance` 的真实崩溃恢复调用；未单独暂停外壳计划与作用域之间。 | ready 与请求摘要相同才进入 runtime-recovery apply 分支。 |
-| E-DEM04-04 | `src/governance/demand/demand-runtime-recovery.ts#applyDemandRuntimeRecovery` | 间接覆盖：`tests/capabilities/workspace/demand-runtime-recovery.test.ts#executeCodexWakeflowMaintenance`，杀死真实 MCP 后公开 reconcile。 | 只有 inactive 锁走显式退休；active/unknown 不偷取，后续申请受有界等待约束。 |
-| E-DEM04-05 | `src/governance/demand/demand-runtime-recovery.ts#applyDemandRuntimeRecovery` | 间接覆盖：`tests/capabilities/workspace/demand-runtime-recovery.test.ts#executeCodexWakeflowMaintenance`，candidate/linked 两断点及大身份半写候选。 | 锁内再次 inspect，observed.digest 必须等于已绑定的 demand.digest。 |
-| E-DEM04-06 | `src/capabilities/workspace/maintain-workspace.ts#executeWakeflowMaintenancePublicRequest` / `src/governance/demand/demand-runtime-recovery.ts#applyDemandRuntimeRecovery` | 间接覆盖：同上 `tests/capabilities/workspace/demand-runtime-recovery.test.ts#executeCodexWakeflowMaintenance`；精确调用先后按源码核验。 | withWorkspaceOperationScope 的回调内才调用 applyDemandRuntimeRecovery。 |
-| E-DEM04-07 | `src/governance/demand/demand-runtime-recovery.ts#applyDemandRuntimeRecovery` | 未覆盖：现有公开恢复回归没有注入进入独占前后的候选摘要变化；按明确比较分支核验。 | 拒绝 stale plan，不自动重算并应用新集合。 |
-| E-DEM04-08 | `src/governance/demand/demand-runtime-recovery.ts#applyDemandRuntimeRecovery` | 未覆盖：现有 candidate/linked 崩溃用例没有在锁内复验前让另一恢复者完成。 | observed 缺失只跳过当前 Demand，不伪造退休回执。 |
-| E-DEM04-09 | `src/governance/demand/demand-runtime-recovery.ts#applyDemandRuntimeRecovery` / `src/foundation/filesystem/rooted-exclusive-file-lock.ts#withRootedExclusiveFileLock` | 间接覆盖：`tests/foundation/filesystem/rooted-exclusive-file-lock.test.ts#withRootedExclusiveFileLock` 证明已有锁获取超时不删除；未覆盖此恢复器锁内候选漂移组合。 | 失败不回滚此前已退休候选，也不删除不明锁。 |
-| E-DEM04-10 | `src/governance/demand/demand-runtime-recovery.ts#applyDemandRuntimeRecovery` | 间接覆盖：`tests/capabilities/workspace/demand-runtime-recovery.test.ts#executeCodexWakeflowMaintenance`，候选清空、commit 原字节保留，原请求可 committed/idempotent 继续。 | 收集每个完成 Demand 的 retiredCount；中途抛错不返回部分成功结果。 |
+| M | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts#DemandEventSourcingRepository.load` | 普通加载 | 先读快照目录，按提交序号从新到旧核对候选 |
+| A | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts#DemandEventSourcingRepository.audit` | 完整审计 | 从空状态开始逐批检查，无提交时报告 not-found |
+| S | `src/governance/demand/event-sourcing/demand-event-sourcing-snapshot.ts#restoreDemandEventSourcingSnapshot` | 从快照恢复 | 快照必须与锚定的提交匹配 |
+| F | `src/governance/demand/event-sourcing/demand-file-event-store.ts#DemandFileEventStore.readCommits` | 从头读提交 | 读取完整提交链 |
+| Y | `src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts#replayCommits` | 依次重放 | 起点是已还原的状态或空状态 |
+| Z | `src/governance/demand/event-sourcing/demand-event-stream-commit.ts#applyDemandEventStreamCommit` | 更新内存中的状态 | 校验每一批并归约 |
 
-维护恢复不解释或改写旧事件，不新增领域命令，不强制接管活动写者。已链接提交保留原字节，候选落盘而未链接时原请求重试可 committed；已链接后崩溃则原键重放 idempotent。真正的子进程崩溃测试覆盖 candidate / linked 两个断点，未知候选条目必须保留。
+### 逐边证据
 
-这里的公共入口是 `reconcile preview → apply`，其执行结果没有 maintenance operationId；`mode: recover` 加原 operationId 走的是静态维护事务恢复，不能与此候选清理混画。逐 Demand 清理不是跨全部 Demand 的原子事务：前项已经退休后若后项失败，前项保持已结算，下次应从当前事实重新预览。
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0404-03` | M → S | 找到有效边界 | 校验序号、流修订和上次提交摘要 | 间接覆盖：`tests/governance/demand/demand-event-sourcing-repository.test.ts#DemandEventSourcingRepository`，用第一批快照读取第二批后的进度 |
+| `E-0404-04` | M → F | 无可用快照 | 快照缺失或无法恢复时退回全流 | 间接覆盖：`tests/governance/demand/demand-event-sourcing-repository.test.ts#DemandEventSourcingRepository`，暂存残留使快照不可用，仍可从头重建 |
+| `E-0404-01` | S → Y | 只取后续提交 | 已包含的批次不再执行 | 间接覆盖：`tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts#DemandEventSourcingRepository`，在历史的各切点比较恢复结果 |
+| `E-0404-05` | F → Y | 从第一批开始 | 有提交时按顺序从空状态重建 | 间接覆盖：`tests/governance/demand/demand-event-sourcing-repository.test.ts#DemandEventSourcingRepository`，比较完整重放和使用快照得到的摘要 |
+| `E-0404-02` | Y → Z | 逐批应用 | 前一批的输出成为下一批的起点 | `tests/governance/demand/event-sourcing/demand-event-sourcing-snapshot-replay.test.ts#applyDemandEventStreamCommit`，对照五段历史的期望聚合 |
+| `E-0404-06` | A → F | 核对完整历史 | audit 直接读取全部提交，逐批验证前驱关系、事件转换与结果摘要 | `tests/governance/demand/demand-event-sourcing-repository.test.ts#audit`，损坏第一批，第二批快照仍可加载，完整审计失败 |
 
-Pod 占用来自三类事实：未结算发布意图、未结算生命周期日志、看板 claimed 对应的非终态 Demand。`assertNoActiveDemand` 先查前两类，再查活动聚合；无法归属的生命周期残留保守阻塞。它与 Pod 锁配合，使进程死亡不会释放尚未收尾的业务占用。
+## 快照失败时的边界
 
-本轮复核中，创建/终态/续接 apply、recover 的共享工作区作用域包围这些短 Pod 锁，防止普通写入跨越独占配置切换。旧生命周期 journal 仍向前恢复；等待用户决定时取消现在由归约器清除活动等待，完整升级事件保持在归档历史中，见[终态修复](../07-review-rework-completion/state-and-recovery.md)。
+快照目录遇到快照存储错误会再读一次。仓储按提交序号从新到旧尝试有效候选，先读快照锚定的提交与尾部，再恢复快照并应用后续批次。候选恢复失败或锚定读取报 `stream-invalid` 时可以尝试下一个候选。取消和其他存储错误另走错误出口。
 
-## 继续阅读
+没有可用候选才从头重放。提交为空且没有快照时，普通加载返回空值。若还有快照条目却没有提交，会拒绝为流错误。评审读取调用 `auditTargetResultHistory`，需要把原事件、报告、回调和决定重新对应起来。
 
-[本专题总览](./README.md) · [文件导入](./file-dependencies.md) · [实际调用](./runtime-call-flow.md) · [逐文件审阅记录](../../plans/review-2026-10-03/demand-delivery.md) · [图谱入口](../README.md)
+## 追加中断的判定
+
+`src/governance/demand/event-sourcing/demand-file-event-store.ts#DemandFileEventStore.recoverAppendCandidates` 先确认所有持有者均为 inactive。单链接且无目标的候选可退休。双链接必须与目标同提交、同节点，否则报 commit-uncertain。同一提交先结算目标，再退休候选。恢复不会把孤立的候选补成提交。
+
+`tests/governance/demand/demand-file-event-store.test.ts#recoverAppendCandidates` 比较只有候选与已经链接两种状态。`tests/governance/demand/event-sourcing/demand-event-sourcing-golden-replay.test.ts#auditTargetResultHistory` 从首批复查旧历史，并由完整历史重建结果评审快照。
+
+## 合同定位
+
+- `src/contracts/schemas/governance/demand/demand-event-sourcing-snapshot.schema.json`
+- `src/contracts/schemas/governance/demand/demand-event-stream-commit.schema.json`
+
+## 多种残留同时出现
+
+`src/governance/demand/demand-interruption.ts#inspectDemandRecoveryRoute` 先查创建标记，再查打不开的根下是否有追加候选，然后查证据事务文件。三种都没有时才按生命周期日志、活动根、临时树、归档和认领判断收尾路径。测试 `tests/governance/demand/demand-interruption.test.ts#inspectDemandRecoveryRoute` 分别构造同时残留、空候选目录和终态事件已提交的情况。
+
+追加过程中决定或提交失败时，`src/governance/demand/demand-append.ts#appendDemandCommand` 逆序释放已登记的临时持有，保留原始失败。另一个调用以同键同请求先提交时按赢家重放，不走失败补偿。见 `tests/governance/demand/demand-append.test.ts#appendDemandCommand`。
+
+[图谱目录](../README.md) · [本专题](./README.md) · [追加路径的直接依赖](./file-dependencies.md) · [幂等查找先于新命令决策](./runtime-call-flow.md)

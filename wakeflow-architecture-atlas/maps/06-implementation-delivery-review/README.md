@@ -1,84 +1,139 @@
 ---
-diagramId: "ts-implementation-delivery-review-readme"
+diagramId: "ts-06-readme"
 viewType: "vertical-slice"
-truthKind: "in-progress-worktree"
-reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-sourceFingerprint: "sha256:1e15ca10d6044a60c3a8139b8bb66bf44dc062bc65ee92afeb493c2119ecd8a5"
-testEvidence: "anchored"
-audience: ["maintainer", "reviewer"]
+truthKind: "current-code"
+reviewDepth: "L2"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["reader", "maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/capabilities/delivery/contract.ts", "src/capabilities/delivery/decide.ts", "src/capabilities/delivery/prompt.ts", "src/capabilities/delivery/service.ts", "src/governance/delivery/delivery-envelope.ts", "src/governance/delivery/target-delivery-product-defect-remediation-context.ts", "src/governance/delivery/target-delivery-rework-context.ts", "src/governance/testing/test-execution-attempt.ts", "src/kernel/hook-observations.ts", "src/kernel/pod-worktree-receipts.ts", "src/kernel/work-claims.ts"]
-schemaPaths: []
-testPaths: ["tests/capabilities/delivery/prompt.test.ts", "tests/capabilities/delivery/service.test.ts", "tests/capabilities/result-review/service.test.ts"]
-refreshTriggers: []
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/application/command/demand-append-tool.ts", "src/capabilities/delivery/decide.ts", "src/capabilities/delivery/prompt.ts", "src/capabilities/delivery/service.ts", "src/capabilities/result-review/service.ts", "src/governance/delivery/work-claims.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-prepare-delivery-result.schema.json", "src/contracts/schemas/governance/delivery/delivery-envelope.schema.json"]
+testPaths: ["tests/capabilities/delivery/claim-after-committed-outcome.test.ts", "tests/capabilities/delivery/decide.test.ts", "tests/capabilities/delivery/host-assets.test.ts", "tests/capabilities/delivery/prepare-claim-race.test.ts", "tests/capabilities/delivery/service.test.ts"]
+refreshTriggers: ["src/contracts/vocabulary/wakeflow-target-phases.ts"]
+sourceFingerprint: "sha256:8444485fe4521696b74f00e96cfdb8b4d99ef1c54e1719339a66a053223ec06e"
 ---
 
-# 投递：许可、宿主效果与落地证据
+# 有了任务包，消息就发出去了吗
 
-> 2026-10-03 当前工作树语义复核；含未提交实现。HEAD 只定位已提交基线，来源指纹覆盖本页实际引用的文件。图谱不拥有业务状态。本页的测试锚点表示已核对的覆盖入口，运行结果见本轮总台账。
+还没有。规划只固定任务内容。控制窗口请求准备投递时，Wakeflow 先核对目标和执行位置，再为这次投递占用窗口。**只有准备事件提交后，控制窗口才拿到可供发送的许可。**
+
+例如 Alpha 的窗口正在处理上一次工作。再准备一份新任务时，即使目录和任务包都正确，已有的工作声明仍会挡住冲突的请求。
+
+| 交给谁 | 记录 | 用来防止什么 |
+| --- | --- | --- |
+| 目标窗口 | 任务包和投递提示 | 把别的任务、仓库或验收要求混入本次工作 |
+| 发送的智能体 | 许可中的消息与目标绑定 | 在未取得本次许可时把计划当成发送事实 |
+| 结局和报告的接收方 | 投递标识、声明摘要及代际关系，合称围栏 | 把无关窗口或已失效工作的回报写进当前目标 |
+
+## 准备阶段做哪些检查
+
+两次准备几乎同时开始。第一个请求已经取得声明，但还没有提交。Wakeflow 怎样避免把别人的工作当作遗留物清掉？关键是把**算出本次声明**和**替换旧声明**分开。下面跟踪准备命令和提交回调各自调用的函数。
 
 ```mermaid
 flowchart TB
-  accTitle: 准备投递到记录宿主结局
-  accDescr: 准备投递到记录宿主结局；每条关系由当前实现的调用或条件支持，错误停止与恢复保持显式。
-  A["[代码] prepare：读目标和绑定"]
-  B["[代码] 工作声明与绑定复验"]
-  C["[权威] 信封事件与围栏"]
-  D["[计划] 一次性投递许可"]
-  F["[代码] record outcome：读取 hook 观察"]
-  H["[权威] accepted / rejected / indeterminate"]
-  A -->|"E-DLV01-01 当前修订、phase、worktree 回执通过后取得声明"| B
-  B -->|"E-DLV01-02 声明成功才渲染并追加；失败尽力释放新声明"| C
-  C -->|"E-DLV01-03 返回 prompt、宿主动作摘要与 fence"| D
-  D -->|"E-DLV01-04 Agent 执行宿主发送后提交 outcome；代码不执行发送"| F
-  F -->|"E-DLV01-05 按落地证据派生处置并追加事件"| H
+  accTitle: 有了任务包，消息就发出去了吗
+  accDescr: 首次准备先判断阶段和依赖，再计算声明，最后把提示和路线固定在信封中。存在待回收声明时不提前替换文件。
+  A["准备命令"]
+  B["① 核对目标阶段"]
+  C["② 计算或取得声明"]
+  W["写入声明"]
+  E["③ 构造投递信封"]
+  A -->|"E-0601-01 校验"| B
+  A -->|"E-0601-02 检查占用"| C
+  C -->|"E-0601-03 无待回收项"| W
+  A -->|"E-0601-04 冻结内容"| E
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| [代码] | 确定性服务、守卫或纯决定；失败会拒绝转换。 |
-| [权威] | 持久事实；只能由指定写入者改变。 |
-| [视图] | 由权威派生的可重建数据，不授权写入。 |
-| permit | 一次性外部动作许可；返回许可不证明动作发生。 |
-| fence | claimId 与 claimDigest 绑定窗口工作声明和投递代际。 |
-| accepted | 此处仅表示宿主效果已落地；业务 acceptance 属于评审。 |
+**声明**记录谁占用窗口。**围栏**包含声明标识、摘要等字段。普通申请先写入声明并重读绑定摘要。遇到可以回收的旧声明时，先在内存算出新声明，提交前不替换旧文件。
 
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系与边界 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-DLV01-01 | `src/capabilities/delivery/service.ts#executePrepare` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`（经公共切片入口执行此内部关系） | 当前修订、phase、worktree 回执通过后取得声明 |
-| E-DLV01-02 | `src/capabilities/delivery/service.ts#takeClaim` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`（经公共切片入口执行此内部关系） | 声明成功才渲染并追加；失败尽力释放新声明 |
-| E-DLV01-03 | `src/capabilities/delivery/service.ts#permitBody` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`（经公共切片入口执行此内部关系） | 返回 prompt、宿主动作摘要与 fence |
-| E-DLV01-04 | `src/capabilities/delivery/contract.ts#PREPARE_DELIVERY_TOOL_REGISTRATION` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（测试模拟宿主结局，未执行真实会话发送） | Agent 执行宿主发送后提交 outcome；代码不执行发送 |
-| E-DLV01-05 | `src/capabilities/delivery/service.ts#executeOutcome` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | 按落地证据派生处置并追加事件 |
+| A | `src/capabilities/delivery/service.ts#decidePrepare` | 准备命令 | 检查任务、绑定、宿主资产与窗口切换 |
+| B | `src/capabilities/delivery/decide.ts#derivePrepareBlockers` | 核对目标阶段 | 先查未接受依赖再按阶段判定 |
+| C | `src/capabilities/delivery/service.ts#takeClaim` | 计算或取得声明 | 按窗口与目标辨认现有持有者 |
+| W | `src/governance/delivery/work-claims.ts#takeWorkClaim` | 写入声明 | 建立对应代际的工作声明 |
+| E | `src/capabilities/delivery/service.ts#createEnvelope` | 构造投递信封 | 冻结任务入口、路线、提示及围栏 |
 
-## 三个时间点不能合并
+### 逐边证据
 
-准备信封 ≠ 宿主已发送 ≠ Controller 已接受目标结果。prepare 读取不可变任务包，保证窗口属于正确拓扑且 worktree 回执与当前 bindingId 同代；取得声明后再次读绑定摘要，消除检查与占用之间的重绑定裂缝。
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0601-01` | A → B | 校验 | 有未接受的依赖时优先列出 dependency-pending，之后才看阶段和升级条件 | 间接覆盖：`tests/capabilities/delivery/decide.test.ts#derivePrepareBlockers`，对比阶段、待回答目标和依赖 |
+| `E-0601-02` | A → C | 检查占用 | 宿主资产和会话切换检查在取声明之前。新建声明会登记失败清理动作 | 间接覆盖：`tests/capabilities/delivery/host-assets.test.ts#PREPARE_DELIVERY_TOOL`，资产漂移、会话切换时拒绝交出许可 |
+| `E-0601-03` | C → W | 无待回收项 | 申请后复读绑定摘要，发生变化时仅释放本次新建的声明 | 间接覆盖：`tests/capabilities/delivery/claim-after-committed-outcome.test.ts#inspectWorkClaim`，观察提交后取消、遗留声明接管和落地后仍被持有 |
+| `E-0601-04` | A → E | 冻结内容 | 用任务、路线、已计算的声明和提示构造信封，准备时的代际为 1 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，规划夹具验证许可、重放及换绑后重新准备 |
 
-Prompt 按任务包、需求文档、工作区规则、仓库规则、状态根安排阅读；实施目标必需 target skill，测试目标另需 test skill。仅列前四个验收锚点时明确提示剩余数量。返工和产品缺陷修复分别从真实决定/授权历史生成必改项。测试 prompt 明示本次 attempt、环境指令、预算和子集重跑范围。
+## 两个请求同时准备同一目标
 
-当前工作树保护：hook 查询不完整或存在 skipped 记录时，禁止用缺失观察判定未落地；但 observedOutcomeDecision 允许独立 project-thread 成功发送回执，或 Controller 对 indeterminate 明确解决为 rejected-before-send。显式 accepted 仍需实际 hook 记录，读取中止及其他错误不走此回退。raw handle 只在内存中用于读取会话观察，对外仅返回摘要。
+假定 A、B 用**不同幂等键**从同一修订开始。A 已在窗口留下声明，但准备事件还没写入历史。B 从自己加载的目标清单找不到 A 的投递。此时 B 只计算新声明，先留着 A 的文件。
 
-## 聊天入口与执行目录
-
-Codex 的 project-thread 在配置工作区根创建项目聊天；任务执行目录来自窗口配置或已绑定 worktree 回执。`renderPrompt` 输出相对工作区的 `executionRootFromWorkspace`，随后所有阅读路径均从该执行目录解析，命令显式使用该 workdir。聊天初始 cwd 不能代替执行目录。
-
-| 路径/身份 | 真实来源 | 消费位置 |
+| 谁先提交 | 提交之后发生什么 | 最终持有者 |
 | --- | --- | --- |
-| 执行目录 | worktreePath 优先，否则 workspace + configuredPlacement | `src/capabilities/delivery/service.ts#renderPrompt` |
-| 回到工作区的相对路径 | 执行目录至 workspace 的 relative | `src/capabilities/delivery/service.ts#workspaceRootFromWindow` |
-| 需求文档与指令路径 | 上述相对路径、Ledger 配置及冻结成员引用 | `src/capabilities/delivery/prompt.ts#readingLines` |
-| 落地观察 | 当前绑定 session 与 preparedAt 后的 user-prompt-submit | `src/capabilities/delivery/service.ts#sessionRecords` |
+| A 先 | B 的预期修订不再匹配。B 没有新建磁盘声明，失败路径不会删除 A 的声明 | A |
+| B 先 | B 的提交确定了新的围栏，随后精确替换 A 的声明。A 的失败清理只针对 A 自己的声明 | B |
 
-`tests/capabilities/delivery/prompt.test.ts#renderDeliveryPortablePrompt` 直接断言普通目录与 worktree 的执行根提示以及“聊天初始 cwd 可能不同”。该测试不证明真实项目聊天创建或 shell 自动切目录。Hook 中的 artifactManifestDigest 只识别观察器制品来源；投递读取 session/event/prompt/time，不据此证明目标会话加载了同一 MCP 运行版本，运行身份见[宿主接缝](../09-public-mcp-host-seams/README.md)。
+这是 `tests/capabilities/delivery/prepare-claim-race.test.ts#gateAppends` 控制的两种交错。普通的跨 Demand 占用会阻塞。同一 Demand 内，已提交结局授权释放且围栏仍相符的遗留声明也能进入延后回收分支。详见 `src/capabilities/delivery/decide.ts#deriveClaimBlocker`。
 
-## 继续阅读
+## 同一个许可，首次返回和重放走哪条路径
 
-[本专题总览](./README.md) · [文件导入](./file-dependencies.md) · [实际调用](./runtime-call-flow.md) · [逐文件审阅记录](../../plans/review-2026-10-03/demand-delivery.md) · [图谱入口](../README.md)
+```mermaid
+flowchart LR
+  accTitle: 首次提交与重放如何交出投递许可
+  accDescr: 规格在新请求上调用准备函数并在提交后延后回收。重放重建许可。两条路径都生成提示文件。
+    P["投递规格"]
+    A["准备命令"]
+    H["延后回收"]
+    W["写入声明"]
+    R["重建原许可"]
+    T["生成提示文件"]
+  P -->|"E-0601-09 新请求"| A
+  P -->|"E-0601-05 新提交"| H
+  H -->|"E-0601-06 再申请"| W
+  P -->|"E-0601-07 重放"| R
+  P -->|"E-0601-08 收尾"| T
+```
+
+### 本图术语说明
+
+**规格**指传给追加框架的业务回调。新请求调用 `decide`，提交后才执行 `committed`。同键重放转到 `replay`，不会重新申请窗口声明。两条路径成功后都执行 `settle` 生成提示文件。回调调度见 `src/application/command/demand-append-tool.ts#defineDemandAppendTool`。
+
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| P | `src/capabilities/delivery/service.ts#PREPARE_DELIVERY_SPEC` | 投递规格 | 登记 decide、committed、replay 和 settle 回调 |
+| A | `src/capabilities/delivery/service.ts#decidePrepare` | 准备命令 | 检查任务、绑定、宿主资产与窗口切换 |
+| H | `src/capabilities/delivery/service.ts#settleClaim` | 延后回收 | 若有待回收声明，释放旧声明并取得本次声明 |
+| W | `src/governance/delivery/work-claims.ts#takeWorkClaim` | 写入声明 | 建立对应代际的工作声明 |
+| R | `src/capabilities/delivery/service.ts#replayPermit` | 重建原许可 | 复核现在的路由，围栏取原签发事件 |
+| T | `src/capabilities/delivery/service.ts#materializedPermit` | 生成提示文件 | 以投递标识和已冻结提示准备文件 |
+
+### 逐边证据
+
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0601-09` | P → A | 新请求 | 追加入口未命中旧提交且修订匹配，才执行 decide 回调 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，首次得到第一代，原样重放沿用投递标识和声明摘要 |
+| `E-0601-05` | P → H | 新提交 | committed 先调用 settleClaim，只有延后回收时才触碰旧声明 | 间接覆盖：`tests/capabilities/delivery/prepare-claim-race.test.ts#gateAppends`，在仓储追加前暂停，分别让两个竞争请求先提交 |
+| `E-0601-06` | H → W | 再申请 | 精确释放旧声明，原持有者已回滚的 claim-absent 可以继续，然后申请本次声明 | 间接覆盖：`tests/capabilities/delivery/prepare-claim-race.test.ts#inspectWorkClaim`，核对提交前仍是旧声明，提交后窗口属于成功的一方 |
+| `E-0601-07` | P → R | 重放 | 重读绑定，复核资产与会话切换，沿用原签发时刻及围栏 | 间接覆盖：`tests/capabilities/delivery/host-assets.test.ts#PREPARE_DELIVERY_TOOL`，替换绑定后重放旧准备被拒为 binding-changed |
+| `E-0601-08` | P → T | 收尾 | settle 调用提示文件生成逻辑，许可返回相对路径 promptRef | 间接覆盖：`tests/capabilities/delivery/service.test.ts#prepareFixtureDelivery`，读取提示文件逐字对比许可内容 |
+
+**同一个键并不保证旧许可一定能交回。** 重放仍要检查当前绑定、宿主资产和会话切换。绑定标识已变时返回 `binding-changed`。因此可以保留第一次提交的历史，同时不把旧提示交给新会话。见 `tests/capabilities/delivery/host-assets.test.ts#PREPARE_DELIVERY_TOOL`。
+
+## 合同定位
+
+- `src/contracts/schemas/entrypoints/wakeflow-prepare-delivery-result.schema.json`
+- `src/contracts/schemas/governance/delivery/delivery-envelope.schema.json`
+
+## 发送之后读哪一页
+
+控制窗口执行宿主发送，随后记录尝试。工具会把“接收到什么证据”和“能否再发送”分开回答。
+
+- [什么证据足以证明落地](runtime-call-flow.md)说明三种结局和两个宿主的差别。
+- [目标阶段怎样变化](state-and-recovery.md)说明何时可以补证、换代或重新准备。
+- [如何知道目标已完成](../07-review-rework-completion/callback-trust-and-review.md)说明目标的完成记录和唤醒控制窗口的回调。
+
+[图谱目录](../README.md) · [签发和判定所用的直接依赖](./file-dependencies.md) · [谁证明消息已经落地](./runtime-call-flow.md) · [发送前拒绝后的两条路径](./state-and-recovery.md) · [任务规划](../05-tasking-slice/README.md) · [评审与生命周期](../07-review-rework-completion/README.md) · [公共入口与宿主](../09-public-mcp-host-seams/README.md) · [执行端点](../12-endpoint/README.md)

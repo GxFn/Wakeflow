@@ -1,78 +1,92 @@
 ---
-diagramId: "ts-governance-event-sourcing-readme"
-viewType: "authority"
-truthKind: "in-progress-worktree"
-reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-sourceFingerprint: "sha256:9a5a136ffc9097575116c35364e264bafe2cb0606ac9875660f8424d641b5b56"
-testEvidence: "anchored"
-audience: ["maintainer", "reviewer"]
+diagramId: "ts-04-readme"
+viewType: "vertical-slice"
+truthKind: "current-code"
+reviewDepth: "L2"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["reader", "maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/capabilities/demand/context.ts", "src/capabilities/demand/decide.ts", "src/capabilities/demand/lifecycle.ts", "src/capabilities/demand/service.ts", "src/governance/controller/demand-controller-route.ts", "src/governance/demand/demand-acceptance-coverage.ts", "src/governance/demand/demand-operation-authority-context.ts", "src/governance/demand/demand-verify-gates.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-command-handler.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-repository.ts", "src/governance/demand/model/demand-authority.ts", "src/governance/demand/model/demand-identity.ts", "src/governance/demand/publication/demand-active-guard.ts", "src/governance/demand/publication/demand-event-sourcing-publication-package.ts", "src/governance/demand/publication/demand-event-sourcing-publication-service.ts", "src/governance/demand/publication/demand-event-sourcing-publication-stage.ts", "src/kernel/append-command.ts", "src/kernel/command-shell.ts", "src/kernel/next-projection.ts", "src/kernel/pod-mutation-lock.ts", "src/kernel/publication-transaction.ts", "src/kernel/requirement-board.ts", "src/kernel/workspace-operation-scope.ts"]
-schemaPaths: ["src/contracts/schemas/governance/demand/demand-event-sourcing-publication-transaction.schema.json", "src/contracts/schemas/governance/demand/demand-identity.schema.json"]
-testPaths: ["tests/capabilities/demand/acceptance-coverage.test.ts", "tests/capabilities/demand/pod-concurrency.test.ts", "tests/capabilities/demand/service.test.ts", "tests/governance/demand/demand-event-sourcing-command-handler.test.ts", "tests/governance/demand/demand-event-sourcing-publication-service.test.ts"]
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/capabilities/demand/service.ts", "src/governance/demand/publication/demand-active-guard.ts", "src/governance/demand/publication/demand-event-sourcing-publication-package.ts", "src/governance/demand/publication/demand-event-sourcing-publication-service.ts", "src/governance/demand/publication/demand-event-sourcing-publication-stage.ts"]
+schemaPaths: ["src/contracts/schemas/governance/board/requirement-claim-state.schema.json", "src/contracts/schemas/governance/demand/demand-authority.schema.json", "src/contracts/schemas/governance/demand/demand-event-sourcing-publication-transaction.schema.json", "src/contracts/schemas/governance/demand/demand-identity.schema.json"]
+testPaths: ["tests/capabilities/demand/creation-stage-residue.test.ts", "tests/capabilities/requirement/service.test.ts", "tests/governance/demand/demand-event-sourcing-publication-service.test.ts"]
 refreshTriggers: []
+sourceFingerprint: "sha256:6692f6bb4a62d2efdd200cedd1b023ff1837890b9877d5bbe313bc21f90d0ce8"
 ---
 
-# Demand：发布事实、运行事实与派生读取
+# 认领需求时，哪份记录算数
 
-> 2026-10-03 当前工作树语义复核；含未提交实现。HEAD 只定位已提交基线，来源指纹覆盖本页实际引用的文件。图谱不拥有业务状态。本页的测试锚点表示已核对的覆盖入口，运行结果见本轮总台账。
+用户确认后，账本里有需求原文，看板上有一条待认领记录。控制窗口开始工作时，还要建立 **Demand 的活动目录**，其中保存工作身份、引用的需求版本以及第一批事件。
 
-需求包记录冻结原始要求；Demand 身份固定程序、需求来源与 Pod，authority 固定需求成员引用和 testingDecision。事件提交拥有执行事实，看板拥有认领关系。首次发布必须同时收敛这两个资源。公共追加与创建/生命周期 apply、recover 在打开业务上下文前取得工作区共享作用域；后续事件追加仍使用自己的 Demand 追加锁，不借用首次发布事务锁。
+目录和看板要分别写入。两次写入中间如果进程退出，另一窗口怎样知道这个 Pod 已经有人在用？**创建标记保存了这次发布的原计划，认领结束前一直能被找到。**
+
+## 从第一次提交到看板认领
+
+图中的“根”是本次工作的目录。先建立带标记的目录，再比较并更新需求包的认领状态。只有认领匹配，才能移除创建标记并读回两端。
 
 ```mermaid
 flowchart TB
-  accTitle: 首次创建的权威边界
-  accDescr: 首次创建的权威边界；每条关系由当前实现的调用或条件支持，错误停止与恢复保持显式。
-  A["[代码] create：读取需求记录与认领状态"]
-  B["[计划] 确定性 Demand 与 planDigest"]
-  C["[代码] Pod 临界区与配置复验"]
-  D["[权威] 发布意图、Demand 根与首提交"]
-  F["[权威] 看板认领 claimed"]
-  H["[视图] 当前路由与 next"]
-  A -->|"E-DEM01-01 派生身份；pending、开放 Pod 与占用准入"| B
-  B -->|"E-DEM01-02 共享作用域内重算计划后取得 Pod 锁"| C
-  C -->|"E-DEM01-03 发布自包含意图，再建根与首提交"| D
-  D -->|"E-DEM01-04 根已可复验后 CAS 认领，再清 marker 与 sidecar"| F
-  F -->|"E-DEM01-05 按当前根重新读取路由，不由看板推断执行状态"| H
+  accTitle: 认领需求时，哪份记录算数
+  accDescr: 先发布带标记的 Demand 根，再让需求包指向该 Demand，最后移除匹配标记并读回两端。
+  subgraph G0["① 检查请求"]
+    A["请求认领"]
+    P["检查包与占用"]
+  end
+  subgraph G1["② 建立活动目录"]
+    B["协调两处写入"]
+    S["发布带标记的目录"]
+  end
+  subgraph G2["③ 核对认领"]
+    C["[权威]认领"]
+    L["核对已发布的工作"]
+  end
+  A -->|"E-0401-01 请求发布"| P
+  P -->|"E-0401-02 确认可建"| B
+  B -->|"E-0401-03 先移入目录"| S
+  B -->|"E-0401-04 认领"| C
+  B -->|"E-0401-05 读回"| L
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| [代码] | 确定性服务、守卫或纯决定；失败会拒绝转换。 |
-| [权威] | 持久事实；只能由指定写入者改变。 |
-| [视图] | 由权威派生的可重建数据，不授权写入。 |
-| sidecar | 活动根之外的发布意图；崩溃后仍持有 Pod 占用。 |
-| CAS | 比较观察到的资源状态；并发变更时拒绝覆盖。 |
+标记携带原计划和首批提交。即使只有标记也占用对应 Pod。无标记的空目录没有提供创建恢复依据。
 
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系与边界 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-DEM01-01 | `src/capabilities/demand/service.ts#planCreate` | 间接覆盖：`tests/capabilities/demand/pod-concurrency.test.ts#executeDemandCreationRequest`（经公共切片入口执行此内部关系） | 派生身份；pending、开放 Pod 与占用准入 |
-| E-DEM01-02 | `src/capabilities/demand/service.ts#applyCreate` | 间接覆盖：`tests/capabilities/demand/pod-concurrency.test.ts#executeDemandCreationRequest`（经公共切片入口执行此内部关系） | 共享作用域内重算计划后取得 Pod 锁 |
-| E-DEM01-03 | `src/governance/demand/publication/demand-event-sourcing-publication-service.ts#publishDemandFromPackage` | 间接覆盖：`tests/governance/demand/demand-event-sourcing-publication-service.test.ts#publishDemandFromPackage`（经公共切片入口执行此内部关系） | 发布自包含意图，再建根与首提交 |
-| E-DEM01-04 | `src/governance/demand/publication/demand-event-sourcing-publication-service.ts#applyPublication` | 间接覆盖：`tests/governance/demand/demand-event-sourcing-publication-service.test.ts#publishDemandFromPackage`（经公共切片入口执行此内部关系） | 根已可复验后 CAS 认领，再清 marker 与 sidecar |
-| E-DEM01-05 | `src/capabilities/demand/context.ts#nextAfterMutation` | 间接覆盖：`tests/capabilities/demand/service.test.ts#executeDemandContinuationRequest`（经公共切片入口执行此内部关系） | 按当前根重新读取路由，不由看板推断执行状态 |
+| A | `src/capabilities/demand/service.ts#applyCreateLocked` | 请求认领 | 已选 Pod 和需求包进入首次发布 |
+| P | `src/governance/demand/publication/demand-event-sourcing-publication-service.ts#publishDemandFromPackage` | 检查包与占用 | 核对权威与 Pod 占用，在发布锁内查重 |
+| B | `src/governance/demand/publication/demand-event-sourcing-publication-service.ts#applyPublication` | 协调两处写入 | 组合暂存、根发布、认领、退休和读回 |
+| S | `src/governance/demand/publication/demand-event-sourcing-publication-stage.ts#publishDemandStage` | 发布带标记的目录 | 先移入目录含创建标记、身份、权威和初始提交的树 |
+| C | `src/governance/demand/publication/demand-event-sourcing-publication-package.ts#claimPackageForDemandPublication` | 【权威】认领 | 以计划中的前驱绑定需求包 |
+| L | `src/governance/demand/publication/demand-event-sourcing-publication-stage.ts#loadFinalDemandPublication` | 核对已发布的工作 | 读取已发布权威和聚合 |
 
-## 状态所有权与失败含义
+### 逐边证据
 
-| 对象 | 写入者 / 消费者 | 不承担的责任 |
-| --- | --- | --- |
-| Demand identity / authority | 发布服务构建并复验；上下文读取 Ledger 成员 | 不以当前 Config 重写历史权威 |
-| 事件提交 | 命令处理器与文件事件存储；仓储按顺序重放 | checkpoint 失败不能撤销已提交事实 |
-| 看板认领 | publication / lifecycle 执行 CAS | claimed 不证明某次宿主投递落地 |
-| snapshot / index / next | 追加后的刷新与读取派生 | 不创建第二套业务状态 |
-| 发布意图与生命周期日志 | 创建、终态、续接 owner | 进程锁释放不等于业务事务完成 |
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0401-01` | A → P | 请求发布 | 能力层持锁入口把预览构造的精确输入传给发布服务 | 间接覆盖：`tests/capabilities/demand/creation-stage-residue.test.ts#CREATE_DEMAND_TOOL`，重发同一创建请求对照暂存和根先移入目录后的恢复 |
+| `E-0401-02` | P → B | 确认可建 | 发布锁内先查已完成结果，再核对未完成事务 | `tests/governance/demand/demand-event-sourcing-publication-service.test.ts#publishDemandFromPackage`，从发布 API 核对前驱、同请求续建与 Pod 冲突 |
+| `E-0401-03` | B → S | 先移入目录 | 最终根缺席时补齐暂存树并发布，已存在时结算同一根 | 间接覆盖：`tests/governance/demand/demand-event-sourcing-publication-service.test.ts#recoverDemandPublication`，在只有标记或认领中断时恢复 |
+| `E-0401-04` | B → C | 认领 | 核对标记与原计划后用预期认领状态提交 | 间接覆盖：`tests/governance/demand/demand-event-sourcing-publication-service.test.ts#publishDemandFromPackage`，从发布 API 核对前驱、同请求续建与 Pod 冲突 |
+| `E-0401-05` | B → L | 读回 | 精确退休标记后加载最终根，再查认领对象 | 间接覆盖：`tests/governance/demand/demand-event-sourcing-publication-service.test.ts#recoverDemandPublication`，在只有标记或认领中断时恢复 |
 
-新增未提交范围：创建/恢复与终态/续接接入 Pod 临界区；活动守卫把发布意图和生命周期日志纳入占用；验收覆盖为只读派生门。不存在“仅靠 claimed 看板就能证明 Pod 空闲”的保证。活动根读坏时守卫保守阻塞；中止则上抛。
+## 合同定位
 
-工作区共享作用域与 Pod 锁解决不同竞争：前者使普通写入及其派生视图收尾与工作区独占维护互斥；后者保护同 Pod 创建、终态和续接的短临界区。共享作用域不串行所有 Demand，事件修订、看板 CAS 与精确资源锁仍须各自验证。preview 和只读评审不取得该写入作用域。
+- `src/contracts/schemas/governance/demand/demand-event-sourcing-publication-transaction.schema.json`
+- `src/contracts/schemas/governance/demand/demand-identity.schema.json`
+- `src/contracts/schemas/governance/demand/demand-authority.schema.json`
+- `src/contracts/schemas/governance/board/requirement-claim-state.schema.json`
 
-## 继续阅读
+创建恢复还要比较原包是否仍为摘要相同的 pending，或是否已经由本 Demand 认领。两者都不满足时，`src/capabilities/demand/service.ts#abandonUnclaimableCreation` 清理暂存、退休残留根，返回 creation-abandoned。见 `tests/capabilities/requirement/service.test.ts#CREATE_DEMAND_TOOL` 对认领前撤回的断言。
 
-[本专题总览](./README.md) · [文件导入](./file-dependencies.md) · [实际调用](./runtime-call-flow.md) · [逐文件审阅记录](../../plans/review-2026-10-03/demand-delivery.md) · [图谱入口](../README.md)
+## 之后怎样查进度
+
+后续计划、投递、报告和决定都通过追加记录工作进度。**事件**说明发生过什么，**提交**把一次操作产生的事件一起保存，**聚合状态**是依顺序应用这些事件后得到的业务状态。
+
+- 刚才的调用没有收到响应时，[同键重试](runtime-call-flow.md)先查已经提交的那一批。
+- 只想知道当前进度时，可以从[快照和后续提交](state-and-recovery.md)恢复。需要核查整段历史时，从第一批起读。
+- 如果中断发生在[证据发布](../14-evidence/runtime-call-flow.md)或[完成归档](../07-review-rework-completion/state-and-recovery.md)，两者各有自己的日志。
+
+[图谱目录](../README.md) · [追加路径的直接依赖](./file-dependencies.md) · [幂等查找先于新命令决策](./runtime-call-flow.md) · [从可用快照恢复聚合](./state-and-recovery.md) · [任务规划](../05-tasking-slice/README.md) · [评审与生命周期](../07-review-rework-completion/README.md) · [需求与看板](../13-requirement/README.md) · [受管证据](../14-evidence/README.md)

@@ -1,95 +1,88 @@
 ---
-diagramId: "ts-foundation-guarantees"
-viewType: "architecture"
-truthKind: "in-progress-worktree"
-reviewDepth: "L5"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-audience: ["maintainer","reviewer"]
+diagramId: "ts-02-readme"
+viewType: "vertical-slice"
+truthKind: "current-code"
+reviewDepth: "L2"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["reader", "maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
+generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/foundation/filesystem/rooted-directory.ts","src/foundation/filesystem/stable-file-read.ts","src/foundation/filesystem/stable-directory-read.ts","src/foundation/filesystem/stable-resource-tree-read.ts","src/foundation/filesystem/durable-atomic-file-write.ts","src/foundation/filesystem/durable-directory-tree-publication.ts","src/foundation/filesystem/rooted-exclusive-file-lock.ts","src/foundation/resource/resource-processing-contract.ts","src/foundation/data/canonical-json.ts","src/foundation/data/deterministic-json-document.ts","src/foundation/filesystem/rooted-read-write-scope.ts","src/foundation/node/process-instance.ts","src/kernel/workspace-operation-scope.ts"]
-schemaPaths: []
-testPaths: ["tests/foundation/filesystem/stable-file-read.test.ts","tests/foundation/filesystem/stable-directory-read.test.ts","tests/foundation/filesystem/durable-atomic-file-write.test.ts","tests/foundation/filesystem/rooted-exclusive-file-lock.test.ts","tests/foundation/filesystem/durable-directory-tree-publication.test.ts","tests/foundation/filesystem/rooted-read-write-scope.test.ts","tests/foundation/node/process-instance.test.ts"]
+sourcePaths: ["src/foundation/filesystem/durable-atomic-file-write.ts", "src/foundation/filesystem/durable-directory-tree-publication.ts", "src/foundation/filesystem/kernel-file-lock.ts", "src/foundation/filesystem/rooted-read-write-scope.ts", "src/foundation/filesystem/stable-file-read.ts", "src/kernel/command-shell.ts", "src/kernel/workspace-operation-scope.ts"]
+schemaPaths: ["src/contracts/schemas/foundation/portable-resource-path.schema.json"]
+testPaths: ["tests/foundation/filesystem/rooted-read-write-scope.test.ts", "tests/kernel/workspace-operation-scope.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:4a38f95e2f534bd9649425c08a113ec92ad106efdce2febdefb40177eb874194"
+sourceFingerprint: "sha256:0daf4c9a514f3f90c4e6f010b5c032c7678ab9c795d9c829ed3667266fc45c04"
 ---
 
-# Foundation：每种保证由谁提供
+# 多个窗口同时工作，维护怎么安全进入
 
-当前累计覆盖65个Foundation文件。这里提供数据准入、物理观察与有界变更，不拥有需求、投递、验收或恢复决策。本轮重新核对读写准入中的观察竞态与许可交接清理；其他已核验文件按相同字节继承既有记录，不能把继承数量当成本轮重新逐行审阅数量。
+设想一次普通操作还在写记录，维护请求要切换配置，另一个窗口又来写新记录。**维护要等正在进行的操作结束，同时要能挡住后来者。** Wakeflow 给这两个问题各用一把锁。
+
+| 锁 | 它管什么 | 什么时候释放 |
+| --- | --- | --- |
+| 门锁 `gate` | 谁还能开始进入 | 普通共享操作拿到范围锁后即释放。维护独占时一直持有 |
+| 范围锁 `scope` | 哪些操作还在执行 | 回调结束或抛错时释放 |
+
+两次拿锁共用同一个截止时刻。第一步已经花掉的时间不会在第二步重新获得。这里说的普通操作指使用共享范围的调用；纯读取工具另走[命令外壳的读取路径](../11-kernel/README.md)。
+
+## 一次进入实际调用了哪些代码
+
+下图追踪函数分工。[两锁时序](read-write-admission.md)用 Alpha 和 Beta 的到达顺序解释维护为什么能先关门再等人退出。
 
 ```mermaid
-flowchart LR
-  accTitle: Foundation 物理保证的组合边界
-  accDescr: 稳定读取、精确文件变更、目录树发布和锁是四种不同的能力，它们共同复用根与节点身份检查，而业务owner保留计划和恢复责任。
-  subgraph observe["① 观察"]
-    fileRead["readStableFile 字节与摘要"]
-    dirRead["目录整读 / 稳定分页"]
-    treeRead["全树前后复验与文件摘要"]
+flowchart TB
+  accTitle: 多个窗口同时工作，维护怎么安全进入
+  accDescr: 工作区给出两条锁路径和同一段等待预算，准入后才执行传入的操作。
+  subgraph G0["① 请求进入"]
+    W["工作区操作"]
+    S["依次申请两把锁"]
   end
-  subgraph scope["② 共同根约束"]
-    root["RootedDirectory 路径与句柄身份"]
-    exact["物理节点快照与预期版本"]
+  subgraph G1["② 计算等待时间"]
+    A["剩余等待时间"]
   end
-  subgraph mutate["③ 有界变更"]
-    atomic["文件 stage、link / rename、结算"]
-    tree["闭合候选树与目录发布"]
-    lock["当前v2锁与显式残留退役"]
+  subgraph G2["③ 持有文件锁"]
+    L["持锁的文件句柄"]
   end
-  fileRead -->|"E-FND01-01 复验根与资源"| root
-  dirRead -->|"E-FND01-02 复验目录身份"| root
-  treeRead -->|"E-FND01-03 读取每个文件摘要"| fileRead
-  fileRead -->|"E-FND01-04 前后全快照一致"| exact
-  atomic -->|"E-FND01-05 绑定原节点与父目录"| exact
-  tree -->|"E-FND01-06 发布前后检查完整清单"| treeRead
-  lock -->|"E-FND01-07 原子创建锁文件"| atomic
+  W -->|"E-0201-01 选择锁模式"| S
+  S -->|"E-0201-02 两次计算剩余时间"| A
+  A -->|"E-0201-03 取得文件锁"| L
 ```
 
 ### 本图术语说明
 
-| 术语 | 含义 |
-| --- | --- |
-| 根约束 | 规范路径、无符号链接祖先、已打开句柄与路径身份复验；不等于通用 OS 沙箱。 |
-| identity / snapshot | 前者是 device+inode；后者还包含类型、模式、链接数、大小、mtime/ctime等物理事实。 |
-| stage / candidate | 尚未成为最终事实的受管候选；不同候选有不同 owner 与清理规则。 |
-| 结算 | 提交后证明目标、同步必要节点、退役暂存；不自动撤销业务事实。 |
+**共享**允许多项普通操作同时在场，**独占**要求其他操作已经退出。锁由打开的文件句柄持有。代码把管理句柄及其释放方法的对象称为租约。
 
-### 本图边级证据
-
-| 编号 | 代码定位 | 测试 / 核验 | 关系依据 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-FND01-01 | `src/foundation/filesystem/stable-file-read.ts#readStableFile` | `tests/foundation/filesystem/stable-file-read.test.ts#readStableFile` | 精确字节读取前后观察路径。 |
-| E-FND01-02 | `src/foundation/filesystem/stable-directory-read.ts#readStableResourceDirectoryPage` | `tests/foundation/filesystem/stable-directory-read.test.ts#readStableResourceDirectoryPage` | 分页不能把变化后的目录续读成同一观察。 |
-| E-FND01-03 | `src/foundation/filesystem/stable-resource-tree-read.ts#readTree` | 未覆盖：此聚合边的直接回归见完整逐文件索引；本页不以相邻文件测试推定全树覆盖。 | 扫描、hash、再扫描分别承担不同观察。 |
-| E-FND01-04 | `src/foundation/filesystem/stable-file-read.ts#readStableFileVersion` | 间接覆盖：`tests/foundation/filesystem/stable-file-read.test.ts#readStableFile`（变更和预期节点反例） | 内容摘要不能替代节点快照。 |
-| E-FND01-05 | `src/foundation/filesystem/durable-atomic-file-write.ts#performWrite` | 间接覆盖：`tests/foundation/filesystem/durable-atomic-file-write.test.ts#replaceFileAtomically`（过期expectation拒绝） | 替换前重读node、size与digest。 |
-| E-FND01-06 | `src/foundation/filesystem/durable-directory-tree-publication.ts#publishDirectoryTreeCandidateDurably` | `tests/foundation/filesystem/durable-directory-tree-publication.test.ts#publishDirectoryTreeCandidateDurably` | 完整候选才可发布，发布后重新检查。 |
-| E-FND01-07 | `src/foundation/filesystem/rooted-exclusive-file-lock.ts#tryAcquire` | 间接覆盖：`tests/foundation/filesystem/rooted-exclusive-file-lock.test.ts#withRootedExclusiveFileLock`（竞争临界区） | 获取与死锁退役是不同入口。 |
+| W | `src/kernel/workspace-operation-scope.ts#withWorkspaceOperationScope` | 工作区操作 | 为未借用的操作选取共享或独占范围 |
+| S | `src/foundation/filesystem/rooted-read-write-scope.ts#withRootedReadWriteScope` | 依次申请两把锁 | 接收门与范围路径，持锁执行操作 |
+| A | `src/foundation/filesystem/rooted-read-write-scope.ts#acquireWithin` | 剩余等待时间 | 将同一截止时刻换算为剩余毫秒 |
+| L | `src/foundation/filesystem/kernel-file-lock.ts#acquireKernelFileLock` | 持锁的文件句柄 | 持有文件描述符，释放时关闭 |
 
-## 不可混用的合同
+### 逐边证据
 
-| 问题 | 代码保证 | 仍由调用者/owner负责 |
-| --- | --- | --- |
-| JSON摘要 | `canonical-json` 使用 JCS，再编码 UTF-8 | 业务语义、领域分隔和摘要用途 |
-| JSON落盘 | `deterministic-json-document` 两空格、末尾LF、精确重渲染 | 不是 JCS 排序；对象构造顺序仍有意义 |
-| 路径 | portable path、根身份、no-follow与前后复验 | 拥有该资源的业务权限、锁和预算 |
-| 文件新建 | stage后硬链接发布，目标已存在不会覆盖 | 同内容幂等语义与事件身份 |
-| 文件替换 | 原节点与字节摘要复验后rename | 跨调用领域并发协调；不是任意外部writer间的事务 |
-| 目录树 | 清单闭合、大小写冲突、权限、hash和单设备发布 | 已发布/未发布的业务判断与恢复入口 |
-| 锁 | v2记录结合出生摘要、registry、token，有界等待与精确释放 | 业务恢复准入与相关暂存目标集合；不按TTL夺锁 |
-| 读写准入 | 短latch登记，多reader并发，writer关闭新准入后排空旧reader | beforeEnter业务保留门；操作作用域不是全局业务事务 |
-| 时间 | UTC可持久化；monotonic仅用于进程内时长 | 墙上时钟回拨、跨进程顺序与租约政策 |
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0201-01` | W → S | 选择锁模式 | 未借用上层作用域时传入路径与准入前检查 | `tests/kernel/workspace-operation-scope.test.ts#withWorkspaceOperationScope`，观察维护占位、范围超时与嵌套限制 |
+| `E-0201-02` | S → A | 两次计算剩余时间 | 两次传入同一单调截止时刻 | `tests/foundation/filesystem/rooted-read-write-scope.test.ts#withRootedReadWriteScope`，验证共享并存、写者挡住新读者、超时及准入异常 |
+| `E-0201-03` | A → L | 取得文件锁 | 剩余时间取整到毫秒，期限届满报 timeout | 间接覆盖：`tests/foundation/filesystem/rooted-read-write-scope.test.ts#withRootedReadWriteScope`，验证共享并存、写者挡住新读者、超时及准入异常 |
 
-## 容量与恢复限制
+共享或独占限定协作访问。文件暂存恢复看链接事实，树退休看精确成员，均由调用者提供目标范围。
 
-稳定目录分页每次只保留一页加一个前瞻，但仍扫描目录；它降低内存，不等于数据库游标或持久快照。连续页要传首轮 directoryNode，发生变化应重建观察。
+## 合同定位
 
-扫描器记录特殊叶而不跟随 symlink；拒绝特殊节点由候选清单与artifact manifest等消费者落实。不要把“能够观察”画成“允许发布”。
+- `src/contracts/schemas/foundation/portable-resource-path.schema.json`
 
-[文件导入](./file-dependencies.md) · [稳定读取](./runtime-call-flow.md) · [文件写入与恢复](./file-publication-and-recovery.md) · [目录树与加载树](./tree-publication-and-recovery.md) · [全部逐文件结论](../02-file-review-index.md)。
+## 拿到锁之后，文件如何保持完整
 
-下钻：[读写准入与锁实例身份](./read-write-admission.md) · [观察竞态、许可交接与失败清理](./admission-races-and-recovery.md)。未知配置/锁格式拒绝，当前基线不迁移旧数据；正常同格式恢复保持。
+| 遇到的情况 | 由什么判断结果 |
+| --- | --- |
+| 读文件时恰好有人替换它 | [稳定读取](runtime-call-flow.md)核对打开前、读取后和路径上的节点。指定旧节点时不换一份新内容来应答 |
+| 两个创建请求碰到同名文件 | [硬链接创建](file-publication-and-recovery.md)不覆盖已存在的目标。替换另有旧节点与摘要检查 |
+| 有多个文件必须一起出现 | [整树发布](tree-publication-and-recovery.md)先检查目录清单，再移动目录并复查 |
 
-当前 `withRootedReadWriteScope` 在取得 reader/writer 许可时立即把所有权交给外层 lease，早于短 latch 的结算；因此 latch.release 失败后仍会尝试精确释放已取得的业务许可。reader 正常释放导致 residue-changed 时按仍占用重观测，不能当作缺席直接进入。未知同名替换者保持原字节并要求恢复；cleanup 自身失败可能覆盖先前错误，不能概括为“finally 保证目录清空或总保留首错”。对应回归在 `tests/foundation/filesystem/rooted-read-write-scope.test.ts#withRootedReadWriteScope` 覆盖三种结算时机与未知替换者。
+锁控制合作方何时进入。提交点回答写入是否已发生。进程退出会释放内核锁，但留下的暂存文件要靠内容和链接关系另行判定。
+
+[图谱目录](../README.md) · [准入与发布的直接依赖](./file-dependencies.md) · [一次原子文件写入](./runtime-call-flow.md) · [维护在等谁，后来者又在等谁](./read-write-admission.md) · [硬链接创建与残留分类](./file-publication-and-recovery.md) · [整树发布与精确退休](./tree-publication-and-recovery.md) · [配置与工作区](../03-configuration-workspace/README.md) · [事件与权威](../04-governance-event-sourcing/README.md) · [内核与命令](../11-kernel/README.md)

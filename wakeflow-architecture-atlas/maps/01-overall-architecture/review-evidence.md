@@ -1,37 +1,95 @@
-# 当前审阅范围与验证来源
+---
+diagramId: "ts-01-review-evidence"
+viewType: "authority"
+truthKind: "current-code"
+reviewDepth: "L5"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
+documentationOwner: "Wakeflow Architecture Atlas"
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/capabilities/delivery/contract.ts", "src/capabilities/demand/contract.ts", "src/capabilities/demand/lifecycle.ts", "src/capabilities/demand/service.ts", "src/capabilities/endpoint/contract.ts", "src/capabilities/endpoint/service.ts", "src/capabilities/evidence/contract.ts", "src/capabilities/evidence/service.ts", "src/capabilities/observation/contract.ts", "src/capabilities/pod/contract.ts", "src/capabilities/requirement/contract.ts", "src/capabilities/result-review/contract.ts", "src/capabilities/tasking/contract.ts", "src/capabilities/tasking/tool.ts", "src/capabilities/workspace/contract.ts", "src/contracts/vocabulary/wakeflow-tool-names.ts", "src/entrypoints/wakeflow-public-mcp-catalog.ts", "src/entrypoints/wakeflow-public-mcp-follow-up.ts", "src/entrypoints/wakeflow-public-mcp-quick-demand-contract.ts", "src/entrypoints/wakeflow-public-mcp-tool.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-board-inspection-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-board-inspection-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-demand-cancellation-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-demand-cancellation-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-demand-completion-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-demand-completion-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-demand-continuation-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-demand-continuation-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-demand-publication-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-demand-publication-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-implementation-review-decision-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-implementation-review-decision-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-maintenance-public-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-maintenance-public-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-pod-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-pod-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-prepare-delivery-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-prepare-delivery-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-quick-demand-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-quick-demand-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-rearm-delivery-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-rearm-delivery-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-record-delivery-outcome-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-record-delivery-outcome-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-record-evidence-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-record-evidence-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-requirement-publication-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-requirement-publication-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-status-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-status-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-target-result-import-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-target-result-import-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-target-result-review-inspection-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-target-result-review-inspection-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-target-task-planning-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-target-task-planning-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-test-review-decision-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-test-review-decision-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-verify-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-verify-result.schema.json", "src/contracts/schemas/entrypoints/wakeflow-window-host-binding-registration-request.schema.json", "src/contracts/schemas/entrypoints/wakeflow-window-host-binding-registration-result.schema.json"]
+testPaths: ["tests/capabilities/demand/service.test.ts", "tests/capabilities/tasking/service.test.ts", "tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts", "tests/entrypoints/wakeflow-public-mcp-catalog.test.ts"]
+refreshTriggers: ["tooling/architecture/layer-map.cjs", ".dependency-cruiser.cjs", "src/contracts/vocabulary/wakeflow-tool-names.ts"]
+sourceFingerprint: "sha256:ad6561e0377948a40d7ac20feb7427fec126065e870dd4fc3e3d3c4cfa92b644"
+---
 
-**2026-10-03，1.1.0-rc.5 候选。** 提交基线为 `d8fafff3` 加已审阅的未提交实现。本轮从 rc.4 开始，因此目录保留 `review-2026-10-03-rc4` 名称；rc.3 与 Oct2 报告均属于历史。
+# 公共工具的合同与证据
 
-| 范围 | 本轮方法 | 当前结论 |
-| --- | --- | --- |
-| 360 个运行时 + 10 个工具手写 TS | 7 个变更文件完整语义重审；363 个按实际选中旧记录的同字节 SHA 递归继承 | [370 条唯一记录](../02-file-review-index.md)，缺项、重复、非 semantic、来源漂移均为 0 |
-| 95 Schema + 95 生成 TS | 独立库存、一一配对、读取相关合同及消费者；生成门执行来源另列 | 不重复计为手写语义重审，不声称全部逐行复审 |
-| 297 tests/fixture/support | 当前 AST 复验定位，重点测试核对具体断言；旧断言不可继承的限制继续保留 | 1106 条带符号关联、582 条仅文件关联；不能由定位推断所有分支已测试 |
-| 静态导入 | SWC AST 枚举 465 模块、3347 条仓库内直接关系，含 type-only | 不当作运行时调用顺序或副作用证据 |
-| 76 份 maps、100 张 Mermaid | 本轮新增 5 页、10 图；逐边源码、测试范围与真实 GFM 证据表检查，100/100 浏览器实际渲染 | 渲染证明图可呈现，不替代业务路径执行 |
-| 后态行为探针 | 本线程分支执行并由主代理独立复跑隐私、并发和回调三组探针 | 前态与后态分开保存，不改写失败证据 |
-| 根 gate 与制品 smoke | 读取开发线程持久日志，并独立核对真实脚本链和候选 manifest 摘要 | 有当前候选对应的执行记录；不是本线程重跑根 gate |
-| 原生宿主 | 日志中 rc.4 原生证据保留为历史 | rc.5 候选原生会话未验证；不能用 smoke 或 hook 摘要代替 |
-| FigJam 17 个重点视图 | 160 节点、158 条边与当前源图对照；8 面板本轮截图、9 未变面板继承 rc.3 已检截图 | 派生阅读面，截图来源与继承范围单独记录 |
+完整目录里有 **21 个工具**。要核对“看得到工具”“请求交给了正确的工具”“业务确实写入”这三句话，需要三种不同的证据。
 
-[覆盖报告](../../plans/review-2026-10-03-rc4/review-coverage.json)保留每条 ledgerPath、recordNumber、源摘要和最长两级继承路径。起始 5 个手写变化之外，修复又改变 requirement/service 与 result-review/decide 两个消费者，合计 7 个当前完整记录；其他交叉深读没有重复计为全量重审。
+```mermaid
+flowchart TB
+  accTitle: 公共工具的合同与证据
+  accDescr: 目录测试核对名字与顺序，替身测试核对运行时传递。
+    L["工具目录"]
+    B["协议适配"]
+    P["规划工具"]
+  L -->|"E-0104-01 检查绑定"| B
+  L -->|"E-0104-02 另验实际规划"| P
+```
 
-## 执行证据必须区分来源
+### 本图术语说明
 
-本线程独立探针直接确认：诊断列表饱和仍不披露隐私摘要；未知 UUID 前缀不再漏检；latch 失败后 shared/exclusive 许可可清理重入，未知替换者保持；回调保留两种 Git 对象身份并区分目标完成与回调落地。纯函数与一次性 fixture 的边界见[验证来源](../../plans/review-2026-10-03-rc4/validation-provenance.md)。
+两条箭头表示测试范围。**替身**是测试提供的 `run` 函数，收下参数后主动抛错。它能让每个登记回调都走到错误出口，实际规划与重放由[规划切片测试](../05-tasking-slice/README.md)另验。
 
-开发日志 `docs/progress/consolidation-gate-log.md` §13.151 记录 rc.5：`npm test` 并发 6，**1244 pass、0 fail、0 cancelled、0 skipped**，包含 20 个端到端场景；测试阶段 636592 ms。静态门、Schema、build:check 与双宿主 smoke 均记录通过。当前 Codex/Claude manifest 原始字节摘要与该节完全一致。本线程没有再次执行这套根门，也未把其他线程总结或旧 rc.3 的 1217 项结果当作当前独立通过。
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| L | `src/entrypoints/wakeflow-public-mcp-catalog.ts#WAKEFLOW_PUBLIC_TOOLS` | 工具目录 | 将具名工具按登记顺序冻结为数组 |
+| B | `src/entrypoints/wakeflow-public-mcp-tool.ts#registerWakeflowPublicMcpCatalog` | 协议适配 | 把请求交工具，把返回值包装为协议结果 |
+| P | `src/capabilities/tasking/tool.ts#PLAN_TARGET_TASK_TOOL` | 规划工具 | 合同与规格共同生成一次追加入口 |
 
-当前 100/100 图已完成[浏览器真实渲染](../../plans/evidence/current-mermaid-render.json)。FigJam 的 17 个重点视图已完成结构和语义对照，8 个面板保存本轮截图，另 9 个未变面板保留前轮已检截图作为继承证据；详见[派生清单](../../plans/review-2026-10-03-rc4/figjam-derivation.json)及[最终交付](../../plans/review-2026-10-03-rc4/handoff.md)。机械汇总、测试、渲染与视觉核验各有证据面，详见[机器可读来源](../../plans/review-2026-10-03-rc4/validation-provenance.json)。rc.5 未安装，原生会话、Windows、新 Claude 登录及新的原生 Pod 闭环没有本轮通过结论。
+### 逐边证据
 
-## 修复事实与不变边界
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0104-01` | L → B | 检查绑定 | 测试逐项捕获 registerTool 并驱动替身 | `tests/entrypoints/wakeflow-public-mcp-catalog-binding.test.ts#registerWakeflowPublicMcpCatalog`，断言 21 项均无 outputSchema，逐项核对宿主、信号、空写者戳和 unexpected 错误信封 |
+| `E-0104-02` | L → P | 另验实际规划 | 规划夹具针对提交与重放，目录替身没有执行追加 | 间接覆盖：`tests/capabilities/tasking/service.test.ts#planFixtureTargetTask`，经规划夹具检查首次提交与同键重放 |
 
-- 本轮四项修复及前轮三项 DD 修复分别列在[业务证据页](../10-end-to-end-business-flow/review-evidence.md)，不将不同轮次的执行结果混为一条通过声明。
-- 隐私扫描仍是已知形式检测；controller-confirmed 不覆盖已识别凭证，无法解码载荷的 opaque 边界仍需明确判断。
-- 回调字段是引用数据；发送、落地、目标完成、Controller 决定和用户批准不是同一事实。引用格式不构成宿主发送者认证。
-- 获取预算不限制业务回调时长。latch 异常交接已修复，清理自身仍可失败；双失败时后一个清理错误可覆盖先前错误，未知替换者不能被删除。
-- 当前格式的 reconcile/recover 有效；不提供旧工作区格式迁移。维护、共享/独占准入、领域锁和逐节点 CAS 保持各自职责。
-- 本服务 manifest、同路径磁盘 manifest、hook 观察者和绑定窗口 MCP 属于不同主体。`unverified` 不得写成通过或已过期。
-- `releaseEligible:true` 与候选身份均不能证明提交、标签、发布或安装；图谱线程仅修改 atlas。
+本次只阅读根测试。两个宿主的登录、会话效果、插件安装与远端运行均未验证，缺少本轮执行记录。
 
-[总体架构](./README.md) · [逐图台账](../01-diagram-review-ledger.md) · [业务主线](../10-end-to-end-business-flow/README.md) · [FigJam 当前入口](https://www.figma.com/board/RWZG8LK8IK9DKOtV2mgKhc?node-id=62-1743)。
+## 公共目录、合同和读者
+
+目录顺序与 `src/contracts/vocabulary/wakeflow-tool-names.ts#WAKEFLOW_TOOL_NAMES` 对照。表中每一行的请求与结果都位于 `src/contracts/schemas/entrypoints/`，以同一词干分别接 `-request.schema.json` 和 `-result.schema.json`。完整工具集合不等于每个连接的可见子集。
+
+| 工具与下钻 | 声明形状 | 登记合同 | Schema 词干 |
+| --- | --- | --- | --- |
+| [`wakeflow_maintain_workspace`](../03-configuration-workspace/README.md) | `effect` | `src/capabilities/workspace/contract.ts#MAINTAIN_WORKSPACE_CONTRACT` | `wakeflow-maintenance-public` |
+| [`wakeflow_register_window_binding`](../12-endpoint/README.md) | `append` | `src/capabilities/endpoint/contract.ts#WINDOW_BINDING_CONTRACT` | `wakeflow-window-host-binding-registration` |
+| [`wakeflow_publish_requirement`](../13-requirement/README.md) | `effect` | `src/capabilities/requirement/contract.ts#PUBLISH_REQUIREMENT_CONTRACT` | `wakeflow-requirement-publication` |
+| [`wakeflow_inspect_board`](../13-requirement/README.md) | `read` | `src/capabilities/requirement/contract.ts#INSPECT_BOARD_CONTRACT` | `wakeflow-board-inspection` |
+| [`wakeflow_create_demand`](../04-governance-event-sourcing/README.md) | `effect` | `src/capabilities/demand/contract.ts#CREATE_DEMAND_CONTRACT` | `wakeflow-demand-publication` |
+| [`wakeflow_quick_demand`](../10-end-to-end-business-flow/README.md) | `effect` | `src/entrypoints/wakeflow-public-mcp-quick-demand-contract.ts#QUICK_DEMAND_CONTRACT` | `wakeflow-quick-demand` |
+| [`wakeflow_complete_demand`](../07-review-rework-completion/README.md) | `effect` | `src/capabilities/demand/contract.ts#COMPLETE_DEMAND_CONTRACT` | `wakeflow-demand-completion` |
+| [`wakeflow_cancel_demand`](../07-review-rework-completion/README.md) | `effect` | `src/capabilities/demand/contract.ts#CANCEL_DEMAND_CONTRACT` | `wakeflow-demand-cancellation` |
+| [`wakeflow_continue_demand`](../07-review-rework-completion/README.md) | `effect` | `src/capabilities/demand/contract.ts#CONTINUE_DEMAND_CONTRACT` | `wakeflow-demand-continuation` |
+| [`wakeflow_record_evidence`](../14-evidence/README.md) | `effect` | `src/capabilities/evidence/contract.ts#RECORD_EVIDENCE_CONTRACT` | `wakeflow-record-evidence` |
+| [`wakeflow_plan_target_task`](../05-tasking-slice/README.md) | `append` | `src/capabilities/tasking/contract.ts#PLAN_TARGET_TASK_CONTRACT` | `wakeflow-target-task-planning` |
+| [`wakeflow_prepare_delivery`](../06-implementation-delivery-review/README.md) | `append` | `src/capabilities/delivery/contract.ts#PREPARE_DELIVERY_CONTRACT` | `wakeflow-prepare-delivery` |
+| [`wakeflow_record_delivery_outcome`](../06-implementation-delivery-review/README.md) | `append` | `src/capabilities/delivery/contract.ts#RECORD_DELIVERY_OUTCOME_CONTRACT` | `wakeflow-record-delivery-outcome` |
+| [`wakeflow_rearm_delivery`](../06-implementation-delivery-review/README.md) | `append` | `src/capabilities/delivery/contract.ts#REARM_DELIVERY_CONTRACT` | `wakeflow-rearm-delivery` |
+| [`wakeflow_import_target_result`](../07-review-rework-completion/README.md) | `append` | `src/capabilities/result-review/contract.ts#IMPORT_TARGET_RESULT_CONTRACT` | `wakeflow-target-result-import` |
+| [`wakeflow_inspect_target_result_review`](../07-review-rework-completion/README.md) | `read` | `src/capabilities/result-review/contract.ts#INSPECT_TARGET_RESULT_REVIEW_CONTRACT` | `wakeflow-target-result-review-inspection` |
+| [`wakeflow_record_implementation_review_decision`](../07-review-rework-completion/README.md) | `append` | `src/capabilities/result-review/contract.ts#IMPLEMENTATION_REVIEW_DECISION_CONTRACT` | `wakeflow-implementation-review-decision` |
+| [`wakeflow_record_test_review_decision`](../08-real-environment-testing/README.md) | `append` | `src/capabilities/result-review/contract.ts#TEST_REVIEW_DECISION_CONTRACT` | `wakeflow-test-review-decision` |
+| [`wakeflow_pod`](../15-pod/README.md) | `effect` | `src/capabilities/pod/contract.ts#POD_CONTRACT` | `wakeflow-pod` |
+| [`wakeflow_status`](../16-observation/README.md) | `read` | `src/capabilities/observation/contract.ts#STATUS_CONTRACT` | `wakeflow-status` |
+| [`wakeflow_verify`](../16-observation/README.md) | `read` | `src/capabilities/observation/contract.ts#VERIFY_CONTRACT` | `wakeflow-verify` |
+
+## 工具形状、执行模式与写入结果
+
+| 目录形状 | 工具数 | 对照一个实际入口 |
+| --- | ---: | --- |
+| `read` | 4 | 状态、核验、看板、评审读取。公开调用仍会尝试记录用量 |
+| `append` | 8 | 规划任务走事件追加。窗口登记也声明为 append，但 `src/capabilities/endpoint/service.ts#WINDOW_BINDING_SPEC` 对 inspect 选择 read，其他操作用 shared |
+| `effect` | 9 | 快速需求在入口组合多个工具。它的四个业务步骤还会在认领阶段读取看板，见[组合入口依赖](../10-end-to-end-business-flow/file-dependencies.md) |
+
+目录形状描述工具如何登记。哪一个分支会写入，由各工具的实际操作和模式选择决定。
+
+发布事务中允许不带预览摘要直接应用的有创建 Demand、完成 Demand 和记录证据。创建时认领已有包，完成时仍执行核验。取消、续接和普通需求发布不取这个入口。
+
+`tests/entrypoints/wakeflow-public-mcp-catalog.test.ts#WAKEFLOW_PUBLIC_TOOLS` 比较登记顺序、名称与成对合同。`tests/capabilities/demand/service.test.ts#COMPLETE_DEMAND_TOOL` 核对完成可以就地规划、取消仍需预览。
+
+[图谱目录](../README.md) · [本专题](./README.md) · [从组合根到追加外壳的导入](./file-dependencies.md) · [目录注册与调用回调](./runtime-call-flow.md)

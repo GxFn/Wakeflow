@@ -1,89 +1,156 @@
 ---
-diagramId: "ts-implementation-delivery-review-runtime-call-flow"
+diagramId: "ts-06-runtime-call-flow"
 viewType: "call-flow"
-truthKind: "in-progress-worktree"
+truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-sourceFingerprint: "sha256:bcd0d6678c5dc268508e30d5755f55f6d59845037f2b509942248967c597cc52"
-testEvidence: "anchored"
-audience: ["maintainer", "reviewer"]
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/governance/delivery/delivery-outcome.ts", "src/kernel/append-command.ts", "src/kernel/command-shell.ts", "src/kernel/hook-observations.ts", "src/kernel/work-claims.ts", "src/kernel/workspace-operation-scope.ts"]
-schemaPaths: []
-testPaths: ["tests/capabilities/delivery/decide.test.ts", "tests/capabilities/delivery/service.test.ts"]
-refreshTriggers: []
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/capabilities/delivery/decide.ts", "src/capabilities/delivery/service.ts", "src/entrypoints/wakeflow-hook-observer.ts", "src/governance/delivery/delivery-envelope.ts", "src/governance/delivery/delivery-outcome.ts", "src/hosts/claude-code/claude-code-host.ts", "src/hosts/codex/codex-host.ts", "src/kernel/hook-observations.ts", "src/kernel/prompt-digest.ts", "src/workspace/host/wakeflow-window-route.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-record-delivery-outcome-request.schema.json", "src/contracts/schemas/governance/delivery/delivery-envelope.schema.json", "src/contracts/schemas/governance/delivery/delivery-outcome.schema.json", "src/contracts/schemas/governance/delivery/delivery-rearm.schema.json"]
+testPaths: ["tests/capabilities/delivery/decide.test.ts", "tests/capabilities/delivery/outcome-race.test.ts", "tests/capabilities/delivery/service.test.ts", "tests/entrypoints/wakeflow-hook-observer.test.ts", "tests/kernel/prompt-digest.test.ts"]
+refreshTriggers: ["src/contracts/vocabulary/wakeflow-target-phases.ts"]
+sourceFingerprint: "sha256:51e2ffec3eaee11a6984a5adc3c8f66c5e73c88d9d56876da3a70fa2c8b5e6f5"
 ---
 
-# 投递结局：自动证据、显式解决与重武装
+# 谁证明消息已经落地
 
-> 2026-10-03 当前工作树语义复核；含未提交实现。HEAD 只定位已提交基线，来源指纹覆盖本页实际引用的文件。图谱不拥有业务状态。本页的测试锚点表示已核对的覆盖入口，运行结果见本轮总台账。
+同一句“已发送”，Claude Code 和 Codex 能给出的结论不同。先看目标会话有没有留下与本次消息相符的提交记录，再看这条路线还接受哪种依据。
 
 ```mermaid
 flowchart TB
-  accTitle: 记录投递结局的优先级
-  accDescr: 记录投递结局的优先级；每条关系由当前实现的调用或条件支持，错误停止与恢复保持显式。
-  A["[代码] 当前代际与 fence 相符"]
-  B["[代码] 显式解决 indeterminate"]
-  C["[代码] 匹配 user-prompt-submit 摘要"]
-  D["[代码] 发送前失败或宿主发送返回"]
-  F["[权威] accepted：保留声明"]
-  H["[权威] rejected-before-send：释放声明"]
-  I["[权威] indeterminate：保留声明"]
-  A -->|"E-DLV02-01 resolution 优先；必须处于 indeterminate"| B
-  B -->|"E-DLV02-02 accepted 必须引用已存在的落地记录"| F
-  B -->|"E-DLV02-03 Controller 显式声明未落地并说明理由"| H
-  A -->|"E-DLV02-04 无 resolution 时查 promptDigest 匹配"| C
-  C -->|"E-DLV02-05 目标会话落地记录可证明 accepted"| F
-  A -->|"E-DLV02-06 未匹配 hook 才检查发送声明与 Profile"| D
-  D -->|"E-DLV02-07 failed-before-send；不允许从 indeterminate 隐式降级"| H
-  D -->|"E-DLV02-08 project-thread 型发送成功且 evidenceDigest 非空"| F
-  D -->|"E-DLV02-09 其余首次记录不确定；后续缺证据则拒绝"| I
+  accTitle: 第一次记发送尝试，会得到哪种结局
+  accDescr: 首次普通尝试优先核对会话证据，随后检查发送前失败与可证明落地的发送返回。
+  L["查目标会话记录"]
+  F["检查发送前失败"]
+  S["检查发送返回"]
+  A["已落地"]
+  R["发送前拒绝"]
+  I["仍不确定"]
+  L -->|"E-LAND-01 摘要或标识匹配"| A
+  L -->|"E-LAND-02 没有匹配记录"| F
+  F -->|"E-LAND-03 确定未发出"| R
+  F -->|"E-LAND-04 其他尝试"| S
+  S -->|"E-LAND-05 支持且已发送并有摘要"| A
+  S -->|"E-LAND-06 证据不足"| I
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| [代码] | 确定性服务、守卫或纯决定；失败会拒绝转换。 |
-| [权威] | 持久事实；只能由指定写入者改变。 |
-| [视图] | 由权威派生的可重建数据，不授权写入。 |
-| resolution | Controller 对不确定结局的显式判断；仍受 phase/证据门约束。 |
-| Profile | 宿主适配注入的行为事实；共享代码不按 hostId 猜测。 |
+第一张图的箭头表示**判断次序**。它只覆盖首次记录、没有显式解决且会话查询完整的情况。先在全部候选中找摘要一致的记录，没有才查许可标识。即使最先读到的是修改过文字的那条，只要其后有完整匹配，代码就优先选完整匹配。
 
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系与边界 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-DLV02-01 | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | resolution 优先；必须处于 indeterminate |
-| E-DLV02-02 | `src/capabilities/delivery/decide.ts#resolutionDecision` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | accepted 必须引用已存在的落地记录 |
-| E-DLV02-03 | `src/capabilities/delivery/decide.ts#resolutionDecision` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | Controller 显式声明未落地并说明理由 |
-| E-DLV02-04 | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | 无 resolution 时查 promptDigest 匹配 |
-| E-DLV02-05 | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#landFixturePrompt`（经公共切片入口执行此内部关系） | 目标会话落地记录可证明 accepted |
-| E-DLV02-06 | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | 未匹配 hook 才检查发送声明与 Profile |
-| E-DLV02-07 | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | failed-before-send；不允许从 indeterminate 隐式降级 |
-| E-DLV02-08 | `src/capabilities/delivery/decide.ts#sendReturnProvesLanding` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | project-thread 型发送成功且 evidenceDigest 非空 |
-| E-DLV02-09 | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`（经公共切片入口执行此内部关系） | 其余首次记录不确定；后续缺证据则拒绝 |
+| L | `src/kernel/prompt-digest.ts#findPromptLanding` | 查目标会话记录 | 先比提示摘要，找不到再比许可标识 |
+| F | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 检查发送前失败 | 检查尝试是否在触及会话前失败 |
+| S | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 检查发送返回 | 选定的传输须支持发送返回作为依据 |
+| A | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 已落地 | accepted，仍待工作报告 |
+| R | `src/governance/delivery/delivery-outcome.ts#deliveryClaimHandling` | 发送前拒绝 | rejected-before-send，提交后允许释放声明 |
+| I | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 仍不确定 | indeterminate，保留声明等待证据 |
 
-readback 状态与证据摘要被保留为观察，不能单独证明投递落地。静默从当前代际第一条 indeterminate 事件记录时间起算；超阈值增加 blocker，不自动判失败或自动重发。已提交 rejected 但声明释放失败时，同幂等键回放补释放，仅释放仍匹配该 fence 的声明。
+### 逐边证据
 
-## 外层观察读取的独立证据分支
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-LAND-01` | L → A | 摘要或标识匹配 | 会话证据优先于发送者描述 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，比较完整提示与文本更改后的许可身份 |
+| `E-LAND-02` | L → F | 没有匹配记录 | 首次普通处置继续读尝试状态 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，无匹配时按发送事实分流 |
+| `E-LAND-03` | F → R | 确定未发出 | 尝试明确为 `failed-before-send` | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，核对发送前失败与声明释放 |
+| `E-LAND-04` | F → S | 其他尝试 | 只有允许 `send-return` 的传输能凭发送返回确认 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，对照同一陈述在两种宿主上的差异 |
+| `E-LAND-05` | S → A | 支持且已发送并有摘要 | Codex 的 `sent` 还须有返回摘要 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，发送返回得到 `host-send-return` |
+| `E-LAND-06` | S → I | 证据不足 | 仅有发送声明，或路线不接受发送返回，首次结局仍为不确定 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，同一发送摘要在会话型路线得出 indeterminate，线程型路线缺少返回摘要时也不能确认 |
 
-`src/capabilities/delivery/service.ts#observedOutcomeDecision` 包围上图纯决定：完整查询走通常优先级；只在 observation-query-incomplete / observation-query-unavailable 时用空 records 重算。重算结果必须 accepted=true 且 evidenceKind 为 host-send-return 或 controller-resolution 才继续。
+**只改一个条件。** 在 `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition` 第 101–118 行，两个输入都有 `sent` 和同一份发送摘要。支持发送返回的路线得到 `accepted` 和 `host-send-return`，另一条得到 `indeterminate`。移除返回摘要后，前者也回到不确定。服务层另由 `tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome` 核对保留声明和补证。
 
-| hook 读取异常时的输入 | 当前结果 | 覆盖边界 |
+## 提示被宿主改了，还能认出来吗
+
+| 目标会话实际记录到的内容 | 参与匹配的字段 | 本例会走的分支 |
 | --- | --- | --- |
-| project-thread、sent、evidenceDigest 非空 | 独立发送回执仍可记录 accepted | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome` 的 unavailable 通道回执用例 |
-| 当前 indeterminate，Controller 明确解决为 rejected-before-send | 记录拒发并释放声明 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome` 的坏 hook 通道显式解决用例 |
-| 仅 failed-before-send 声明、unknown 或无独立依据 | 保留原查询错误，不追加结局 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome` 的截断和不可用停止用例 |
-| resolution=accepted | 空 records 无法证明 hookRecordId，不能回退接受 | 未覆盖：本轮未确认专门的异常查询加 accepted resolution 服务负例；纯决定仍强制证据存在 |
-| aborted 或其他 I/O 错误 | 原样上抛，不使用回退 | 未覆盖：这张图未声明取消/其他错误的逐分支服务回归 |
+| 只多了首尾空白，或半角 `@` 被改为全角 `＠` | 去除首尾空白并折回半角后，对 UTF-8 字节计算 SHA-256 | 摘要仍相等，按 `hook-record` 确认 |
+| 正文改变，但保留完整的许可标识行 | 在没有完整摘要匹配时检查这次投递的标识 | 按 `hook-record-identity` 确认 |
+| 正文已变，标识只嵌在另一行文字中 | 标识抽取按去除两端空白后的整行匹配 | 这条记录不能证明送达，继续检查其他依据 |
 
-现有独立证据回退回归直接覆盖 unavailable，incomplete 只验证无独立证据时停止；两者共享同一生产分支，但不能据此把全部交叉组合标成已跑测试。
+宿主先按自己的规则解开外层包装。`src/entrypoints/wakeflow-hook-observer.ts#promptFacts` 分别提取标识、字符数和摘要。文本去除首尾空白后为空或超过 65,536 个 UTF-16 码元时，摘要为空。许可标识独立提取，按出现次序去重，最多保留四个。对应 `src/kernel/prompt-digest.ts#computePromptDigest`、`src/kernel/prompt-digest.ts#extractPromptPermitIds` 和 `tests/kernel/prompt-digest.test.ts#findPromptLanding`。
 
-prepare、record-outcome 和 rearm 都通过共享工作区作用域进入；读取目标观察仍必须完整。工作区协议/维护保留错误在开业务上下文之前拒绝，不能误归类为“宿主拒绝发送”。request signal 现在参与准入等待。
+## 没有匹配与没有读全
 
-## 继续阅读
+| 会话读取结果 | 尝试或解决输入 | 服务如何处理 |
+| --- | --- | --- |
+| 已读全，首次没有匹配 | 只有发送陈述，路线不接受发送返回 | 记录 `indeterminate`，保留声明 |
+| 未读全或候选不可读 | 只有发送陈述，或声称发送前失败 | 抛回原查询错误。没有形成可以据此释放声明的结局 |
+| 未读全或候选不可读 | 路线支持返回证明，发送状态为 `sent` 且有摘要 | 空记录集仍能得出 `host-send-return`，可确认落地 |
+| 已在不确定阶段 | 控制窗口明确解决为未发出，并给出理由 | 无需找到提示记录，可记录发送前拒绝。显式接受则必须查到所引用的提示记录 |
 
-[本专题总览](./README.md) · [文件导入](./file-dependencies.md) · [实际调用](./runtime-call-flow.md) · [逐文件审阅记录](../../plans/review-2026-10-03/demand-delivery.md) · [图谱入口](../README.md)
+代码只对 `observation-query-incomplete` 和 `observation-query-unavailable` 尝试用空记录集再判断。此时只接受能够独立成立的发送返回或控制者解决。读回字段 `readback` 提供旁证，单独的 `confirmed` 不会把结局改成已落地。
+
+## 代码从哪里取得这些事实
+
+这里才是调用关系。显式解决只对已经不确定的投递开放，要判为已落地必须点名本次查询中找到的真实记录。
+
+```mermaid
+flowchart TB
+  accTitle: 谁证明消息已经落地
+  accDescr: 普通判定先匹配绑定会话的提交记录，再检查发送前失败或支持发送返回的传输。
+    O["记录结局"]
+    S["观察目标"]
+    D["提取输入"]
+    J["派生处置"]
+    M["匹配许可"]
+    R["显式解决"]
+  O -->|"E-0603-01 取证"| S
+  S -->|"E-0603-02 交给判定"| D
+  D -->|"E-0603-03 传入证据"| J
+  J -->|"E-0603-04 自动匹配"| M
+  J -->|"E-0603-05 优先处理"| R
+```
+
+### 本图术语说明
+
+Claude Code 的两种传输仅凭 `sent` 仍为 `indeterminate`。Codex 的 `sent` 加 `evidenceDigest` 可得 `host-send-return`。明确发送前失败在无匹配且并非已不确定时为 `rejected-before-send`。
+
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| O | `src/capabilities/delivery/service.ts#decideOutcomeRecord` | 记录结局 | 验证围栏、当前绑定和阶段 |
+| S | `src/capabilities/delivery/service.ts#observedOutcomeDecision` | 观察目标 | 取目标会话自 preparedAt 以来的记录 |
+| D | `src/capabilities/delivery/service.ts#decideOutcome` | 提取输入 | 过滤 user-prompt-submit，检查点名的记录 |
+| J | `src/capabilities/delivery/decide.ts#deriveDeliveryDisposition` | 派生处置 | 返回处置与证据种类或拒绝原因 |
+| M | `src/kernel/prompt-digest.ts#findPromptLanding` | 匹配许可 | 摘要命中优先，否则找包含本许可标识的记录 |
+| R | `src/capabilities/delivery/decide.ts#resolutionDecision` | 显式解决 | 仅从不确定处置进入，接受须查到指定记录 |
+
+### 逐边证据
+
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0603-01` | O → S | 取证 | 先检查投递阶段、当前围栏和绑定标识，换绑时在读记录前拒绝 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，经记录工具验证围栏、首次准备下界、变形提示和发送返回 |
+| `E-0603-02` | S → D | 交给判定 | 查询不完整且没有独立依据时重新抛出原错误 | 间接覆盖：`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome`，分别制造 incomplete、unavailable 和带发送返回的场景 |
+| `E-0603-03` | D → J | 传入证据 | 只保留用户提示提交记录，按传输的 landingEvidence 指定发送返回能否作证 | 间接覆盖：`tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，同样的 sent 和摘要在两类传输上得出不同结局 |
+| `E-0603-04` | J → M | 自动匹配 | 匹配文本用 hook-record，文本不同而标识相符用 hook-record-identity | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，比较摘要、许可身份、发送前失败与显式解决 |
+| `E-0603-05` | J → R | 优先处理 | 有 resolution 就走此分支，指定接受必须查到目标会话中点名的记录 | `tests/capabilities/delivery/decide.test.ts#deriveDeliveryDisposition`，比较摘要、许可身份、发送前失败与显式解决 |
+
+## 三个时间字段各管一件事
+
+- **查哪段记录。** `observedOutcomeDecision` 从信封的 `preparedAt` 开始读。换代沿用原信封，所以首次准备之后、第二代签发之前的提示也可被第二代认领。早于首次准备的提示不入选。
+- **从哪一刻开始算静默。** `silenceExceededFor` 找本代第一条 `indeterminate` 事件的 `recordedAt`，不继承上一代的计时。
+- **与哪个时刻比较。** 重新判定仍缺落地证据时，用本次上报的 `observedAt` 比较。正好十分钟不算超时。严格超过十分钟才在 `landing-evidence-missing` 后增加 `landing-silence-exceeded`。这次请求被拒，不会自动写入发送前拒绝。
+
+`tests/capabilities/delivery/service.test.ts#recordFixtureDeliveryOutcome` 分别构造跨代提示、两代各自的不确定记录和不完整查询。阈值边界见 `tests/capabilities/delivery/decide.test.ts#landingSilenceExceeded`。
+
+**跨代的测试断言。** 在同一份测试里，首次准备在 12:05，12:04:30 的匹配记录被排除。第一代记为发送前拒绝后，同一提示在 12:07 到达。第二代随后签发，12:21 记结局时使用第二代的围栏，返回第二代 `accepted` 和 12:07 那条记录的引用。这些是测试构造的时刻。
+
+## 哪些信息真的被保留下来
+
+提供 `attempt.sendReturn` 时，`src/capabilities/delivery/service.ts#normalizeOutcomeAttempt` 对规范 JSON 执行大小检查并计算 SHA-256。若同时提供摘要，两者必须相符。只提供 `evidenceDigest` 时，代码沿用传入值。结局保存摘要，无法从该摘要还原宿主返回内容。
+
+观察也可从文件引用读入。首次写入前，服务核对文件、合并请求并重新走合同校验。回放已提交结局时直接读事件，不再依赖那个文件。原结局若允许释放声明，还会尝试补做精确释放。见 `src/capabilities/delivery/service.ts#resolveOutcomeObservation` 和 `src/capabilities/delivery/service.ts#replayOutcome`。
+
+`tests/capabilities/delivery/outcome-race.test.ts#recordFixtureDeliveryOutcome` 验证同键并发的后来者取已存处置。
+
+## 合同定位
+
+- `src/contracts/schemas/governance/delivery/delivery-envelope.schema.json`
+- `src/contracts/schemas/governance/delivery/delivery-outcome.schema.json`
+- `src/contracts/schemas/governance/delivery/delivery-rearm.schema.json`
+
+[图谱目录](../README.md) · [本专题](./README.md) · [签发和判定所用的直接依赖](./file-dependencies.md)

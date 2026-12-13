@@ -1,97 +1,133 @@
 ---
-diagramId: "ts-review-rework-completion-state-and-recovery"
+diagramId: "ts-07-state-and-recovery"
 viewType: "recovery"
-truthKind: "in-progress-worktree"
+truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-10-03"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-sourceFingerprint: "sha256:d17b951a690956ef8c95731c94ed680478847c133a758913e5da63df85273ca5"
-testEvidence: "anchored"
-audience: ["maintainer", "reviewer"]
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
-sourcePaths: ["src/capabilities/demand/archive.ts", "src/capabilities/demand/decide.ts", "src/capabilities/demand/lifecycle.ts", "src/capabilities/tasking/service.ts", "src/governance/demand/demand-acceptance-coverage.ts", "src/governance/demand/demand-verify-gates.ts", "src/governance/demand/model/demand-aggregate-state.ts", "src/governance/lifecycle/demand-completion.ts", "src/governance/review/demand-post-acceptance-route.ts", "src/kernel/command-shell.ts", "src/kernel/pod-mutation-lock.ts", "src/kernel/publication-transaction.ts", "src/kernel/requirement-board.ts", "src/kernel/work-claims.ts"]
-schemaPaths: ["src/contracts/schemas/governance/archive/demand-archive-manifest.schema.json"]
-testPaths: ["tests/capabilities/demand/acceptance-coverage.test.ts", "tests/capabilities/demand/service.test.ts", "tests/governance/demand/demand-aggregate-state.test.ts", "tests/governance/demand/demand-research-completion.test.ts"]
+generatedBy: "mixed"
+testEvidence: "anchored"
+sourcePaths: ["src/capabilities/demand/archive.ts", "src/capabilities/demand/lifecycle-journal.ts", "src/capabilities/demand/lifecycle.ts", "src/capabilities/result-review/decide.ts", "src/governance/demand/event-sourcing/demand-event-sourcing-decider.ts", "src/governance/demand/model/demand-aggregate-state-delivery.ts", "src/governance/demand/model/demand-aggregate-state-result.ts", "src/governance/demand/model/demand-aggregate-state-review.ts"]
+schemaPaths: ["src/contracts/schemas/entrypoints/wakeflow-demand-continuation-request.schema.json", "src/contracts/schemas/governance/archive/demand-archive-manifest.schema.json", "src/contracts/schemas/governance/demand/decision-recorded-event-data-v1.schema.json", "src/contracts/schemas/governance/demand/demand-aggregate-state.schema.json", "src/contracts/schemas/governance/demand/demand-continued-event-data-v1.schema.json", "src/contracts/schemas/governance/lifecycle/demand-lifecycle-journal.schema.json", "src/contracts/schemas/governance/review/controller-implementation-review-decision.schema.json"]
+testPaths: ["tests/capabilities/demand/closing-after-continuation.test.ts", "tests/capabilities/demand/lifecycle-journal-replay.test.ts", "tests/capabilities/result-review/rework-brake.test.ts", "tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts", "tests/governance/demand/demand-aggregate-state.test.ts"]
 refreshTriggers: []
+sourceFingerprint: "sha256:3cc4994674c09dfa49d013f6ddc5d4f1efa39fd097e108bf8d610fd3e9cffe4e"
 ---
 
-# 完成与取消：五步事务、日志恢复和验收覆盖
+# 完成、取消和续接的持久边界
 
-> 2026-10-03 当前工作树语义复核；含未提交实现。HEAD 只定位已提交基线，来源指纹覆盖本页实际引用的文件。图谱不拥有业务状态。本页的测试锚点表示已核对的覆盖入口，运行结果见本轮总台账。
+完成与取消先记日志、取得终态归档，再处理认领和活动根。续接从归档恢复，继续追加。
+
+**先区分目标和整项工作。** 下图是整项工作的归档和续接，第二张图是单个实现目标的评审状态。一个目标接受后，其他目标仍能继续。取消可以归档，但取消归档没有继续这条转换。
 
 ```mermaid
 flowchart TB
-  accTitle: 终态事务的前向恢复
-  accDescr: 终态事务的前向恢复；每条关系由当前实现的调用或条件支持，错误停止与恢复保持显式。
-  A["[代码] preview：route、verify 与负载摘要"]
-  B["[代码] Pod 锁、配置复验、写根外日志"]
-  C["[权威] 追加 completed 或 cancelled"]
-  D["[权威] 封存 payload 与 verify-report"]
-  F["[权威] 看板 archived 或 withdrawn"]
-  H["[代码] 取消释放本 Demand 声明"]
-  I["[代码] 负载摘要一致才删除活动根"]
-  J["[代码] 清日志、刷新看板索引"]
-  X["[代码] cancel：移除活动等待，保留事件历史"]
-  A -->|"E-REV04-01 apply 重算计划摘要；recover 使用原日志"| B
-  B -->|"E-REV04-02 完成或无需清等待的取消；已终态按同 commitId 回放"| C
-  C -->|"E-REV04-03 归档包含终态提交；排除快照、索引、追加候选"| D
-  D -->|"E-REV04-04 按同 Demand 认领状态收敛；已有正确终态可重放"| F
-  F -->|"E-REV04-05 仅取消释放本 Demand 所有窗口声明"| H
-  H -->|"E-REV04-06 比较封存负载摘要，漂移拒绝删除"| I
-  I -->|"E-REV04-07 活动根消失后才移除日志；索引争用不否定终态"| J
-  B -->|"E-REV04-08 取消归约清除 awaitingDecision，不伪造回答"| X
-  X -->|"E-REV04-09 归约成功追加 cancelled；其余归档步骤相同"| C
+  accTitle: 完成、取消和续接的持久边界
+  accDescr: 完成与取消先记日志、取得终态归档，再处理认领和活动根。
+    M["收尾入口"]
+    N["[权威]步骤日志"]
+    O["封档"]
+    P["收尾完成"]
+    Q["退休根"]
+    R["续接"]
+    S["恢复根"]
+  M -->|"E-0705-01 留计划"| N
+  M -->|"E-0705-02 取得归档"| O
+  M -->|"E-0705-03 继续收尾"| P
+  P -->|"E-0705-04 退休"| Q
+  R -->|"E-0705-05 留续接计划"| N
+  R -->|"E-0705-06 还原根"| S
 ```
 
 ### 本图术语说明
 
-| 术语 | 本图含义 |
-| --- | --- |
-| [代码] | 确定性服务、守卫或纯决定；失败会拒绝转换。 |
-| [权威] | 持久事实；只能由指定写入者改变。 |
-| [视图] | 由权威派生的可重建数据，不授权写入。 |
-| 根外日志 | 活动根删除后仍可恢复的生命周期意图；不是事件权威。 |
-| verify | 只读门集合；pass 不会代替完成事件。 |
+步骤日志绑定计划。recover 按残留分类选择原计划重放或从工作区事实收尾，包已被外来撤回时不能继续当作原认领。
 
-### 本图边级证据
-
-| 编号 | 代码证据 | 测试证据 | 关系与边界 |
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-REV04-01 | `src/capabilities/demand/lifecycle.ts#applyTerminal` | 间接覆盖：`tests/capabilities/demand/service.test.ts#executeDemandCompletionRequest`（经公共切片入口执行此内部关系） | apply 重算计划摘要；recover 使用原日志 |
-| E-REV04-02 | `src/capabilities/demand/lifecycle.ts#terminalEvent` | 间接覆盖：`tests/capabilities/demand/service.test.ts#executeDemandCompletionRequest`（经公共切片入口执行此内部关系） | 完成或无需清等待的取消；已终态按同 commitId 回放 |
-| E-REV04-03 | `src/capabilities/demand/lifecycle.ts#sealArchive` | 间接覆盖：`tests/capabilities/demand/service.test.ts#executeDemandCompletionRequest`（经公共切片入口执行此内部关系） | 归档包含终态提交；排除快照、索引、追加候选 |
-| E-REV04-04 | `src/capabilities/demand/lifecycle.ts#settlePackage` | 间接覆盖：`tests/capabilities/demand/service.test.ts#executeDemandCancellationRequest`（经公共切片入口执行此内部关系） | 按同 Demand 认领状态收敛；已有正确终态可重放 |
-| E-REV04-05 | `src/capabilities/demand/lifecycle.ts#releaseClaims` | 间接覆盖：`tests/capabilities/demand/service.test.ts#executeDemandCancellationRequest`（经公共切片入口执行此内部关系） | 仅取消释放本 Demand 所有窗口声明 |
-| E-REV04-06 | `src/capabilities/demand/archive.ts#retireDemandRoot` | 间接覆盖：`tests/capabilities/demand/service.test.ts#executeDemandCompletionRequest`（经公共切片入口执行此内部关系） | 比较封存负载摘要，漂移拒绝删除 |
-| E-REV04-07 | `src/capabilities/demand/lifecycle.ts#applyTerminalLocked` | 间接覆盖：`tests/capabilities/demand/service.test.ts#executeDemandCompletionRequest`（经公共切片入口执行此内部关系） | 活动根消失后才移除日志；索引争用不否定终态 |
-| E-REV04-08 | `src/governance/demand/model/demand-aggregate-state.ts#cancelDemandAggregateState` | `tests/governance/demand/demand-aggregate-state.test.ts#cancelDemandAggregateState`；间接覆盖：`tests/capabilities/demand/service.test.ts#executeDemandCancellationRequest`（核取消后的等待字段与历史） | DD-F03 已修复；活动等待清除，旧升级事件保留，不追加回答事件。 |
-| E-REV04-09 | `src/capabilities/demand/lifecycle.ts#terminalEvent` | 间接覆盖：`tests/capabilities/demand/service.test.ts#executeDemandCancellationRequest`（追加前与终态后中断恢复） | 从原日志恢复同一取消，不重写旧提交。 |
+| M | `src/capabilities/demand/lifecycle.ts#applyTerminalLocked` | 收尾入口 | 在锁内重验计划 |
+| N | `src/capabilities/demand/lifecycle-journal.ts#writeLifecycleJournal` | 【权威】步骤日志 | 在副作用前写入计划、摘要和核验内容 |
+| O | `src/capabilities/demand/lifecycle.ts#settleTerminalAndArchive` | 封档 | 取同计划归档或追加终态事件再封存 |
+| P | `src/capabilities/demand/lifecycle.ts#finishTerminalSteps` | 收尾完成 | 结算认领与声明，退休活动根并刷新页面 |
+| Q | `src/capabilities/demand/archive.ts#retireDemandRoot` | 退休根 | 按载荷摘要移出活动位置 |
+| R | `src/capabilities/demand/lifecycle.ts#applyContinueLocked` | 续接 | 复验归档并按计划恢复活动根 |
+| S | `src/capabilities/demand/archive.ts#restoreDemandRoot` | 恢复根 | 从归档载荷重建工作目录 |
 
-## 完成与取消的门不同
+### 逐边证据
 
-完成要求 active、无 awaitingDecision、route=completion-preflight、所有 verify 门通过。一般 Demand 的 requirement-coverage 逐条核对原始验收标准：controller-only 需要 accepted 实现锚点覆盖；real-environment 需要当前代际 test-accepted 步骤覆盖。空标准也失败。research 走 document 受管证据门，不规划实现任务。
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0705-01` | M → N | 留计划 | apply 先检查当前基线，再写计划与 verify | 间接覆盖：`tests/capabilities/demand/lifecycle-journal-replay.test.ts#recoverCompletion`，中断后按旧日志重放，对照损坏日志下的工作区收尾 |
+| `E-0705-02` | M → O | 取得归档 | 已有同计划封档先结算，否则找回或追加终态事件后封存 | 间接覆盖：`tests/capabilities/demand/lifecycle-journal-replay.test.ts#recoverCompletion`，中断后按旧日志重放，对照损坏日志下的工作区收尾 |
+| `E-0705-03` | M → P | 继续收尾 | 传入归档回执，依次处理原包、补充包及声明 | 间接覆盖：`tests/capabilities/demand/lifecycle-journal-replay.test.ts#recoverCompletion`，中断后按旧日志重放，对照损坏日志下的工作区收尾 |
+| `E-0705-04` | P → Q | 退休 | 根退出后刷新派生页面，最后删除日志 | 间接覆盖：`tests/capabilities/demand/lifecycle-journal-replay.test.ts#recoverCompletion`，中断后按旧日志重放，对照损坏日志下的工作区收尾 |
+| `E-0705-05` | R → N | 留续接计划 | 写入续接计划，verify 为空 | 间接覆盖：`tests/capabilities/demand/lifecycle-journal-replay.test.ts#recoverContinuation`，复验续接在根恢复之前中断的场景 |
+| `E-0705-06` | R → S | 还原根 | 复读归档载荷、恢复活动根后追加续接，重认原包和已附包并认领新增补充包 | 间接覆盖：`tests/capabilities/demand/lifecycle-journal-replay.test.ts#recoverContinuation`，复验续接在根恢复之前中断的场景 |
 
-取消无需 completion-preflight，但有待评审结果时阻塞。取消忽略 work-claims-released、requirement-coverage 与 research-evidence 三个失败门，随后自己释放声明；其余门仍阻塞。因此取消归档的 verify 报告可以保留这些失败门，不能把归档存在解释为全门通过。
+续接既有归档和回答待决问题走不同分支。再次关闭时仅计上次收尾后新增的答复，见 `tests/capabilities/demand/closing-after-continuation.test.ts#answer`。
 
-| 场景 | 恢复行为 / 证据 |
-| --- | --- |
-| 日志后中断 | 原 action 的 recover 按同计划向前重放；`tests/capabilities/demand/service.test.ts#executeDemandCompletionRequest` |
-| 终态根仍在 | 用 commitId 取已提交回执，不追加第二个终态事件 |
-| 活动根已删 | 从最近归档取回执并结算看板；无日志已归档则回收据 |
-| 不足验收覆盖 | preview blocked，取消仍 ready；`tests/capabilities/demand/acceptance-coverage.test.ts#executeDemandCancellationRequest` |
-| 全标准覆盖 | complete apply 成功；`tests/capabilities/demand/acceptance-coverage.test.ts#executeDemandCompletionRequest` |
+## 一次实现评审可以留下哪些持久状态
 
-物理归档先以候选目录整树发布；同目标已存在仅在 payloadTreeDigest 相同才 current，异摘要 archive-conflict。恢复活动根把归档字节放回并补空缓存目录。验证边界：本页没有宣称所有五个边界均做过进程级崩溃测试；现有生命周期用例主要是日志之后中断与幂等重放。
+初次决定对准同一份报告。搁置与升级可以恢复评审，返工会产生新的投递。
 
-## 两个取消问题已在当前实现闭合
+```mermaid
+stateDiagram-v2
+  accTitle: 一次实现评审可以留下哪些持久状态
+  accDescr: 实现报告可进入接受、搁置、升级或返工。搁置与升级带恢复依据再评审，返工另发任务。
+  direction TB
+  state "已回报" as RA
+  state "搁置" as RB
+  state "升级" as RC
+  state "接受" as RD
+  state "返工" as RE
+  state "再投递" as RF
+  RA --> RB: E-0751-01 记搁置
+  RA --> RC: E-0751-02 记升级
+  RA --> RD: E-0751-03 记接受
+  RA --> RE: E-0751-04 记返工
+  RB --> RD: E-0751-05 条件解除
+  RC --> RD: E-0751-06 回答后恢复
+  RE --> RF: E-0751-07 重新准备
+```
 
-DD-F02：`src/capabilities/demand/decide.ts#gateBlockers` 对 cancel 显式豁免 research-evidence。无 document 时 complete 仍 blocked，cancel 的 verify 仍记录 fail，但可 ready → cancelled → withdrawn → 删除活动根；再次 recover 返回相同归档摘要。证据为 `tests/governance/demand/demand-research-completion.test.ts#executeDemandCancellationRequest` 的新增完整切片用例。
+### 本图术语说明
 
-DD-F03：`src/governance/demand/model/demand-aggregate-state.ts#cancelDemandAggregateState` 先移除活动等待，再验证 cancelled 状态。`tests/capabilities/demand/service.test.ts#executeDemandCancellationRequest` 分别在追加前和终态已追加、归档未完成时制造中断；recover 按原日志完成，旧提交字节不变、升级仍在、decisionRecords 为空。它们是临时工作区里的受控 I/O 故障，不是所有归档步骤的进程崩溃证明。
+恢复分支各画一次接受示例。重审引用前一决定和当前结果，不能把旧的评审单元摘要用于新报告。
 
-创建、终态和续接在 shared 工作区作用域内继续使用 Pod 短锁与配置复验。日志只记录收尾意图，不成为新的业务权威。详细闭环见[本轮修复复核](../../plans/review-2026-10-03/demand-delivery.md)。
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| RA | `src/governance/demand/model/demand-aggregate-state-result.ts#recordTargetResultInDemandAggregateState` | 已回报 | result-reported 对应当前结果 |
+| RB | `src/governance/demand/model/demand-aggregate-state-review.ts#decideTargetResultReviewInDemandAggregateState` | 搁置 | review-blocked 等条件解除 |
+| RC | `src/governance/demand/model/demand-aggregate-state-review.ts#decideTargetResultReviewInDemandAggregateState` | 升级 | escalated 等决定 |
+| RD | `src/governance/demand/model/demand-aggregate-state-review.ts#decideTargetResultReviewInDemandAggregateState` | 接受 | accepted 记录本目标的决定 |
+| RE | `src/governance/demand/model/demand-aggregate-state-review.ts#decideTargetResultReviewInDemandAggregateState` | 返工 | rework-requested 累加返工计数 |
+| RF | `src/governance/demand/model/demand-aggregate-state-delivery.ts#prepareDeliveryInDemandAggregateState` | 再投递 | delivery-prepared 带返工依据 |
 
-## 继续阅读
+### 逐边证据
 
-[本专题总览](./README.md) · [文件导入](./file-dependencies.md) · [实际调用](./runtime-call-flow.md) · [逐文件审阅记录](../../plans/review-2026-10-03/demand-delivery.md) · [图谱入口](../README.md)
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0751-01` | RA → RB | 记搁置 | blocked 可以记录待回答问题 | 间接覆盖：`tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts#decideFixtureImplementation`，检查搁置、回答、接受、返工和升级后的新评审单元 |
+| `E-0751-02` | RA → RC | 记升级 | 同批追加升级事实，等待用户回答 | 间接覆盖：`tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts#decideFixtureImplementation`，检查搁置、回答、接受、返工和升级后的新评审单元 |
+| `E-0751-03` | RA → RD | 记接受 | 先检查报告身份、完成与独立依据 | 间接覆盖：`tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts#decideFixtureImplementation`，检查搁置、回答、接受、返工和升级后的新评审单元 |
+| `E-0751-04` | RA → RE | 记返工 | 到达次数守卫时被拒 | 间接覆盖：`tests/capabilities/result-review/rework-brake.test.ts#decideFixtureImplementation`，验证第三次返工停止与回答后带恢复依据接受 |
+| `E-0751-05` | RB → RD | 条件解除 | 示例为带 condition-cleared 的接受，等待用户时还要回应原问题 | 间接覆盖：`tests/capabilities/result-review/service-implementation-review-and-inspection.test.ts#decideFixtureImplementation`，检查搁置、回答、接受、返工和升级后的新评审单元 |
+| `E-0751-06` | RC → RD | 回答后恢复 | 以 decision-recorded 为恢复依据再决定 | 间接覆盖：`tests/capabilities/result-review/rework-brake.test.ts#decideFixtureImplementation`，验证第三次返工停止与回答后带恢复依据接受 |
+| `E-0751-07` | RE → RF | 重新准备 | 用当前返工决定约束纠正内容 | `tests/governance/demand/demand-aggregate-state.test.ts#prepareDeliveryInDemandAggregateState`，比较无返工依据和有返工依据的准备 |
+
+## 合同定位
+
+- `src/contracts/schemas/governance/archive/demand-archive-manifest.schema.json`
+- `src/contracts/schemas/governance/demand/decision-recorded-event-data-v1.schema.json`
+- `src/contracts/schemas/governance/demand/demand-aggregate-state.schema.json`
+- `src/contracts/schemas/governance/demand/demand-continued-event-data-v1.schema.json`
+- `src/contracts/schemas/governance/lifecycle/demand-lifecycle-journal.schema.json`
+- `src/contracts/schemas/governance/review/controller-implementation-review-decision.schema.json`
+
+## 同一工具下的两类续接
+
+`wakeflow_continue_demand` 的 continue 取完成归档，谱系有 optimization、requirement-supplement 与 verified-bug。补充需求还绑定等候并入的包。record-decision 面向等待中的升级，回答写进当前事件流。前者走 `src/capabilities/demand/lifecycle.ts#applyContinueLocked`，后者走 `src/capabilities/demand/lifecycle.ts#applyDecision`。recover 的 operationId 按 Demand 标识解析。请求合同为 `src/contracts/schemas/entrypoints/wakeflow-demand-continuation-request.schema.json`。
+
+[图谱目录](../README.md) · [本专题](./README.md) · [报告与收尾分别依赖什么](./file-dependencies.md) · [从报告构造控制窗口回调](./runtime-call-flow.md)

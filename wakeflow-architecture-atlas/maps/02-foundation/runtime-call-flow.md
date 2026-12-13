@@ -1,79 +1,123 @@
 ---
-diagramId: "ts-foundation-stable-read"
+diagramId: "ts-02-runtime-call-flow"
 viewType: "call-flow"
-truthKind: "in-progress-worktree"
-reviewDepth: "L5"
-verifiedAt: "2026-10-02"
-baselineCommit: "d8fafff33919c728e3a9b91ec04aa50ec5e07f0c"
-audience: ["maintainer","reviewer"]
+truthKind: "current-code"
+reviewDepth: "L4"
+verifiedAt: "2026-12-12"
+baselineCommit: "095d1466"
+audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
-generatedBy: "manual-review"
+generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/foundation/filesystem/stable-file-read.ts","src/foundation/filesystem/stable-directory-read.ts","src/foundation/filesystem/rooted-directory.ts","src/foundation/filesystem/file-node-snapshot.ts","src/foundation/crypto/sha256-hasher.ts"]
-schemaPaths: []
-testPaths: ["tests/foundation/filesystem/stable-file-read.test.ts","tests/foundation/filesystem/stable-directory-read.test.ts"]
+sourcePaths: ["src/foundation/filesystem/durable-atomic-file-stage-io.ts", "src/foundation/filesystem/durable-atomic-file-target-io.ts", "src/foundation/filesystem/durable-atomic-file-write.ts", "src/foundation/filesystem/stable-file-read.ts"]
+schemaPaths: ["src/contracts/schemas/foundation/portable-resource-path.schema.json"]
+testPaths: ["tests/foundation/filesystem/durable-atomic-file-write.test.ts", "tests/foundation/filesystem/stable-file-read.test.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:1dfe10f2d22d5d1bbcdef21e4adc93a59dfa77a7c5c6f8fefd49ddceabf97ce9"
+sourceFingerprint: "sha256:d671656626c21bfd67679be75a6b0f7cbf470784c853622bd0f25b2eb35529bc"
 ---
 
+# 一次原子文件写入
 
-# 稳定读取：既要检查字节，也要检查来源
-
-读取结果是本次受验证的观察。没有读到、读取超限、目录变化与确实为空有不同结局。当前目录分页实现包含既有未提交改动。
+两个请求同时创建同一个文件，后来者在什么时刻知道自己输了？目标名称第一次检查为空，仍有别的进程能抢先创建。决定结果的是最后那次**不覆盖已有目标的硬链接**。替换已有内容则采用另一条路径。
 
 ```mermaid
 flowchart TB
-  accTitle: 稳定文件读取的真实验证顺序
-  accDescr: 文件读取绑定根、原始节点和no-follow句柄，逐块累计摘要，探测增长，最后复验句柄与路径全快照后才返回。
-  beginRead["readStableFile / readStableFileDigest"]
-  admission["根、容量、expectedNode 与 signal 准入"]
-  initial["观察路径：普通文件与原节点"]
-  opened["no-follow 打开并核对句柄全快照"]
-  bytes["512KiB 分块读取与 Sha256Hasher"]
-  eof["EOF 探针：拒绝缩短或增长"]
-  finalCheck["句柄 stat 与路径节点再次全比较"]
-  resultRead["返回 source + digest；bytes模式另带字节"]
-  failureRead["分类失败并关闭句柄"]
-  beginRead -->|"E-FRD01-01 parseOptions与初始准入"| admission
-  admission -->|"E-FRD01-02 检查期望与大小"| initial
-  initial -->|"E-FRD01-03 打开同一节点"| opened
-  opened -->|"E-FRD01-04 readExactFile循环"| bytes
-  bytes -->|"E-FRD01-05 读到声明长度后探测"| eof
-  eof -->|"E-FRD01-06 复验物理来源"| finalCheck
-  finalCheck -->|"E-FRD01-07 完全一致才发布观察"| resultRead
-  finalCheck -->|"E-FRD01-08 source-changed等失败"| failureRead
+  accTitle: 一次原子文件写入
+  accDescr: 创建和替换共用写入过程，先检查遗留暂存，再准备本次内容。
+    C["创建文件"]
+    R["替换文件"]
+    P["发布过程"]
+    B["写前清理"]
+    I["准备暂存"]
+    T["复验目标"]
+  C -->|"E-0203-01 指定创建"| P
+  R -->|"E-0203-02 指定替换"| P
+  P -->|"E-0203-03 恢复"| B
+  P -->|"E-0203-04 准备"| I
+  P -->|"E-0203-05 检查"| T
 ```
 
 ### 本图术语说明
 
-| 术语 | 含义 |
-| --- | --- |
-| expectedNode | 可选的已观察物理版本；本次读取不允许悄悄切到更新节点。 |
-| digest模式 | 同样读取全部字节并hash，但不在内存收集整个文件。 |
-| EOF探针 | 在声明长度后多读一个字节，用于识别读期间增长。 |
-| 分类失败 | not-found、symlink、too-large、source-changed、aborted等；不能统一解释成“无数据”。 |
+**暂存**是本次待发布的新文件。创建与替换都先恢复旧暂存，再准备新暂存。两条路径的差异集中在发布前的比较、目标名称改变的时刻和随后要同步的目录项。
 
-### 本图边级证据
+| 阶段 | 创建新文件 | 替换已知文件 |
+| --- | --- | --- |
+| 写入前 | 确认目标名不存在 | 目标路径必须对应传入的期望，先快速检查节点 |
+| 发布前 | 再查目标名。两次都不存在仍要处理链接时的竞争 | 在重命名前完整比对原文件期望，后续还复验父目录与暂存 |
+| 名称变化 | `link` 成功后，目标名和暂存名暂指向同一文件 | `rename` 成功后，暂存名已经移到目标位置 |
+| 有效同步级别为 `fsync` | 先同步内容，链接后同步父目录，去掉暂存名后再同步父目录 | 先同步内容，重命名后同步父目录 |
+| 正常返回 | 核对最终节点只剩一个链接 | 回执还带调用方给出的旧值期望 `previous` |
 
-| 编号 | 代码定位 | 测试 / 核验 | 关系依据 |
+根目录的持久性级别为 `none` 时，两条路径都跳过同步。创建还可以为单次调用降低级别。替换跟随根目录的级别。
+
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
 | --- | --- | --- | --- |
-| E-FRD01-01 | `src/foundation/filesystem/stable-file-read.ts#readStableFileVersion` | `tests/foundation/filesystem/stable-file-read.test.ts#readStableFile` | 封闭选项与signal准入。 |
-| E-FRD01-02 | `src/foundation/filesystem/stable-file-read.ts#assertExpectedNode` | 间接覆盖：`tests/foundation/filesystem/stable-file-read.test.ts#readStableFile`（预期版本反例） | 读取前全快照比较。 |
-| E-FRD01-03 | `src/foundation/filesystem/stable-file-read.ts#openStableFile` | 间接覆盖：`tests/foundation/filesystem/stable-file-read.test.ts#readStableFile`（symlink拒绝） | O_NOFOLLOW句柄。 |
-| E-FRD01-04 | `src/foundation/filesystem/stable-file-read.ts#readExactFile` | 间接覆盖：`tests/foundation/filesystem/stable-file-read.test.ts#readStableFileDigest`（hash路径） | 两种模式共用读取主体。 |
-| E-FRD01-05 | `src/foundation/filesystem/stable-file-read.ts#readExactFile` | 未覆盖：本页不把常规读取测试当作EOF竞态注入证据。 | 少读或探测额外字节即拒绝。 |
-| E-FRD01-06 | `src/foundation/filesystem/stable-file-read.ts#readStableFileVersion` | 未覆盖：当前该测试文件未注入读取期间的路径/句柄变更；此处结论来自函数体核对。 | 再次stat和路径观察。 |
-| E-FRD01-07 | `src/foundation/filesystem/stable-file-read.ts#readStableFile` | `tests/foundation/filesystem/stable-file-read.test.ts#readStableFile` | 冻结source描述；Uint8Array本身不被深冻结。 |
-| E-FRD01-08 | `src/foundation/filesystem/stable-file-read.ts#readStableFileVersion` | `tests/foundation/filesystem/stable-file-read.test.ts#readStableFile` | 主体错误优先，成功后关闭失败单独报告。 |
+| C | `src/foundation/filesystem/durable-atomic-file-write.ts#createFileAtomically` | 创建文件 | 新内容通过硬链接占用空目标 |
+| R | `src/foundation/filesystem/durable-atomic-file-write.ts#replaceFileAtomically` | 替换文件 | 调用者给旧节点与摘要，重命名替换 |
+| P | `src/foundation/filesystem/durable-atomic-file-write.ts#performWrite` | 发布过程 | 调入暂存、目标复验及清理 |
+| B | `src/foundation/filesystem/durable-atomic-file-stage-io.ts#recoverDurableAtomicFileStagesBeforeWrite` | 写前清理 | 只在允许的目标范围处理残留 |
+| I | `src/foundation/filesystem/durable-atomic-file-stage-io.ts#prepareDurableAtomicFileStage` | 准备暂存 | 写完整字节并按耐久级别同步 |
+| T | `src/foundation/filesystem/durable-atomic-file-target-io.ts#inspectCommittedDurableAtomicFileTarget` | 复验目标 | 检查发布后的节点、模式与链接数 |
 
-## 目录分页是另一条读取协议
+### 逐边证据
 
-1. 两次完整枚举，各保留 `maximumEntries + 1` 个字典序最小候选。
-2. 对页内节点做两轮 lstat（最多8并发），名称与完整节点快照均需相等。
-3. 目录句柄及路径前后必须为同一完整快照。
-4. 返回一页及 `hasMore`；下一页携带上一页末名称与首个 `directoryNode`。
-5. 连续页目录漂移报 `expectation-changed`，中止报 `aborted`；不能拼接成伪完整清单。
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0203-01` | C → P | 指定创建 | 传 created 和空的旧值期望 | `tests/foundation/filesystem/durable-atomic-file-write.test.ts#createFileAtomically`，并发创建只发布一份，核对同步顺序 |
+| `E-0203-02` | R → P | 指定替换 | 传预期节点与旧内容身份，结果带 previous | `tests/foundation/filesystem/durable-atomic-file-write.test.ts#replaceFileAtomically`，替换同步跟随根的级别，检查重命名时点 |
+| `E-0203-03` | P → B | 恢复 | 在创建本次暂存前调用，随后检查取消 | 间接覆盖：`tests/foundation/filesystem/durable-atomic-file-write.test.ts#createFileAtomically`，并发创建只发布一份，核对同步顺序 |
+| `E-0203-04` | P → I | 准备 | 字节写入独占暂存，fsync 级别先同步内容 | 间接覆盖：`tests/foundation/filesystem/durable-atomic-file-write.test.ts#createFileAtomically`，并发创建只发布一份，核对同步顺序 |
+| `E-0203-05` | P → T | 检查 | 提交后核对最终节点，返回前再确认父目录 | 间接覆盖：`tests/foundation/filesystem/durable-atomic-file-write.test.ts#replaceFileAtomically`，替换同步跟随根的级别，检查重命名时点 |
 
-上述协议由 `src/foundation/filesystem/stable-directory-read.ts#readStableResourceDirectoryPage` 实现，正例与跨页修改反例见 `tests/foundation/filesystem/stable-directory-read.test.ts#readStableResourceDirectoryPage`。hook消费者另外要求查询complete，详见[观察模块](../16-observation/README.md)。
+## 并发替换时稳定读如何判定
 
-[基础总览](./README.md) · [写入与恢复](./file-publication-and-recovery.md)。
+未固定来源的读取只为 source-changed 重试，最多读三次。
+
+```mermaid
+flowchart TB
+  accTitle: 并发替换时稳定读如何判定
+  accDescr: 未固定来源的读取只为 source-changed 重试，最多读三次。
+    SR["字节读取"]
+    SV["重读策略"]
+    SO["单次读取"]
+    SE["精确读"]
+    SF["末次检查"]
+  SR -->|"E-0251-01 选择模式"| SV
+  SV -->|"E-0251-02 开始一轮"| SO
+  SO -->|"E-0251-03 按长度读取"| SE
+  SO -->|"E-0251-04 核对路径"| SF
+```
+
+### 本图术语说明
+
+固定节点的读取必须证明同一个来源，不能以重试换来的新节点替代原来源。
+
+| 节点 | 文件与符号 | 图中含义 | 输入、输出与效果 |
+| --- | --- | --- | --- |
+| SR | `src/foundation/filesystem/stable-file-read.ts#readStableFile` | 字节读取 | 传入字节上限和可选预期节点 |
+| SV | `src/foundation/filesystem/stable-file-read.ts#readStableFileVersion` | 重读策略 | 看节点是否已固定 |
+| SO | `src/foundation/filesystem/stable-file-read.ts#readStableFileVersionOnce` | 单次读取 | 确认初始节点，打开句柄并检查快照 |
+| SE | `src/foundation/filesystem/stable-file-read.ts#readExactFile` | 精确读 | 按声明长度读完并探测额外字节 |
+| SF | `src/foundation/filesystem/stable-file-read.ts#inspectFinalResource` | 末次检查 | 对路径重新定位并核对节点 |
+
+### 逐边证据
+
+| 编号 | 起点 → 终点 | 关系 | 代码依据 | 测试与断言 |
+| --- | --- | --- | --- | --- |
+| `E-0251-01` | SR → SV | 选择模式 | 字节模式保留内容，摘要模式只累计摘要 | `tests/foundation/filesystem/stable-file-read.test.ts#readStableFile`，通过并发替换对照无固定节点的重读和固定节点的失败 |
+| `E-0251-02` | SV → SO | 开始一轮 | 已给 expectedNode 或 listed 为真就只尝试一次 | 间接覆盖：`tests/foundation/filesystem/stable-file-read.test.ts#readStableFile`，通过并发替换对照无固定节点的重读和固定节点的失败 |
+| `E-0251-03` | SO → SE | 按长度读取 | 打开后比快照，再根据文件长度读取 | 间接覆盖：`tests/foundation/filesystem/stable-file-read.test.ts#readStableFile`，通过并发替换对照无固定节点的重读和固定节点的失败 |
+| `E-0251-04` | SO → SF | 核对路径 | 读后再看句柄，普通路径读还要重新检查路径身份 | 间接覆盖：`tests/foundation/filesystem/stable-file-read.test.ts#readStableFile`，通过并发替换对照无固定节点的重读和固定节点的失败 |
+
+## 已有同名文件，到底能证明什么
+
+创建路径有三处同名检查。两次查重或最终链接撞名时，均可返回 `target-exists`。有效级别为 `fsync` 时，代码先同步父目录，以免把另一个写入者刚链接、尚未同步的目录项当作已持久化。级别为 `none` 时，只知道名字已存在。两种情况下，是否就是调用方期望的内容仍要另行核对。
+
+同步失败会暴露 `durability-failure`。如果原本要报 `target-exists`，但清理自己创建的暂存失败，调用方收到的是 `stage-cleanup-failure`。具体分支见 `src/foundation/filesystem/durable-atomic-file-write.ts#settleExistingTargetBeforeReport` 和 `tests/foundation/filesystem/durable-atomic-file-write.test.ts#createFileAtomically` 中的同名竞争、同步失败和清理失败断言。
+
+## 合同定位
+
+- `src/contracts/schemas/foundation/portable-resource-path.schema.json`
+
+[图谱目录](../README.md) · [本专题](./README.md) · [准入与发布的直接依赖](./file-dependencies.md)

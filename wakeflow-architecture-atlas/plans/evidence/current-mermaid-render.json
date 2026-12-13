@@ -1,10 +1,10 @@
 {
   "renderer": "mermaid",
   "rendererVersion": "11.17.2",
-  "verifiedAt": "2026-10-04T15:51:01.392Z",
+  "verifiedAt": "2026-12-12T16:47:00.915Z",
   "ok": true,
-  "diagrams": 112,
-  "rendered": 112,
+  "diagrams": 106,
+  "rendered": 106,
   "results": [
     {
       "file": "maps/00-agentic-diagram-standard.md",
@@ -23,1779 +23,1683 @@
       }
     },
     {
-      "file": "maps/01-overall-architecture/file-dependencies.md",
+      "file": "maps/00-core-objects.md",
       "diagram": 1,
-      "title": "公共 MCP 装配的直接导入",
-      "sourceDigest": "sha256:ec10183e22707db48bc19641fef2a97b1b9474e52ae2d4083f572ee1ef68746c",
+      "title": "从一个结果反查用户的验收要求",
+      "sourceDigest": "sha256:b8a4fc641aa3fd8cb784336a6fbcf15fef4dd2bc59816d55199d632bb4ad3015",
       "status": "pass",
-      "width": 1221,
-      "height": 371,
-      "visibleTextNodes": 17,
+      "width": 343,
+      "height": 589,
+      "visibleTextNodes": 11,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1205,
-        "height": 355
+        "width": 327,
+        "height": 573
+      }
+    },
+    {
+      "file": "maps/00-design-principles.md",
+      "diagram": 1,
+      "title": "同一个请求重试时会不会多建一个任务",
+      "sourceDigest": "sha256:a91b7caaa384517fe7c9c3dbc18816181675db478d7ae281dc4fcdd15f7b7e0a",
+      "status": "pass",
+      "width": 718,
+      "height": 327,
+      "visibleTextNodes": 12,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 702,
+        "height": 311
+      }
+    },
+    {
+      "file": "maps/00-project-overview.md",
+      "diagram": 1,
+      "title": "从用户的要求到可追溯的工作",
+      "sourceDigest": "sha256:cdcfbafd96f08a86c63a525f9dfd1f52cb81119ba42fbd93837ec962e8bad96f",
+      "status": "pass",
+      "width": 966,
+      "height": 769,
+      "visibleTextNodes": 21,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 950,
+        "height": 753
+      }
+    },
+    {
+      "file": "maps/01-overall-architecture/file-dependencies.md",
+      "diagram": 1,
+      "title": "从组合根到追加外壳的导入",
+      "sourceDigest": "sha256:affb9c38f746bdf281e47e4443d5208e99e0395217d3a7698dd586a62d2ea5bf",
+      "status": "pass",
+      "width": 671,
+      "height": 1065,
+      "visibleTextNodes": 19,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 655,
+        "height": 1049
       }
     },
     {
       "file": "maps/01-overall-architecture/file-dependencies.md",
       "diagram": 2,
-      "title": "任务切片向下依赖的精选关系",
-      "sourceDigest": "sha256:037d13077fece28e0f85acadd8a2eba345b4723dd7f507ad6cdc0dd47eaf5883",
+      "title": "九层在投递切片中的直接引用",
+      "sourceDigest": "sha256:0f408f02c4630b3e89a5379ba6af64d7f1048126f501e74541f18027c6cf1c62",
       "status": "pass",
-      "width": 1123,
-      "height": 380,
-      "visibleTextNodes": 18,
+      "width": 1741,
+      "height": 1149,
+      "visibleTextNodes": 27,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1107,
-        "height": 364
+        "width": 1725,
+        "height": 1133
       }
     },
     {
       "file": "maps/01-overall-architecture/README.md",
       "diagram": 1,
-      "title": "当前六层架构与职责边界",
-      "sourceDigest": "sha256:e7f0fb1a46b2c63a45c4439724da3ccfe7cb559ba5c795d141eb81637cca7662",
+      "title": "为什么两个宿主共用一套业务规则",
+      "sourceDigest": "sha256:558272f6885ed34654ee217625bac0a65c34f9430e0946f55b084342b780b2e0",
       "status": "pass",
-      "width": 1212,
-      "height": 988,
-      "visibleTextNodes": 22,
+      "width": 403,
+      "height": 638,
+      "visibleTextNodes": 14,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1196,
-        "height": 972
+        "width": 387,
+        "height": 622
+      }
+    },
+    {
+      "file": "maps/01-overall-architecture/review-evidence.md",
+      "diagram": 1,
+      "title": "公共工具的合同与证据",
+      "sourceDigest": "sha256:15edcfbce8aa44bebe68d88115bec03da630f2a78c222dfc8e816510ca50febf",
+      "status": "pass",
+      "width": 355,
+      "height": 196,
+      "visibleTextNodes": 5,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 339,
+        "height": 180
       }
     },
     {
       "file": "maps/01-overall-architecture/runtime-call-flow.md",
       "diagram": 1,
-      "title": "公共调用的三种形状与共同边界",
-      "sourceDigest": "sha256:9ea843e8f187d3a63dfa7bb55d57fcc0a09abdd2b31a4a5159287dec678a89ca",
+      "title": "目录注册与调用回调",
+      "sourceDigest": "sha256:6677a6a9bb37482c7d1c93676b34912fa08fb3f7483f21c571a41afd7fdaf2ab",
       "status": "pass",
-      "width": 1359,
-      "height": 1530,
-      "visibleTextNodes": 31,
+      "width": 795,
+      "height": 330,
+      "visibleTextNodes": 13,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1343,
-        "height": 1514
-      }
-    },
-    {
-      "file": "maps/02-foundation/admission-races-and-recovery.md",
-      "diagram": 1,
-      "title": "独占准入重观测正常竞争并保护未知残留",
-      "sourceDigest": "sha256:9b3a8ea08abe4b5be3be7e6a64f7f84e66dacb69870a0ff1487db61b929567d3",
-      "status": "pass",
-      "width": 1435,
-      "height": 1093,
-      "visibleTextNodes": 21,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 1419,
-        "height": 1077
-      }
-    },
-    {
-      "file": "maps/02-foundation/admission-races-and-recovery.md",
-      "diagram": 2,
-      "title": "准入许可的交接与异常释放边界",
-      "sourceDigest": "sha256:45da5a996a0fa331a7da2bc4c847ed7169d485e45f5cb35f77f0eb5c2549567b",
-      "status": "pass",
-      "width": 610,
-      "height": 1465,
-      "visibleTextNodes": 21,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 594,
-        "height": 1449
+        "width": 779,
+        "height": 314
       }
     },
     {
       "file": "maps/02-foundation/file-dependencies.md",
       "diagram": 1,
-      "title": "稳定读取依赖",
-      "sourceDigest": "sha256:98a9bc00a2a16680d67dd6c7da7764a8b80d0105b8c976f68f1ca7eaed4d3361",
+      "title": "准入与发布的直接依赖",
+      "sourceDigest": "sha256:ae19384e7c2b80d4e28669f2786c5b0197cecfbe27c61324d26d3de60e97c100",
       "status": "pass",
-      "width": 1434,
-      "height": 431,
-      "visibleTextNodes": 20,
+      "width": 3160,
+      "height": 270,
+      "visibleTextNodes": 18,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1418,
-        "height": 415
-      }
-    },
-    {
-      "file": "maps/02-foundation/file-dependencies.md",
-      "diagram": 2,
-      "title": "文件原子发布依赖",
-      "sourceDigest": "sha256:af63f5859cd008825b8050238a100648a42ea218c53c317c92458d5646e96549",
-      "status": "pass",
-      "width": 1715,
-      "height": 332,
-      "visibleTextNodes": 19,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 1699,
-        "height": 316
+        "width": 3144,
+        "height": 254
       }
     },
     {
       "file": "maps/02-foundation/file-publication-and-recovery.md",
       "diagram": 1,
-      "title": "文件原子发布的两条提交路径",
-      "sourceDigest": "sha256:27723b3d655de277938add7c980c60d03a23a50c05e4b220b533cb733d224ed4",
+      "title": "硬链接创建与残留分类",
+      "sourceDigest": "sha256:55265f2bac4528be49f5aa2491d383167c330ad6640eeae4b15b5daa46671a73",
       "status": "pass",
-      "width": 627,
-      "height": 1279,
-      "visibleTextNodes": 23,
+      "width": 355,
+      "height": 327,
+      "visibleTextNodes": 6,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 611,
-        "height": 1263
-      }
-    },
-    {
-      "file": "maps/02-foundation/file-publication-and-recovery.md",
-      "diagram": 2,
-      "title": "暂存恢复必须证明范围与owner",
-      "sourceDigest": "sha256:45c267cbe1a6673da5f2b53b6edb713f55ad9cceacbe92833559b8ad8db6eeec",
-      "status": "pass",
-      "width": 1038,
-      "height": 1269,
-      "visibleTextNodes": 19,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 1022,
-        "height": 1253
+        "width": 339,
+        "height": 311
       }
     },
     {
       "file": "maps/02-foundation/read-write-admission.md",
       "diagram": 1,
-      "title": "共享与独占许可的准入顺序",
-      "sourceDigest": "sha256:77606e97ffd0bc304538e3e907f566e903f692bd201b97e8f8405d19db703632",
+      "title": "Alpha、维护与 Beta 的两锁时序",
+      "sourceDigest": "sha256:78b4b256cb62b315c223c3a64fef4dce429bdda42437b92d2ec7fa1cf5a6b84a",
       "status": "pass",
-      "width": 1231,
-      "height": 1239,
-      "visibleTextNodes": 27,
+      "width": 1030,
+      "height": 787,
+      "visibleTextNodes": 21,
       "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 1215,
-        "height": 1223
+        "x": 0,
+        "y": 0,
+        "width": 930,
+        "height": 766
       }
     },
     {
       "file": "maps/02-foundation/read-write-admission.md",
       "diagram": 2,
-      "title": "锁 owner 的失活证据与精确退休",
-      "sourceDigest": "sha256:5bdf1a8b39662d2ff6908650f2ba147573a75d9b8d9c6836d134e5da3beec20a",
+      "title": "从门锁和范围锁的申请到节点复核",
+      "sourceDigest": "sha256:6cb56044b96fab5cbfcc44eadc641a3c0f178eada947a67f2dbb2d3d1c1fc986",
       "status": "pass",
-      "width": 962,
-      "height": 1092,
-      "visibleTextNodes": 17,
+      "width": 191,
+      "height": 458,
+      "visibleTextNodes": 7,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 946,
-        "height": 1076
+        "width": 175,
+        "height": 442
       }
     },
     {
       "file": "maps/02-foundation/README.md",
       "diagram": 1,
-      "title": "Foundation 物理保证的组合边界",
-      "sourceDigest": "sha256:b5f079826ef127ae7b2bc45f86525350ad911b3b6a5d2ee256a32f335ca5f018",
+      "title": "多个窗口同时工作，维护怎么安全进入",
+      "sourceDigest": "sha256:4f6996f19fb736362f867f7770c43be410c2ac812b35bd67dd28d42ddebde03c",
       "status": "pass",
-      "width": 1871,
-      "height": 450,
-      "visibleTextNodes": 18,
+      "width": 248,
+      "height": 655,
+      "visibleTextNodes": 10,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1855,
-        "height": 434
+        "width": 232,
+        "height": 639
       }
     },
     {
       "file": "maps/02-foundation/runtime-call-flow.md",
       "diagram": 1,
-      "title": "稳定文件读取的真实验证顺序",
-      "sourceDigest": "sha256:e6f34530be59d8ddf860f3d10c63bdf6a064f70eef0c6984a6fc51dc441f7cde",
+      "title": "一次原子文件写入",
+      "sourceDigest": "sha256:659dc9eeda1e303f1e637b370b5a74b73b15bb0ba02127fc93169fdeb4b2c4d7",
       "status": "pass",
-      "width": 513,
-      "height": 1140,
-      "visibleTextNodes": 17,
+      "width": 468,
+      "height": 327,
+      "visibleTextNodes": 11,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 497,
-        "height": 1124
+        "width": 452,
+        "height": 311
+      }
+    },
+    {
+      "file": "maps/02-foundation/runtime-call-flow.md",
+      "diagram": 2,
+      "title": "并发替换时稳定读如何判定",
+      "sourceDigest": "sha256:c785c1e5443c1c4e1ccdebe2c0fe295724cc04813cfe0543d8f7bae5a6481abe",
+      "status": "pass",
+      "width": 339,
+      "height": 458,
+      "visibleTextNodes": 9,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 323,
+        "height": 442
       }
     },
     {
       "file": "maps/02-foundation/tree-publication-and-recovery.md",
       "diagram": 1,
-      "title": "目录候选从计划到发布的实际调用",
-      "sourceDigest": "sha256:6e2a9d1a99282e539537c52120379844e7bfa098191bdb08cdb319bf38e04b2c",
+      "title": "整树发布与精确退休",
+      "sourceDigest": "sha256:3ca3ad049c9eab369ec4f2bf3ee398c267ce027d24a6f424074e9731d5131392",
       "status": "pass",
-      "width": 824,
-      "height": 1027,
-      "visibleTextNodes": 18,
+      "width": 323,
+      "height": 327,
+      "visibleTextNodes": 6,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 808,
-        "height": 1011
-      }
-    },
-    {
-      "file": "maps/02-foundation/tree-publication-and-recovery.md",
-      "diagram": 2,
-      "title": "加载树身份到迁移发布的分责",
-      "sourceDigest": "sha256:1c14c0b0d58c0ef35cd97078358debce4d3063f27943e79ce2c1c7ca3adb6cc1",
-      "status": "pass",
-      "width": 2782,
-      "height": 277,
-      "visibleTextNodes": 16,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 2766,
-        "height": 261
+        "width": 307,
+        "height": 311
       }
     },
     {
       "file": "maps/03-configuration-workspace/file-dependencies.md",
       "diagram": 1,
-      "title": "工作区维护的直接导入边界",
-      "sourceDigest": "sha256:a605170c49c06d7304ba3179113b51149a169079f9247298f2a426509914c789",
+      "title": "共享维护事务的依赖",
+      "sourceDigest": "sha256:d2c3dac13e430b2715660af27aa17c50c72188c1a57a119926f391009ffddfe2",
       "status": "pass",
-      "width": 1440,
-      "height": 544,
-      "visibleTextNodes": 25,
+      "width": 1149,
+      "height": 761,
+      "visibleTextNodes": 15,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1424,
-        "height": 528
+        "width": 1133,
+        "height": 745
       }
     },
     {
       "file": "maps/03-configuration-workspace/operation-scope-and-config-baseline.md",
       "diagram": 1,
-      "title": "工作区维护等待在途写者并在恢复前阻止新写者",
-      "sourceDigest": "sha256:72c0d45f7006dccfde6bf0d2c24926a31fe8062816cd16e812a1fab657b24973",
+      "title": "配置替换的比较基线",
+      "sourceDigest": "sha256:ad59beb92f2bc0925832b8938dd11956a98392f855793f01a027038c3462a59b",
       "status": "pass",
-      "width": 1102,
-      "height": 835,
-      "visibleTextNodes": 27,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "width": 1002,
-        "height": 814
-      }
-    },
-    {
-      "file": "maps/03-configuration-workspace/operation-scope-and-config-baseline.md",
-      "diagram": 2,
-      "title": "窗口投影从当前配置和绑定锁内生成",
-      "sourceDigest": "sha256:8c8a5c4b5b7cc651844a37003a38d6199f9ad3d82f2dd22093880aed6b20c7c9",
-      "status": "pass",
-      "width": 735,
-      "height": 1017,
-      "visibleTextNodes": 19,
+      "width": 159,
+      "height": 589,
+      "visibleTextNodes": 9,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 719,
-        "height": 1001
+        "width": 143,
+        "height": 573
       }
     },
     {
       "file": "maps/03-configuration-workspace/README.md",
       "diagram": 1,
-      "title": "工作区从维护请求到持久配置的责任分层",
-      "sourceDigest": "sha256:c3144d1b4f412824dfa81a63a4d0bf8475d47e1f3cc177ceecf6b007b6e5ea4d",
+      "title": "改配置途中断了，怎样接着做",
+      "sourceDigest": "sha256:55734fd4cfb586d5624693824ba7d98a968135af6ebcdd5709eed6824c3b97af",
       "status": "pass",
-      "width": 3055,
-      "height": 588,
-      "visibleTextNodes": 23,
+      "width": 440,
+      "height": 769,
+      "visibleTextNodes": 15,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 3039,
-        "height": 572
+        "width": 424,
+        "height": 753
       }
     },
     {
       "file": "maps/03-configuration-workspace/runtime-call-flow.md",
       "diagram": 1,
-      "title": "维护公共入口按当前问题选择单轮工作",
-      "sourceDigest": "sha256:565b4a0ec6d26d92173449571b3be07d63afcbbd54719bbd4f1386f8928e7f66",
+      "title": "应用中断后的第一步",
+      "sourceDigest": "sha256:37f047bfd6d143dff10ed423ff53b3258d33ec02c9fc8bd104d66673db1c49f2",
       "status": "pass",
-      "width": 1085,
-      "height": 1122,
-      "visibleTextNodes": 21,
+      "width": 589,
+      "height": 327,
+      "visibleTextNodes": 12,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1069,
-        "height": 1106
-      }
-    },
-    {
-      "file": "maps/03-configuration-workspace/runtime-call-flow.md",
-      "diagram": 2,
-      "title": "静态维护的检查点与前向恢复",
-      "sourceDigest": "sha256:edd9b8e488d86e38e7b156574c0d34b93d07d421a1e22290aebc4daaa1526604",
-      "status": "pass",
-      "width": 1239,
-      "height": 1149,
-      "visibleTextNodes": 32,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "width": 1139,
-        "height": 1128
-      }
-    },
-    {
-      "file": "maps/03-configuration-workspace/runtime-call-flow.md",
-      "diagram": 3,
-      "title": "配置条件替换按源事实与目标事实分支",
-      "sourceDigest": "sha256:731641e50bfbdb761c63f4f9650006cd7fb190ea06279003818176d717ee785c",
-      "status": "pass",
-      "width": 3054,
-      "height": 171,
-      "visibleTextNodes": 15,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 3038,
-        "height": 155
+        "width": 573,
+        "height": 311
       }
     },
     {
       "file": "maps/04-governance-event-sourcing/file-dependencies.md",
       "diagram": 1,
-      "title": "Demand 的精选直接导入",
-      "sourceDigest": "sha256:5bae66482250409a1651caa0951592ac2aced576aec3a4588e465efc2c1e66ef",
+      "title": "追加路径的直接依赖",
+      "sourceDigest": "sha256:3e3e0b3af4715377149af934503d9050f9f8a4ff2211f3e3e38074f6c0e28501",
       "status": "pass",
-      "width": 1643,
-      "height": 327,
-      "visibleTextNodes": 18,
+      "width": 1053,
+      "height": 713,
+      "visibleTextNodes": 14,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1627,
-        "height": 311
+        "width": 1037,
+        "height": 697
       }
     },
     {
       "file": "maps/04-governance-event-sourcing/README.md",
       "diagram": 1,
-      "title": "首次创建的权威边界",
-      "sourceDigest": "sha256:e37f752657e545898626df2fb8080645019e3e8730d7adc33a0dbd1d36efeceb",
+      "title": "认领需求时，哪份记录算数",
+      "sourceDigest": "sha256:1c95018b4071ac63065efc35de941ca89b784d5f267bba0a33c7dc968123a083",
       "status": "pass",
-      "width": 298,
-      "height": 966,
-      "visibleTextNodes": 11,
+      "width": 946,
+      "height": 608,
+      "visibleTextNodes": 14,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 282,
-        "height": 950
+        "width": 930,
+        "height": 592
       }
     },
     {
       "file": "maps/04-governance-event-sourcing/runtime-call-flow.md",
       "diagram": 1,
-      "title": "追加命令的幂等与提交点",
-      "sourceDigest": "sha256:fd13d17a1014f4ce4db3935c0fd4e22e57908a1180fb8f3c9594e8d50534b4fa",
+      "title": "幂等查找先于新命令决策",
+      "sourceDigest": "sha256:140e6a75ff5eb575e695995a96b091701e8c9502fdccc338fd7b7a9b869c6543",
       "status": "pass",
-      "width": 517,
-      "height": 765,
+      "width": 495,
+      "height": 458,
       "visibleTextNodes": 11,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 501,
-        "height": 749
+        "width": 479,
+        "height": 442
       }
     },
     {
       "file": "maps/04-governance-event-sourcing/runtime-call-flow.md",
       "diagram": 2,
-      "title": "共享工作区作用域覆盖上下文与收尾",
-      "sourceDigest": "sha256:bdefb731e8918803045ab9f817c4219e68358614e656dc23af21b637352a787f",
+      "title": "结果事件版本与报告版本",
+      "sourceDigest": "sha256:965d07775e9ad073ef63636c1a20981adefcb26db39fc0ac470115e9a7e505f4",
       "status": "pass",
-      "width": 805,
-      "height": 817,
-      "visibleTextNodes": 14,
+      "width": 371,
+      "height": 327,
+      "visibleTextNodes": 7,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 789,
-        "height": 801
+        "width": 355,
+        "height": 311
       }
     },
     {
       "file": "maps/04-governance-event-sourcing/state-and-recovery.md",
       "diagram": 1,
-      "title": "候选恢复先独占准入，再按当前摘要与发布锁结算",
-      "sourceDigest": "sha256:74cf1e1fd9826cd6d5dac483da1b23b0dbc50c57ebd734ebf66367ac3972148f",
+      "title": "读进度时，快照失效会发生什么",
+      "sourceDigest": "sha256:26991597d4fb7bfd4f3a93a9f36de7a56927981c13c052a38cdd2d0dc722c599",
       "status": "pass",
-      "width": 1002,
-      "height": 1114,
-      "visibleTextNodes": 20,
+      "width": 570,
+      "height": 458,
+      "visibleTextNodes": 12,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 986,
-        "height": 1098
+        "width": 554,
+        "height": 442
       }
     },
     {
       "file": "maps/05-tasking-slice/file-dependencies.md",
       "diagram": 1,
-      "title": "规划切片的精选直接导入",
-      "sourceDigest": "sha256:3066c3573a6590e884e10b19ec37d018c60db319c78309950138c22a28c7d7c4",
+      "title": "任务规划与路线读取的依赖",
+      "sourceDigest": "sha256:960dc062053633e8cc616f7fb4906ebd06ef27eed44c68108af2c7fe1c4ca0c9",
       "status": "pass",
-      "width": 765,
-      "height": 327,
-      "visibleTextNodes": 10,
+      "width": 1015,
+      "height": 529,
+      "visibleTextNodes": 13,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 749,
+        "width": 999,
+        "height": 513
+      }
+    },
+    {
+      "file": "maps/05-tasking-slice/planning-frontier.md",
+      "diagram": 1,
+      "title": "缺口怎样进入下一步",
+      "sourceDigest": "sha256:37523d5b349ece302701dbfe4ede2da4ce2064a4d5adb03fe2ef565ce74746a2",
+      "status": "pass",
+      "width": 304,
+      "height": 327,
+      "visibleTextNodes": 7,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 288,
         "height": 311
       }
     },
     {
       "file": "maps/05-tasking-slice/README.md",
       "diagram": 1,
-      "title": "实现任务和测试任务分别冻结什么",
-      "sourceDigest": "sha256:aef181fb70479fe6aa42bcc8da7257a15fee7169f0cd875060eb4f965e6c1b7d",
+      "title": "一条验收要求怎样变成一份任务",
+      "sourceDigest": "sha256:b2faaa0a20ee7f97ed6ad530fc6bbc55cdd051fd5badf1f264e38acf0b434190",
       "status": "pass",
-      "width": 590,
-      "height": 782,
+      "width": 460,
+      "height": 638,
       "visibleTextNodes": 12,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 574,
-        "height": 766
+        "width": 444,
+        "height": 622
       }
     },
     {
       "file": "maps/05-tasking-slice/runtime-call-flow.md",
       "diagram": 1,
-      "title": "规划请求的幂等优先调用",
-      "sourceDigest": "sha256:a813b257ac82d36d3f5a8c4404bcbbc75e3229494f735145aabe7e47fc257844",
+      "title": "两种任务包怎样准入",
+      "sourceDigest": "sha256:827f24acc0988e1981fb2957aaee60e561e922fb92e04c9e4a0ec380ec431acc",
       "status": "pass",
-      "width": 626,
-      "height": 835,
-      "visibleTextNodes": 12,
+      "width": 323,
+      "height": 458,
+      "visibleTextNodes": 11,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 610,
-        "height": 819
+        "width": 307,
+        "height": 442
       }
     },
     {
       "file": "maps/06-implementation-delivery-review/file-dependencies.md",
       "diagram": 1,
-      "title": "投递切片的精选直接导入",
-      "sourceDigest": "sha256:a0a0f3168f27dd253787c103a494da8b238b01462985be12e0d2a791b80049fb",
+      "title": "签发和判定所用的直接依赖",
+      "sourceDigest": "sha256:5eaca97ebe1feaa998c3021900c14c8f58fff920d3ffd46c9021d59cf2f1b5b0",
       "status": "pass",
-      "width": 1009,
-      "height": 327,
-      "visibleTextNodes": 12,
+      "width": 585,
+      "height": 542,
+      "visibleTextNodes": 10,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 993,
-        "height": 311
+        "width": 569,
+        "height": 526
       }
     },
     {
       "file": "maps/06-implementation-delivery-review/README.md",
       "diagram": 1,
-      "title": "准备投递到记录宿主结局",
-      "sourceDigest": "sha256:354062008234dc09999b2e01f9db74e486b6ea6f92d577f786110e0b4f9a4f0f",
+      "title": "有了任务包，消息就发出去了吗",
+      "sourceDigest": "sha256:b35fc4b28b8c7e4f12607a67f33f15cc1bd7e404401985552ef6c694beb0d468",
       "status": "pass",
-      "width": 293,
-      "height": 931,
+      "width": 642,
+      "height": 327,
+      "visibleTextNodes": 9,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 626,
+        "height": 311
+      }
+    },
+    {
+      "file": "maps/06-implementation-delivery-review/README.md",
+      "diagram": 2,
+      "title": "首次提交与重放如何交出投递许可",
+      "sourceDigest": "sha256:754c3817f15036596c4a40136e1cdf0d7a537dc0629ee6c4171c6f85e0d61406",
+      "status": "pass",
+      "width": 795,
+      "height": 330,
       "visibleTextNodes": 11,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 277,
-        "height": 915
+        "width": 779,
+        "height": 314
       }
     },
     {
       "file": "maps/06-implementation-delivery-review/runtime-call-flow.md",
       "diagram": 1,
-      "title": "记录投递结局的优先级",
-      "sourceDigest": "sha256:472aba55b1d5bb15b2a21e19c24259f20e43f6fb4161c9d694bdea9588a720bb",
+      "title": "第一次记发送尝试，会得到哪种结局",
+      "sourceDigest": "sha256:79c56635bdff182c788fd71c801a66d7079f606c3e36f8f4d83619d257fbe569",
       "status": "pass",
-      "width": 1270,
-      "height": 450,
-      "visibleTextNodes": 16,
+      "width": 663,
+      "height": 475,
+      "visibleTextNodes": 12,
       "bounds": {
-        "x": 124,
+        "x": 8,
         "y": 8,
-        "width": 1254,
-        "height": 434
+        "width": 647,
+        "height": 459
+      }
+    },
+    {
+      "file": "maps/06-implementation-delivery-review/runtime-call-flow.md",
+      "diagram": 2,
+      "title": "谁证明消息已经落地",
+      "sourceDigest": "sha256:36446750b2c3a9429fcb1ed11fad9e777c0ec598d40a46e0e05d96fb6537b68b",
+      "status": "pass",
+      "width": 323,
+      "height": 589,
+      "visibleTextNodes": 11,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 307,
+        "height": 573
       }
     },
     {
       "file": "maps/06-implementation-delivery-review/state-and-recovery.md",
       "diagram": 1,
-      "title": "拒绝发送后的有界恢复",
-      "sourceDigest": "sha256:42821a9891d22f0c07b718f910e4a3d7b041da4c8dbe0b0779973461987b4abc",
+      "title": "发送前拒绝后的两条路径",
+      "sourceDigest": "sha256:47314734b0e13f39034db66a6eefebef3665630017d0fef5fba43e6649f7bec9",
       "status": "pass",
-      "width": 705,
-      "height": 651,
-      "visibleTextNodes": 11,
+      "width": 665,
+      "height": 196,
+      "visibleTextNodes": 10,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 689,
-        "height": 635
+        "width": 649,
+        "height": 180
+      }
+    },
+    {
+      "file": "maps/06-implementation-delivery-review/state-and-recovery.md",
+      "diagram": 2,
+      "title": "原信封的换代请求停在哪里",
+      "sourceDigest": "sha256:b803139fb7d04355db20a652ecb7b889b9a47dc2427eab1c4f02b292510076ac",
+      "status": "pass",
+      "width": 493,
+      "height": 327,
+      "visibleTextNodes": 9,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 477,
+        "height": 311
+      }
+    },
+    {
+      "file": "maps/06-implementation-delivery-review/state-and-recovery.md",
+      "diagram": 3,
+      "title": "实现目标的投递阶段",
+      "sourceDigest": "sha256:522dbd74b81456198c9cb9045569db7b08f7e2a3e3461c715241e2e9769dadca",
+      "status": "pass",
+      "width": 555,
+      "height": 372,
+      "visibleTextNodes": 14,
+      "bounds": {
+        "x": 26,
+        "y": 8,
+        "width": 539,
+        "height": 356
       }
     },
     {
       "file": "maps/07-review-rework-completion/callback-trust-and-review.md",
       "diagram": 1,
-      "title": "回调展示中的不可信数据边界",
-      "sourceDigest": "sha256:9071421c0909f9acdc644521991b2b8f6be6439a523f50c7174ba467d30d7446",
+      "title": "工作会话和控制会话证明不同事实",
+      "sourceDigest": "sha256:db017a976fd47e4fe6748a437f817873851855c1eecba4d114d3193053055157",
       "status": "pass",
-      "width": 301,
-      "height": 948,
-      "visibleTextNodes": 11,
+      "width": 357,
+      "height": 327,
+      "visibleTextNodes": 7,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 285,
-        "height": 932
+        "width": 341,
+        "height": 311
       }
     },
     {
       "file": "maps/07-review-rework-completion/callback-trust-and-review.md",
       "diagram": 2,
-      "title": "回调状态的派生优先级",
-      "sourceDigest": "sha256:2801470cb316874d7a3a5d8f65d5bfcac4a16c50c9ad2ac5465f8fa7fdf39eb6",
+      "title": "选择可以证明工作完成的会话",
+      "sourceDigest": "sha256:905a01842b29927770cdb02207d08b9e52073b304b925fcbf697f5f4872e97e2",
       "status": "pass",
-      "width": 863,
-      "height": 1224,
-      "visibleTextNodes": 13,
+      "width": 811,
+      "height": 493,
+      "visibleTextNodes": 16,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 847,
-        "height": 1208
-      }
-    },
-    {
-      "file": "maps/07-review-rework-completion/callback-trust-and-review.md",
-      "diagram": 3,
-      "title": "只读评审检查的入口与停止点",
-      "sourceDigest": "sha256:b850eb185b2c02bf7a05db53a532c1043d6acd774cea4ebd2d283c33db8ec6c6",
-      "status": "pass",
-      "width": 669,
-      "height": 1349,
-      "visibleTextNodes": 14,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 653,
-        "height": 1333
+        "width": 795,
+        "height": 477
       }
     },
     {
       "file": "maps/07-review-rework-completion/file-dependencies.md",
       "diagram": 1,
-      "title": "评审与归档的精选直接导入",
-      "sourceDigest": "sha256:6eed5f64763f29eba3adbf3a84f2d941411b943cda1c240fca013043015bebc3",
+      "title": "报告与收尾分别依赖什么",
+      "sourceDigest": "sha256:7dcedfacdb9ca0507fdf7b98ffbac42848fc629249d6d48884e697889034245a",
       "status": "pass",
-      "width": 946,
-      "height": 327,
-      "visibleTextNodes": 13,
+      "width": 1735,
+      "height": 499,
+      "visibleTextNodes": 15,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 930,
-        "height": 311
+        "width": 1719,
+        "height": 483
       }
     },
     {
       "file": "maps/07-review-rework-completion/README.md",
       "diagram": 1,
-      "title": "结果成为评审输入的真实边界",
-      "sourceDigest": "sha256:f0ce7eb1071f57590a89464fa0cfac441d817c4e75fe59b53a8432a370e8fa52",
+      "title": "窗口说做完了，谁来决定接受",
+      "sourceDigest": "sha256:319529db95e3e0220cb2ddf5316a65f4b56029f2d220dfe5285ea5dd9f9db290",
       "status": "pass",
-      "width": 596,
-      "height": 835,
-      "visibleTextNodes": 11,
+      "width": 671,
+      "height": 578,
+      "visibleTextNodes": 16,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 580,
-        "height": 819
+        "width": 655,
+        "height": 562
       }
     },
     {
       "file": "maps/07-review-rework-completion/runtime-call-flow.md",
       "diagram": 1,
-      "title": "同一结果的评审与恢复路径",
-      "sourceDigest": "sha256:e150a26a33b6b9b8380d43110e8c5e1bb3485db2709174bb16e0e4363622ec3e",
+      "title": "从报告构造控制窗口回调",
+      "sourceDigest": "sha256:159396dcb233a0ad50f25c7bb2dd9c6dcc2867a77537c8c0ac34abeb024b4f1e",
       "status": "pass",
-      "width": 1023,
-      "height": 397,
-      "visibleTextNodes": 14,
+      "width": 348,
+      "height": 327,
+      "visibleTextNodes": 7,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1007,
-        "height": 381
+        "width": 332,
+        "height": 311
       }
     },
     {
       "file": "maps/07-review-rework-completion/state-and-recovery.md",
       "diagram": 1,
-      "title": "终态事务的前向恢复",
-      "sourceDigest": "sha256:0b41f63d637a21fc170bdb9befd1c14a843b8add037da776e2a06dfdfd6d17d2",
+      "title": "完成、取消和续接的持久边界",
+      "sourceDigest": "sha256:00eb6f0e548bcae29fe59246f32ea85dd4dd536f9b54f1730d0f97ae65ecda1c",
       "status": "pass",
-      "width": 524,
-      "height": 1517,
-      "visibleTextNodes": 18,
+      "width": 736,
+      "height": 327,
+      "visibleTextNodes": 13,
+      "bounds": {
+        "x": 70,
+        "y": 8,
+        "width": 720,
+        "height": 311
+      }
+    },
+    {
+      "file": "maps/07-review-rework-completion/state-and-recovery.md",
+      "diagram": 2,
+      "title": "一次实现评审可以留下哪些持久状态",
+      "sourceDigest": "sha256:da96f15a69711410ca73392fd8799e5377eec701b32af5916cff4553aaf3c46d",
+      "status": "pass",
+      "width": 617,
+      "height": 265,
+      "visibleTextNodes": 13,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 508,
-        "height": 1501
+        "width": 601,
+        "height": 249
       }
     },
     {
       "file": "maps/08-real-environment-testing/file-dependencies.md",
       "diagram": 1,
-      "title": "测试合同的精选直接导入",
-      "sourceDigest": "sha256:b2b99afb3c7d0665baa84afa4ae8397786f0ec1695eb09705d4d4b3708d20c41",
+      "title": "工作集的三个读者",
+      "sourceDigest": "sha256:eedab4c4346fd55de20788dc503f1c0877986e105e2c3895fd902cc49820d269",
       "status": "pass",
-      "width": 738,
-      "height": 327,
-      "visibleTextNodes": 11,
+      "width": 830,
+      "height": 542,
+      "visibleTextNodes": 12,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 722,
-        "height": 311
+        "width": 814,
+        "height": 526
       }
     },
     {
       "file": "maps/08-real-environment-testing/README.md",
       "diagram": 1,
-      "title": "冻结测试合同到独立评审",
-      "sourceDigest": "sha256:887b0ffa3fcda65adaed4ac83b46715112b82e74bc916022b5689a413424468d",
+      "title": "一次尝试怎样确定工作集",
+      "sourceDigest": "sha256:3fafdd58438941b8cca5832581932330a25c5e6497e0be63b65ea2153345da8b",
       "status": "pass",
-      "width": 301,
-      "height": 931,
-      "visibleTextNodes": 11,
+      "width": 528,
+      "height": 638,
+      "visibleTextNodes": 17,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 285,
-        "height": 915
+        "width": 512,
+        "height": 622
       }
     },
     {
       "file": "maps/08-real-environment-testing/runtime-call-flow.md",
       "diagram": 1,
-      "title": "失败分类决定允许动作",
-      "sourceDigest": "sha256:176d8ac9bfa95d214e890a18b11b6c2e589effb6897d3a442660094fb6ac9475",
+      "title": "测试决定如何使用全合同结论",
+      "sourceDigest": "sha256:ba73beccb8e0db150956f217e3d6532d284b511847eb070abac684f8f8240654",
       "status": "pass",
-      "width": 1488,
-      "height": 450,
-      "visibleTextNodes": 16,
+      "width": 323,
+      "height": 327,
+      "visibleTextNodes": 7,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1472,
-        "height": 434
+        "width": 307,
+        "height": 311
+      }
+    },
+    {
+      "file": "maps/08-real-environment-testing/runtime-call-flow.md",
+      "diagram": 2,
+      "title": "全部步骤通过后，完成记录与剩余次数如何影响选项",
+      "sourceDigest": "sha256:1cdb836f7f2811134ebb65599e69d3b4edaf2fbe513ce7455b0e3962a09760b4",
+      "status": "pass",
+      "width": 700,
+      "height": 344,
+      "visibleTextNodes": 12,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 684,
+        "height": 328
+      }
+    },
+    {
+      "file": "maps/08-real-environment-testing/step-working-set.md",
+      "diagram": 1,
+      "title": "有效通过、失败和未决的来源",
+      "sourceDigest": "sha256:e236ad751277fcac7fa86fcf6c7ceb512646cb1c3b05afe4a2766a762f87a87a",
+      "status": "pass",
+      "width": 304,
+      "height": 327,
+      "visibleTextNodes": 7,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 288,
+        "height": 311
+      }
+    },
+    {
+      "file": "maps/08-real-environment-testing/step-working-set.md",
+      "diagram": 2,
+      "title": "缺陷升级怎样生成后继复测",
+      "sourceDigest": "sha256:1a81cd70fccea535d807007cf6331d631e916b0261672a502bf5fbfc026f4634",
+      "status": "pass",
+      "width": 495,
+      "height": 458,
+      "visibleTextNodes": 12,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 479,
+        "height": 442
       }
     },
     {
       "file": "maps/09-public-mcp-host-seams/file-dependencies.md",
       "diagram": 1,
-      "title": "MCP 固定装配与 hook 入口的直接导入",
-      "sourceDigest": "sha256:96a5db4bca5a6ddebd2f1cbadee38dd7c29d4a98ed3ce1b2ce50b3d9ea9aaccf",
+      "title": "端点、宿主与共享端口的引用",
+      "sourceDigest": "sha256:d8dabdd8413ad452e4a146c1a042bd607f568bcebf95dc0547fab2fd7fe0ba1a",
       "status": "pass",
-      "width": 1423,
-      "height": 571,
-      "visibleTextNodes": 25,
+      "width": 1159,
+      "height": 595,
+      "visibleTextNodes": 17,
       "bounds": {
         "x": 8,
-        "y": 15,
-        "width": 1407,
-        "height": 555
+        "y": 8,
+        "width": 1143,
+        "height": 579
       }
     },
     {
       "file": "maps/09-public-mcp-host-seams/host-effect-handshake.md",
       "diagram": 1,
-      "title": "Hook 从宿主事件到工作区观察的准入路径",
-      "sourceDigest": "sha256:303c93a7df4a5947aa9af0aff7b1ad385e7154666a5b94cb514d7d27e50958c1",
+      "title": "会话观察写入哪个工作区",
+      "sourceDigest": "sha256:5915eacee75f9721d8096330121bf6213273648fc9b2ad67c5813c1db952d544",
       "status": "pass",
-      "width": 594,
-      "height": 1193,
-      "visibleTextNodes": 18,
+      "width": 168,
+      "height": 589,
+      "visibleTextNodes": 9,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 578,
-        "height": 1177
-      }
-    },
-    {
-      "file": "maps/09-public-mcp-host-seams/host-effect-handshake.md",
-      "diagram": 2,
-      "title": "Claude 一次投递的发送与落地证据分离",
-      "sourceDigest": "sha256:75e0770ed94951177ff250864641eba13c135f75fd38644eb3369c51f33f3693",
-      "status": "pass",
-      "width": 1059,
-      "height": 983,
-      "visibleTextNodes": 32,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "width": 959,
-        "height": 962
-      }
-    },
-    {
-      "file": "maps/09-public-mcp-host-seams/host-effect-handshake.md",
-      "diagram": 3,
-      "title": "Claude 会话启动与续接的分支边界",
-      "sourceDigest": "sha256:176ac81f4e9a659de45ca1c7510753a5844ae746ec3554840522db24eebb41d7",
-      "status": "pass",
-      "width": 2796,
-      "height": 298,
-      "visibleTextNodes": 20,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 2780,
-        "height": 282
+        "width": 152,
+        "height": 573
       }
     },
     {
       "file": "maps/09-public-mcp-host-seams/project-chats-and-execution-roots.md",
       "diagram": 1,
-      "title": "固定宿主注入纯启动说明端口",
-      "sourceDigest": "sha256:12315c18e0ea303d1955e9a24d822ed1bbe07256ce749456cc026d77040e4739",
+      "title": "项目线程与执行目录",
+      "sourceDigest": "sha256:a91958f83d21a70a9429ec0b23558d0e71fe9baea7195418dde078019ccfeca9",
       "status": "pass",
-      "width": 1710,
-      "height": 242,
-      "visibleTextNodes": 13,
+      "width": 346,
+      "height": 196,
+      "visibleTextNodes": 5,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1694,
-        "height": 226
-      }
-    },
-    {
-      "file": "maps/09-public-mcp-host-seams/project-chats-and-execution-roots.md",
-      "diagram": 2,
-      "title": "Codex角色聊天与产品检出的独立核验",
-      "sourceDigest": "sha256:12f5479a0ec1a2b04436d19b313da622ad9c6ee23f0621cde867af51769d37b6",
-      "status": "pass",
-      "width": 844,
-      "height": 1044,
-      "visibleTextNodes": 21,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 828,
-        "height": 1028
+        "width": 330,
+        "height": 180
       }
     },
     {
       "file": "maps/09-public-mcp-host-seams/README.md",
       "diagram": 1,
-      "title": "公共协议与两个宿主的责任边界",
-      "sourceDigest": "sha256:37e40ec2fb98e3b889ca5d1388bea50c5e8c7b8d777bc3f67f6a414bbeba5a96",
+      "title": "同一项任务通过哪三条路线送达",
+      "sourceDigest": "sha256:be108196673c7e575444f9b75cc63cc2e0a635d113fdd2f567bcfd6f83a3c270",
       "status": "pass",
-      "width": 3239,
-      "height": 403,
-      "visibleTextNodes": 22,
+      "width": 554,
+      "height": 769,
+      "visibleTextNodes": 16,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 3223,
-        "height": 387
+        "width": 538,
+        "height": 753
       }
     },
     {
       "file": "maps/09-public-mcp-host-seams/runtime-call-flow.md",
       "diagram": 1,
-      "title": "公共 MCP 从注册到请求结果的真实调用",
-      "sourceDigest": "sha256:4d5e36dbb53566e629a2efc3bda9e3cf8565fbb68b8deebbd78ae1f1f5b6f5e6",
+      "title": "启动列出工具与调用授权",
+      "sourceDigest": "sha256:634e43edcc44b4928217712c3b995c130e31581e8bc2be339816076ea00a0b0a",
       "status": "pass",
-      "width": 1258,
-      "height": 1088,
-      "visibleTextNodes": 37,
+      "width": 314,
+      "height": 327,
+      "visibleTextNodes": 7,
       "bounds": {
-        "x": 0,
-        "y": 0,
-        "width": 1158,
-        "height": 1067
+        "x": 8,
+        "y": 8,
+        "width": 298,
+        "height": 311
+      }
+    },
+    {
+      "file": "maps/09-public-mcp-host-seams/window-transports.md",
+      "diagram": 1,
+      "title": "窗格与桌面怎样执行继续动作",
+      "sourceDigest": "sha256:591179e0f624560d3cceaf1d95b03f8f7645be7cf198298bb782bbaaeee60374",
+      "status": "pass",
+      "width": 355,
+      "height": 327,
+      "visibleTextNodes": 9,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 339,
+        "height": 311
+      }
+    },
+    {
+      "file": "maps/10-end-to-end-business-flow/file-dependencies.md",
+      "diagram": 1,
+      "title": "快速需求直接复用的工具",
+      "sourceDigest": "sha256:10e5f63af37ac2b2dc65dc72395608c7090e291564bcd3d6f7fbd19e10c498c9",
+      "status": "pass",
+      "width": 1224,
+      "height": 368,
+      "visibleTextNodes": 12,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 1208,
+        "height": 352
+      }
+    },
+    {
+      "file": "maps/10-end-to-end-business-flow/quick-and-follow-up.md",
+      "diagram": 1,
+      "title": "接受之后可以紧接哪一步",
+      "sourceDigest": "sha256:794a41bf4fa3a2e8865e0e4af8e7582ade0e895bc0b6e29f4c704b96347bf85a",
+      "status": "pass",
+      "width": 709,
+      "height": 196,
+      "visibleTextNodes": 9,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 693,
+        "height": 180
       }
     },
     {
       "file": "maps/10-end-to-end-business-flow/README.md",
       "diagram": 1,
-      "title": "用户与四类窗口的成功主线",
-      "sourceDigest": "sha256:5ace55a24fe96b489792e33d5f3fa94d4d48092c1a583283f2bf8b9ee0af8224",
+      "title": "把两个要求变成可分别评审的任务",
+      "sourceDigest": "sha256:a9fa89ff72af869dbafdf3d3bfe7b362adcb5c8dc63e588db28d11b418159f92",
       "status": "pass",
-      "width": 457,
-      "height": 2168,
-      "visibleTextNodes": 26,
+      "width": 849,
+      "height": 467,
+      "visibleTextNodes": 15,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 749,
+        "height": 446
+      }
+    },
+    {
+      "file": "maps/10-end-to-end-business-flow/README.md",
+      "diagram": 2,
+      "title": "发送、落地和接受分别发生在何时",
+      "sourceDigest": "sha256:d7f6d376cd4d6dbe89ed2f4fd51217696e8d25057b9e4db0b29dc78a852848e4",
+      "status": "pass",
+      "width": 849,
+      "height": 683,
+      "visibleTextNodes": 18,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 749,
+        "height": 662
+      }
+    },
+    {
+      "file": "maps/10-end-to-end-business-flow/README.md",
+      "diagram": 3,
+      "title": "两个实现都已接受后怎样完成整项工作",
+      "sourceDigest": "sha256:ec8350adb0c333bee9b6dfb24ab4f89c34045862f52349315c72c8d671f981ab",
+      "status": "pass",
+      "width": 664,
+      "height": 515,
+      "visibleTextNodes": 13,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 564,
+        "height": 494
+      }
+    },
+    {
+      "file": "maps/10-end-to-end-business-flow/review-evidence.md",
+      "diagram": 1,
+      "title": "怎样读场景证据",
+      "sourceDigest": "sha256:37da4087d9313f76f57e55cbee1a1f6b9e7e60a869d60ce117c0fb3c5b3b19ba",
+      "status": "pass",
+      "width": 184,
+      "height": 327,
+      "visibleTextNodes": 5,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 441,
-        "height": 2152
+        "width": 168,
+        "height": 311
+      }
+    },
+    {
+      "file": "maps/10-end-to-end-business-flow/runtime-call-flow.md",
+      "diagram": 1,
+      "title": "快速需求的四步调用",
+      "sourceDigest": "sha256:9c0373015b1d475a1a4a4db4842d7fd3a490bbcd87a5c3656a2efb55c294fc10",
+      "status": "pass",
+      "width": 669,
+      "height": 327,
+      "visibleTextNodes": 11,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 653,
+        "height": 311
       }
     },
     {
       "file": "maps/10-end-to-end-business-flow/state-and-recovery.md",
       "diagram": 1,
-      "title": "Demand 终态与续接的持久关系",
-      "sourceDigest": "sha256:27f1a43a26b229bf06f81316864bbc4ff2fe201b27d50c3bbec5e5c137def782",
+      "title": "归档后如何再回到活动状态",
+      "sourceDigest": "sha256:d1239543ed62b229cc3dfd210a909e446a5325aeb7d46cb6a3d32087b06564b4",
       "status": "pass",
-      "width": 917,
-      "height": 791,
-      "visibleTextNodes": 16,
+      "width": 690,
+      "height": 193,
+      "visibleTextNodes": 8,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 901,
-        "height": 775
+        "width": 674,
+        "height": 177
       }
     },
     {
       "file": "maps/11-kernel/file-dependencies.md",
       "diagram": 1,
-      "title": "内核：两种外壳与证据机制的静态依赖",
-      "sourceDigest": "sha256:ea503288c0655e77ca2fa17889eb850034afb26765b5acc390660eccedf6f68e",
+      "title": "外壳与作用域导入",
+      "sourceDigest": "sha256:8e45989e3a57928fc66c295e557f6bae556959166b4586ecff1365891c92fe6f",
       "status": "pass",
-      "width": 1661,
-      "height": 798,
-      "visibleTextNodes": 30,
+      "width": 960,
+      "height": 887,
+      "visibleTextNodes": 17,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1645,
-        "height": 782
+        "width": 944,
+        "height": 871
       }
     },
     {
       "file": "maps/11-kernel/hook-history.md",
       "diagram": 1,
-      "title": "写入：旧记录就地重放，新记录进入分片",
-      "sourceDigest": "sha256:bf530dbb5d5098e4b860c68c106ece020ed8680090456d99a7df939e3f8aca6b",
+      "title": "观察历史如何写入和读取",
+      "sourceDigest": "sha256:21a1d8b14f27381c6aac69e338d28fd280308f618cc014c9be7eddea5e883a10",
       "status": "pass",
-      "width": 572,
-      "height": 677,
-      "visibleTextNodes": 13,
+      "width": 304,
+      "height": 327,
+      "visibleTextNodes": 8,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 556,
-        "height": 661
-      }
-    },
-    {
-      "file": "maps/11-kernel/hook-history.md",
-      "diagram": 2,
-      "title": "读取：完整扫描与有限返回分开",
-      "sourceDigest": "sha256:b62d81215f2ee2f33750b9e71e65ee90cd461417b9748ec311742df10dd8191c",
-      "status": "pass",
-      "width": 609,
-      "height": 896,
-      "visibleTextNodes": 15,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 593,
-        "height": 880
+        "width": 288,
+        "height": 311
       }
     },
     {
       "file": "maps/11-kernel/privacy-boundary.md",
       "diagram": 1,
-      "title": "扫描视图与原始位置：不改写被审阅文本",
-      "sourceDigest": "sha256:26c1c1439e091a3b642cc038f96eceedb2b02b969583cbd0cadde031bc116ee3",
+      "title": "凭证扫描怎样保留原文位置",
+      "sourceDigest": "sha256:e18bc63836134e7526974d138f7678849da47aa506b29cfb983a26e01d75487e",
       "status": "pass",
-      "width": 649,
-      "height": 878,
-      "visibleTextNodes": 16,
+      "width": 315,
+      "height": 327,
+      "visibleTextNodes": 7,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 633,
-        "height": 862
-      }
-    },
-    {
-      "file": "maps/11-kernel/privacy-boundary.md",
-      "diagram": 2,
-      "title": "绝对路径白名单：词法包含关系与格式分支",
-      "sourceDigest": "sha256:48323ecc4c044ed6d32d51f25eef092fa7e7b3033a97ac1c33fb45f909b83785",
-      "status": "pass",
-      "width": 689,
-      "height": 677,
-      "visibleTextNodes": 15,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 673,
-        "height": 661
+        "width": 299,
+        "height": 311
       }
     },
     {
       "file": "maps/11-kernel/README.md",
       "diagram": 1,
-      "title": "公共命令的实际调用边界",
-      "sourceDigest": "sha256:8561c6c3b16e38438bd8953abed9e858d12c751c79094626f8dcf4500a86eb58",
+      "title": "同一条命令怎样避免误写或重复执行",
+      "sourceDigest": "sha256:1effac3a932bfc5f3c55dfeb16e4837129e5c3735c747cc1efce99503755dc9c",
       "status": "pass",
-      "width": 772,
-      "height": 808,
-      "visibleTextNodes": 15,
+      "width": 959,
+      "height": 608,
+      "visibleTextNodes": 14,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 756,
-        "height": 792
+        "width": 943,
+        "height": 592
       }
     },
     {
       "file": "maps/11-kernel/runtime-call-flow.md",
       "diagram": 1,
-      "title": "追加形状：稳定身份交给真正提交者",
-      "sourceDigest": "sha256:df9aea0dbad5069014e859777697b896cbb988042692bc4d3c4b13ba5fb52c59",
+      "title": "异常怎样变成可返回的字段",
+      "sourceDigest": "sha256:2debeeea655b56e61ddcd1117689eba277f1236d25cf1a78f37e4c404c98bf30",
       "status": "pass",
-      "width": 299,
-      "height": 808,
-      "visibleTextNodes": 11,
+      "width": 191,
+      "height": 458,
+      "visibleTextNodes": 7,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 283,
-        "height": 792
-      }
-    },
-    {
-      "file": "maps/11-kernel/runtime-call-flow.md",
-      "diagram": 2,
-      "title": "效果形状：模式准入与计划重算",
-      "sourceDigest": "sha256:5411871c173341c5bdabddacc629517d79d6c55929f86b5eb61035590b8ea644",
-      "status": "pass",
-      "width": 740,
-      "height": 677,
-      "visibleTextNodes": 15,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 724,
-        "height": 661
+        "width": 175,
+        "height": 442
       }
     },
     {
       "file": "maps/11-kernel/workspace-operation-scope.md",
       "diagram": 1,
-      "title": "普通写者先获许可，读调用与维护分别分流",
-      "sourceDigest": "sha256:319f293c5632b035dcb411b0542c5b5abd04d9e6bdf9a6f7318295d820b03be3",
+      "title": "嵌套范围和维护保留",
+      "sourceDigest": "sha256:309731b07c4be9bc56e02fd08de98e0257e8be1268d17a539ecf44c043e0c882",
       "status": "pass",
-      "width": 938,
-      "height": 1500,
-      "visibleTextNodes": 25,
+      "width": 479,
+      "height": 327,
+      "visibleTextNodes": 9,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 922,
-        "height": 1484
-      }
-    },
-    {
-      "file": "maps/11-kernel/workspace-operation-scope.md",
-      "diagram": 2,
-      "title": "嵌套调用：借用有效能力，不升格也不越根",
-      "sourceDigest": "sha256:78cfff16166b04fed530fc1bc8d0492beb1a2345b5833889f8efef7c1b515687",
-      "status": "pass",
-      "width": 633,
-      "height": 878,
-      "visibleTextNodes": 13,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 617,
-        "height": 862
+        "width": 463,
+        "height": 311
       }
     },
     {
       "file": "maps/12-endpoint/execution-roots.md",
       "diagram": 1,
-      "title": "从SessionStart到已核实的产品检出",
-      "sourceDigest": "sha256:134dd4f03d9ec763bb15a83240999e64e868771e8459622174ec33a16be8a80e",
+      "title": "会话开始与检出准入分两步",
+      "sourceDigest": "sha256:e36e317ee2f2a3c18b98d5958bc494d2ce9222641b137b966b1453bea3b68f57",
       "status": "pass",
-      "width": 628,
-      "height": 1464,
-      "visibleTextNodes": 22,
+      "width": 175,
+      "height": 458,
+      "visibleTextNodes": 7,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 612,
-        "height": 1448
+        "width": 159,
+        "height": 442
       }
     },
     {
       "file": "maps/12-endpoint/file-dependencies.md",
       "diagram": 1,
-      "title": "端点：命令、决定与私有记录的静态依赖",
-      "sourceDigest": "sha256:91c5af891da468c96b1060cd96be7685a96acfcd344100ee42d35ded3012497d",
+      "title": "绑定写者与窗口判断的导入",
+      "sourceDigest": "sha256:7dc19dae6dff7e360456eab101eedaa875d4bb6f852e3e59792a40966213ac7e",
       "status": "pass",
-      "width": 1048,
-      "height": 937,
-      "visibleTextNodes": 24,
+      "width": 1509,
+      "height": 351,
+      "visibleTextNodes": 15,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1032,
-        "height": 921
+        "width": 1493,
+        "height": 335
       }
     },
     {
       "file": "maps/12-endpoint/README.md",
       "diagram": 1,
-      "title": "一次绑定调用：身份事实、决定、提交与投影",
-      "sourceDigest": "sha256:43a73c9faf6a3d7bcbe9f12c9fa04bd04077621b864a4a33483116e1bf61ef8f",
+      "title": "查看、登记、移位和释放分别改变什么",
+      "sourceDigest": "sha256:eb82cd92d61406f9dc5ae4649407bc23b55754c40ea8cd674d02a7b6080f1908",
       "status": "pass",
-      "width": 538,
-      "height": 843,
-      "visibleTextNodes": 13,
+      "width": 639,
+      "height": 638,
+      "visibleTextNodes": 20,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 522,
-        "height": 827
+        "width": 623,
+        "height": 622
+      }
+    },
+    {
+      "file": "maps/12-endpoint/README.md",
+      "diagram": 2,
+      "title": "变更操作如何分流到声明和绑定",
+      "sourceDigest": "sha256:6c6ea754e2f308de6e4f10056370e072ed99817e47935d81a76cba8ec80ab714",
+      "status": "pass",
+      "width": 952,
+      "height": 477,
+      "visibleTextNodes": 14,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 936,
+        "height": 461
       }
     },
     {
       "file": "maps/12-endpoint/runtime-call-flow.md",
       "diagram": 1,
-      "title": "登记、换代、迁移的运行分支",
-      "sourceDigest": "sha256:5bb02555ca1c68e6aef8262c502058a09e2bbb4d49c8897510ed47e31b0e510b",
+      "title": "为什么锁外读到空闲仍会被拒",
+      "sourceDigest": "sha256:0db83a64ac020fdebf1f71a0f99a321d0e88942902d935801ea7cf54e9c1f097",
       "status": "pass",
-      "width": 943,
-      "height": 878,
-      "visibleTextNodes": 17,
+      "width": 843,
+      "height": 419,
+      "visibleTextNodes": 13,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 927,
-        "height": 862
+        "width": 827,
+        "height": 403
       }
     },
     {
-      "file": "maps/12-endpoint/runtime-call-flow.md",
-      "diagram": 2,
-      "title": "关闭与工作声明释放分支",
-      "sourceDigest": "sha256:1d7f4f50b32112a5d382d67535d3cb1e1cc753f216d7d4e31417797a66c0acfa",
+      "file": "maps/12-endpoint/window-judgment.md",
+      "diagram": 1,
+      "title": "先识别窗口状态，再决定能否继续",
+      "sourceDigest": "sha256:5c3b3a2102212eabaf70882d6c7c20f8386f0f83ab1ee65710c7848bfaef87db",
       "status": "pass",
-      "width": 622,
-      "height": 765,
-      "visibleTextNodes": 16,
+      "width": 326,
+      "height": 327,
+      "visibleTextNodes": 7,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 606,
-        "height": 749
+        "width": 310,
+        "height": 311
       }
     },
     {
       "file": "maps/13-requirement/file-dependencies.md",
       "diagram": 1,
-      "title": "需求包：发布、看板与Ledger的静态依赖",
-      "sourceDigest": "sha256:cbc947af53175b3150fc8f06b91e306b69f46689e49fcd495ffe54ad1dad5f9d",
+      "title": "需求切片到记录发布器",
+      "sourceDigest": "sha256:dcb2dae582c992be581f94946633adebf0b38df96546071e4ac4314682d31a8b",
       "status": "pass",
-      "width": 1597,
-      "height": 760,
-      "visibleTextNodes": 27,
+      "width": 965,
+      "height": 529,
+      "visibleTextNodes": 13,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1581,
-        "height": 744
+        "width": 949,
+        "height": 513
       }
     },
     {
       "file": "maps/13-requirement/privacy-preview.md",
       "diagram": 1,
-      "title": "需求文本的隐私准入与独立披露判定",
-      "sourceDigest": "sha256:def24023d4d5fcbbf9fe6ae13875523e15b7b7e118d8e2dae749d1f03aa311fa",
+      "title": "确认页何时可以展示正文",
+      "sourceDigest": "sha256:f78caf5f66231afd57654cf7286189ba12e46b5ed484b34f46ac83e475efc6e7",
       "status": "pass",
-      "width": 698,
-      "height": 1097,
-      "visibleTextNodes": 17,
+      "width": 676,
+      "height": 196,
+      "visibleTextNodes": 9,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 682,
-        "height": 1081
+        "width": 660,
+        "height": 180
       }
     },
     {
       "file": "maps/13-requirement/README.md",
       "diagram": 1,
-      "title": "发布纵切：可确认内容到不可变交接物",
-      "sourceDigest": "sha256:407987b4add1358756f2869f1fec6a3873c244266b6e9a5a5c925fcdf378fde2",
+      "title": "需求原文不能改，看板为什么能更新",
+      "sourceDigest": "sha256:496414358c0ff39e17a4e91388dfc6b94d70f578ade791d0ccaeaa3d17120ae0",
       "status": "pass",
-      "width": 305,
-      "height": 1228,
+      "width": 1010,
+      "height": 316,
       "visibleTextNodes": 15,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 289,
-        "height": 1212
+        "width": 994,
+        "height": 300
+      }
+    },
+    {
+      "file": "maps/13-requirement/README.md",
+      "diagram": 2,
+      "title": "同一包的认领状态如何变化",
+      "sourceDigest": "sha256:94471770eb09ab5f734bc6363dd2b78b0c46b296a3ff9a70d5ba28f18714773f",
+      "status": "pass",
+      "width": 804,
+      "height": 193,
+      "visibleTextNodes": 12,
+      "bounds": {
+        "x": 8,
+        "y": 12,
+        "width": 788,
+        "height": 177
       }
     },
     {
       "file": "maps/13-requirement/runtime-call-flow.md",
       "diagram": 1,
-      "title": "需求板的耐久状态转换",
-      "sourceDigest": "sha256:8691750b4a05571547f08025fefcd3b9689ed9d24d62e52688d9492c28739962",
+      "title": "新记录怎样进入账本",
+      "sourceDigest": "sha256:1e44e17cb8652906fd2dc56e2c1234c324b33c7364da95c40f02aa5d8ffcbe55",
       "status": "pass",
-      "width": 906,
-      "height": 659,
-      "visibleTextNodes": 15,
+      "width": 168,
+      "height": 458,
+      "visibleTextNodes": 7,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 890,
-        "height": 643
-      }
-    },
-    {
-      "file": "maps/13-requirement/runtime-call-flow.md",
-      "diagram": 2,
-      "title": "Ledger实际发布调用与故障停止点",
-      "sourceDigest": "sha256:f58f2164778b83c085decb52955a10d915692ae4387a0b760adc64ed9a69abd1",
-      "status": "pass",
-      "width": 303,
-      "height": 1140,
-      "visibleTextNodes": 15,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 287,
-        "height": 1124
-      }
-    },
-    {
-      "file": "maps/13-requirement/runtime-call-flow.md",
-      "diagram": 3,
-      "title": "recover：由真实残留决定继续或等待",
-      "sourceDigest": "sha256:368fdbc10108eb6e92845ca40fedcdee6c52228bf91c07705e67aeb36e27d1d0",
-      "status": "pass",
-      "width": 845,
-      "height": 712,
-      "visibleTextNodes": 14,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 829,
-        "height": 696
+        "width": 152,
+        "height": 442
       }
     },
     {
       "file": "maps/14-evidence/file-dependencies.md",
       "diagram": 1,
-      "title": "证据：捕获、发布与读取的静态依赖",
-      "sourceDigest": "sha256:d0aad21d1505530e4d96cee10968a27a80b5f44bf0d59ea0fe41ba6182723a58",
+      "title": "捕获、事务和结算的依赖",
+      "sourceDigest": "sha256:72ba052f44d5de3bf9af9d4181afbb2864248ac063c05a1b4b972c27f1d722f2",
       "status": "pass",
-      "width": 2106,
-      "height": 750,
-      "visibleTextNodes": 30,
+      "width": 726,
+      "height": 547,
+      "visibleTextNodes": 10,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 2090,
-        "height": 734
+        "width": 710,
+        "height": 531
       }
     },
     {
       "file": "maps/14-evidence/privacy-and-source-consistency.md",
       "diagram": 1,
-      "title": "内容门：可解码文本、opaque 与凭证分别判断",
-      "sourceDigest": "sha256:92c3393a0d277b3e40827ce5eca041782235bfef34e2f3e0ddb0380eeb26cd13",
+      "title": "确认能解除哪些内容阻塞",
+      "sourceDigest": "sha256:0da89d623e8f502b86f37749ea244bcf8025235c1d0e576cbaa416e58a42b6aa",
       "status": "pass",
-      "width": 688,
-      "height": 703,
-      "visibleTextNodes": 15,
+      "width": 480,
+      "height": 196,
+      "visibleTextNodes": 7,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 672,
-        "height": 687
-      }
-    },
-    {
-      "file": "maps/14-evidence/privacy-and-source-consistency.md",
-      "diagram": 2,
-      "title": "捕获到应用：各阶段分别绑定来源与摘要",
-      "sourceDigest": "sha256:9128d3bbdf0772c961ae6eda6b59ebed853425a10ddafbd7a89d64763141fd85",
-      "status": "pass",
-      "width": 910,
-      "height": 966,
-      "visibleTextNodes": 19,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 894,
-        "height": 950
+        "width": 464,
+        "height": 180
       }
     },
     {
       "file": "maps/14-evidence/README.md",
       "diagram": 1,
-      "title": "捕获主线：选择、零写观察、内容门、发布",
-      "sourceDigest": "sha256:0c5c6098e115d25cae8f319f12f7a7d0a4af1f65d9a8bd9476f0bf34e7caef31",
+      "title": "评审时怎样找到当时那份证据",
+      "sourceDigest": "sha256:b7f54bdfeb037e1ae2082b3a8d824e326cf73c14fd6ab3dc91e619a8a68fb038",
       "status": "pass",
-      "width": 896,
-      "height": 843,
-      "visibleTextNodes": 17,
+      "width": 440,
+      "height": 769,
+      "visibleTextNodes": 14,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 880,
-        "height": 827
+        "width": 424,
+        "height": 753
       }
     },
     {
       "file": "maps/14-evidence/runtime-call-flow.md",
       "diagram": 1,
-      "title": "真实发布调用：Event是不可逆边界",
-      "sourceDigest": "sha256:c637e38f9ce3279b174d96c9f89539a4c84293d1e4688e69235118df1f84c7ee",
+      "title": "中断之后，是补齐证据还是清理旧计划",
+      "sourceDigest": "sha256:e5fe268dc520104dc730589f1c501e66e713e3b32938eff29143f141ec9c4260",
       "status": "pass",
-      "width": 298,
-      "height": 1027,
-      "visibleTextNodes": 13,
+      "width": 787,
+      "height": 851,
+      "visibleTextNodes": 17,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 282,
-        "height": 1011
-      }
-    },
-    {
-      "file": "maps/14-evidence/runtime-call-flow.md",
-      "diagram": 2,
-      "title": "恢复分支：日志、commit与物理清单",
-      "sourceDigest": "sha256:31de00055108e3a644b626e25c0b5e3cce20d64645e56457a85fe7c5fb392a7f",
-      "status": "pass",
-      "width": 1002,
-      "height": 1009,
-      "visibleTextNodes": 21,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 986,
-        "height": 993
-      }
-    },
-    {
-      "file": "maps/14-evidence/runtime-call-flow.md",
-      "diagram": 3,
-      "title": "读取深度：元数据、成员、完整树",
-      "sourceDigest": "sha256:430eb4edca452b6538d92528dc0a0af41413dfe02b8578529e903e6d7ebf412e",
-      "status": "pass",
-      "width": 826,
-      "height": 415,
-      "visibleTextNodes": 9,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 810,
-        "height": 399
+        "width": 771,
+        "height": 835
       }
     },
     {
       "file": "maps/15-pod/file-dependencies.md",
       "diagram": 1,
-      "title": "Pod：配置事务、执行回执与短锁的静态依赖",
-      "sourceDigest": "sha256:ea3b3e4011cff0c91dc7a3f7aa87d6380d260e013b62a26786537108b4aef0e4",
+      "title": "配置、窗口和检出各自的依赖",
+      "sourceDigest": "sha256:6e2f2ae3fe329eb99be61ac18ef3cb099f8059452377b3dc3f61d871dbc9427e",
       "status": "pass",
-      "width": 1004,
-      "height": 922,
-      "visibleTextNodes": 22,
+      "width": 1236,
+      "height": 351,
+      "visibleTextNodes": 12,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 988,
-        "height": 906
+        "width": 1220,
+        "height": 335
       }
     },
     {
       "file": "maps/15-pod/README.md",
       "diagram": 1,
-      "title": "Pod创建的真实调用链",
-      "sourceDigest": "sha256:0f4ae14f9e88425711e53ece48d57cca2b417ec9d6e684f4199b9eff5976d46e",
+      "title": "两项工作怎样避免改到同一个检出",
+      "sourceDigest": "sha256:faf96ea9fef46684270b2b78bdb4f9a88962bed6f21b82cc49e922eb4a2ddd77",
       "status": "pass",
-      "width": 303,
-      "height": 1009,
-      "visibleTextNodes": 13,
+      "width": 911,
+      "height": 608,
+      "visibleTextNodes": 14,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 287,
-        "height": 993
+        "width": 895,
+        "height": 592
       }
     },
     {
       "file": "maps/15-pod/runtime-call-flow.md",
       "diagram": 1,
-      "title": "执行环境状态的纯派生",
-      "sourceDigest": "sha256:838f3323d5e89a09acec94b61f2134e71129aa79eef991d8d0111e5c6801cc68",
+      "title": "从关闭意向到移除配置",
+      "sourceDigest": "sha256:b0051ae3f6be0eb16c4ce073a08f0b4b061ba9cb992580121f29ba38d7bd8b81",
       "status": "pass",
-      "width": 1206,
-      "height": 546,
+      "width": 585,
+      "height": 589,
       "visibleTextNodes": 16,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1190,
-        "height": 530
-      }
-    },
-    {
-      "file": "maps/15-pod/runtime-call-flow.md",
-      "diagram": 2,
-      "title": "两段关闭与并发复验",
-      "sourceDigest": "sha256:5b0fdf72f5032ce5e6287ffbbda88f3d8badb152ecc5b2cc64618b45c4e64574",
-      "status": "pass",
-      "width": 628,
-      "height": 860,
-      "visibleTextNodes": 16,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 612,
-        "height": 844
+        "width": 569,
+        "height": 573
       }
     },
     {
       "file": "maps/16-observation/file-dependencies.md",
       "diagram": 1,
-      "title": "Observation：读取、纯判断与独立刷新依赖",
-      "sourceDigest": "sha256:ed669b836b9ed02f5b7e0fd2ee54fa8add3fd2026bb6c55e48a1fbfca5d35ebe",
+      "title": "读工具与共享观察的导入",
+      "sourceDigest": "sha256:f54a38dc4460715bcba204b78f2eb02a4eaa621e009d0d9e43eac3bf0a310279",
       "status": "pass",
-      "width": 1678,
-      "height": 816,
-      "visibleTextNodes": 30,
+      "width": 1496,
+      "height": 333,
+      "visibleTextNodes": 15,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1662,
-        "height": 800
+        "width": 1480,
+        "height": 317
       }
     },
     {
       "file": "maps/16-observation/projection-recovery.md",
       "diagram": 1,
-      "title": "刷新调用：先提交权威，再锁内观察和发布",
-      "sourceDigest": "sha256:4d646105bda6b8843c6c216abd8ab11a4667c0e02d36f9fcf424a6b182f859c3",
+      "title": "状态读取与变更后刷新",
+      "sourceDigest": "sha256:70e70737002d1749e6b63ce30ded347c05abfb6e4c4191b8c1af2c88191852f5",
       "status": "pass",
-      "width": 547,
-      "height": 1097,
-      "visibleTextNodes": 15,
+      "width": 175,
+      "height": 589,
+      "visibleTextNodes": 9,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 531,
-        "height": 1081
-      }
-    },
-    {
-      "file": "maps/16-observation/projection-recovery.md",
-      "diagram": 2,
-      "title": "页面退休与崩溃恢复：不能从缺项推导删除",
-      "sourceDigest": "sha256:3fea712d2fa56abb68d4244885161e01ab8cf2bbe8aa9a1cf059a6fa3d867442",
-      "status": "pass",
-      "width": 775,
-      "height": 546,
-      "visibleTextNodes": 13,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 759,
-        "height": 530
+        "width": 159,
+        "height": 573
       }
     },
     {
       "file": "maps/16-observation/README.md",
       "diagram": 1,
-      "title": "一次观察，多种只读输出",
-      "sourceDigest": "sha256:f0314871a5fc284f0a8d15f5196e9d53ffe28fb7ff2ff884093f9235c8c9086f",
+      "title": "如何知道现在该做什么，哪些事实还无法确认",
+      "sourceDigest": "sha256:f888397e3d8ac7935d00b2b6969be8b444c10b3d06e94ffbd24c822332153837",
       "status": "pass",
-      "width": 623,
-      "height": 1027,
-      "visibleTextNodes": 15,
+      "width": 510,
+      "height": 638,
+      "visibleTextNodes": 16,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 607,
-        "height": 1011
+        "width": 494,
+        "height": 622
       }
     },
     {
       "file": "maps/16-observation/runtime-call-flow.md",
       "diagram": 1,
-      "title": "分域读取：完整性与局部失败",
-      "sourceDigest": "sha256:63eb09244df0ff8a94cca94f18338ca37f0d5683f8f63a143a713854f0364059",
+      "title": "哪些检查共同决定 verify 的结果",
+      "sourceDigest": "sha256:f00a16315d1c51e988d8a17450185b73ae4128a129c3787af1117ab64064f534",
       "status": "pass",
-      "width": 1093,
-      "height": 598,
-      "visibleTextNodes": 16,
+      "width": 455,
+      "height": 327,
+      "visibleTextNodes": 9,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1077,
-        "height": 582
-      }
-    },
-    {
-      "file": "maps/16-observation/runtime-call-flow.md",
-      "diagram": 2,
-      "title": "制品身份分支：服务证据与未验证窗口",
-      "sourceDigest": "sha256:fc59face285b78712c79c16072f4a6141a3964933604eabb12e57495a4159cca",
-      "status": "pass",
-      "width": 1231,
-      "height": 634,
-      "visibleTextNodes": 17,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 1215,
-        "height": 618
+        "width": 439,
+        "height": 311
       }
     },
     {
       "file": "maps/16-observation/runtime-evidence.md",
       "diagram": 1,
-      "title": "三种证据分别流向公开字段",
-      "sourceDigest": "sha256:9315876d396dc32b3d4b1d22866d05118331dd63ccaa746a2e01809390e8e02e",
+      "title": "哪个进程的版本过旧",
+      "sourceDigest": "sha256:df767c151b3db503c0e6cdd22380b6a1b955ce80ddcd984dac8291f98aea2b49",
       "status": "pass",
-      "width": 1888,
-      "height": 415,
-      "visibleTextNodes": 17,
+      "width": 314,
+      "height": 327,
+      "visibleTextNodes": 9,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1872,
-        "height": 399
+        "width": 298,
+        "height": 311
       }
     },
     {
       "file": "maps/17-artifacts-and-contracts/ci-and-model-evidence.md",
       "diagram": 1,
-      "title": "定向模型与 CI 的可重放输入及受限输出",
-      "sourceDigest": "sha256:f113052701ebc9327e95629a864d0f1894e76da90c0ded6ee6531c577ab43f69",
+      "title": "持续集成报告的证明范围",
+      "sourceDigest": "sha256:247077acf5986d5321400dea837608927abdc134c7db38cb0fe741dc93bd740c",
       "status": "pass",
-      "width": 609,
-      "height": 1331,
-      "visibleTextNodes": 21,
+      "width": 413,
+      "height": 327,
+      "visibleTextNodes": 9,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 593,
-        "height": 1315
+        "width": 397,
+        "height": 311
       }
     },
     {
       "file": "maps/17-artifacts-and-contracts/diagnostic-bundles.md",
       "diagram": 1,
-      "title": "明确文件采集与只读观察的实际调用",
-      "sourceDigest": "sha256:c5c23657084db91fa97dd2324d540063309f85d3b9a1ebfa9fcc0b0438fdb41f",
+      "title": "故障包如何生成可分享摘要",
+      "sourceDigest": "sha256:c727852bb9e7d720ab4f621c04a4f7c71149307160e6f24764b28735f0db11f6",
       "status": "pass",
-      "width": 1297,
-      "height": 1060,
-      "visibleTextNodes": 33,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "width": 1197,
-        "height": 1039
-      }
-    },
-    {
-      "file": "maps/17-artifacts-and-contracts/diagnostic-bundles.md",
-      "diagram": 2,
-      "title": "私有故障材料投影成封闭的本地分享摘要",
-      "sourceDigest": "sha256:f3bf91c1dc832a2c989f992ae93301a06943cc332b98d8f3f28fe83c4adf60aa",
-      "status": "pass",
-      "width": 3131,
-      "height": 100,
-      "visibleTextNodes": 13,
+      "width": 623,
+      "height": 196,
+      "visibleTextNodes": 9,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 3115,
-        "height": 84
+        "width": 607,
+        "height": 180
       }
     },
     {
       "file": "maps/17-artifacts-and-contracts/file-dependencies.md",
       "diagram": 1,
-      "title": "制品构建与检查工具的静态文件依赖",
-      "sourceDigest": "sha256:97923bc0526ceb3ef938e7ec5616fa19c5a0903eb407db4ecff3ade032ad23ac",
+      "title": "构建、检查和安装预检的直接导入",
+      "sourceDigest": "sha256:7440f977184f17aed26f1c3cf2a0bcd9ef3bd76abca3f5ad44c2aa71c99a87f4",
       "status": "pass",
-      "width": 1699,
-      "height": 400,
+      "width": 585,
+      "height": 708,
+      "visibleTextNodes": 12,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 569,
+        "height": 692
+      }
+    },
+    {
+      "file": "maps/17-artifacts-and-contracts/installation-and-runtime-identity.md",
+      "diagram": 1,
+      "title": "相同版本目录是否可复用",
+      "sourceDigest": "sha256:e71b7d1e4841f54a097facebc8fd6b04bbc0efd956e2e9b67cbc5b2ca6f5c147",
+      "status": "pass",
+      "width": 140,
+      "height": 196,
+      "visibleTextNodes": 3,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 124,
+        "height": 180
+      }
+    },
+    {
+      "file": "maps/17-artifacts-and-contracts/lab-and-live-tools.md",
+      "diagram": 1,
+      "title": "实验、原生尝试与导入回执",
+      "sourceDigest": "sha256:94dc67a9e7a0a848832eea657c07ace8257555167826596e7bb1045883d2864c",
+      "status": "pass",
+      "width": 659,
+      "height": 196,
+      "visibleTextNodes": 11,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 643,
+        "height": 180
+      }
+    },
+    {
+      "file": "maps/17-artifacts-and-contracts/lab-business-scenarios.md",
+      "diagram": 1,
+      "title": "固定业务实验核对到哪里",
+      "sourceDigest": "sha256:80dca4c56c8049caf4ad5e8373d8ec93f319d8c4c1df6cb623a94a904abf0743",
+      "status": "pass",
+      "width": 779,
+      "height": 596,
       "visibleTextNodes": 17,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1683,
-        "height": 384
-      }
-    },
-    {
-      "file": "maps/17-artifacts-and-contracts/file-dependencies.md",
-      "diagram": 2,
-      "title": "维护命令分发到各自的职责所有者",
-      "sourceDigest": "sha256:40f0a70fa8f7719fbe3fb7c70bc7ce97ad4ccbc2973efcf01d6ee57437cd731e",
-      "status": "pass",
-      "width": 1582,
-      "height": 1576,
-      "visibleTextNodes": 42,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 1566,
-        "height": 1560
-      }
-    },
-    {
-      "file": "maps/17-artifacts-and-contracts/installation-and-runtime-identity.md",
-      "diagram": 1,
-      "title": "安装预检拒绝同版本不同字节",
-      "sourceDigest": "sha256:a1d506c0c946026bee0826ee0a218945cd01828e78ae8bfb83b37088930c3aa9",
-      "status": "pass",
-      "width": 732,
-      "height": 1207,
-      "visibleTextNodes": 18,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 716,
-        "height": 1191
-      }
-    },
-    {
-      "file": "maps/17-artifacts-and-contracts/installation-and-runtime-identity.md",
-      "diagram": 2,
-      "title": "运行进程在变更分派前检查自身制品清单",
-      "sourceDigest": "sha256:7bd1ce11bbb3862106ac4c3dea57be7a4c68f1cab8c9cc9819a70679a83ff644",
-      "status": "pass",
-      "width": 705,
-      "height": 1132,
-      "visibleTextNodes": 13,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 689,
-        "height": 1116
-      }
-    },
-    {
-      "file": "maps/17-artifacts-and-contracts/installation-and-runtime-identity.md",
-      "diagram": 3,
-      "title": "工作区诊断只证明本次新观察进程取得的事实",
-      "sourceDigest": "sha256:4567a47ed65ba99a1848da133a356d1926d0b8dc204ef01f490a52467093e058",
-      "status": "pass",
-      "width": 302,
-      "height": 1044,
-      "visibleTextNodes": 13,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 286,
-        "height": 1028
-      }
-    },
-    {
-      "file": "maps/17-artifacts-and-contracts/lab-and-live-tools.md",
-      "diagram": 1,
-      "title": "可丢弃实验的创建、关闭与精确清理",
-      "sourceDigest": "sha256:b9b94251528c3eba60f8729672e48ca5f364f65486c066a59641560659ccdede",
-      "status": "pass",
-      "width": 1144,
-      "height": 2105,
-      "visibleTextNodes": 28,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 1128,
-        "height": 2089
-      }
-    },
-    {
-      "file": "maps/17-artifacts-and-contracts/lab-and-live-tools.md",
-      "diagram": 2,
-      "title": "行动单不能把导入回执提升为原生验收",
-      "sourceDigest": "sha256:8d8061f472d7dc572f0ec550d0d066f5ea7e69e4ea47227bc9dfbaab2e3a1dc2",
-      "status": "pass",
-      "width": 761,
-      "height": 1569,
-      "visibleTextNodes": 23,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 745,
-        "height": 1553
-      }
-    },
-    {
-      "file": "maps/17-artifacts-and-contracts/lab-business-scenarios.md",
-      "diagram": 1,
-      "title": "固定合成业务实验的真实公共调用与证据边界",
-      "sourceDigest": "sha256:cad05495a8b0c0a282856416a3f2eb46555a68fbb7165e1591b72e2b1695f098",
-      "status": "pass",
-      "width": 449,
-      "height": 1726,
-      "visibleTextNodes": 22,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 433,
-        "height": 1710
-      }
-    },
-    {
-      "file": "maps/17-artifacts-and-contracts/lab-business-scenarios.md",
-      "diagram": 2,
-      "title": "worktree 清理同时保护未知路径和同字节替换",
-      "sourceDigest": "sha256:bfc5a185fa6c33ffb390ee580c971a7f39181f145f8d633ff7d9e1e28720de00",
-      "status": "pass",
-      "width": 782,
-      "height": 1056,
-      "visibleTextNodes": 15,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 766,
-        "height": 1040
+        "width": 763,
+        "height": 580
       }
     },
     {
       "file": "maps/17-artifacts-and-contracts/maintainer-verification.md",
       "diagram": 1,
-      "title": "维护验证从输入快照到证据结算",
-      "sourceDigest": "sha256:7114abe7b5dd8daa2141243d2421bd50f01a0fe4645b34e2ab0ff59b29de164a",
+      "title": "验证回执怎样结算",
+      "sourceDigest": "sha256:b452b71c7399a6ea914d4b226ae7e42050fb20582d8afcdea844f4e77ae39df3",
       "status": "pass",
-      "width": 617,
-      "height": 1722,
-      "visibleTextNodes": 26,
+      "width": 478,
+      "height": 196,
+      "visibleTextNodes": 7,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 601,
-        "height": 1706
+        "width": 462,
+        "height": 180
       }
     },
     {
       "file": "maps/17-artifacts-and-contracts/README.md",
       "diagram": 1,
-      "title": "源码按真实闭包生成双宿主插件与文件清单",
-      "sourceDigest": "sha256:0a3bb61bdeb8a5882d19daea5ee87c227df9f055cb3b936dffd1483fb453b732",
+      "title": "同一份源码怎样交付给两个宿主",
+      "sourceDigest": "sha256:aeb327b4c0fb92efecb8b6bf221307000f5666ba0a701b4bb630ff3db41579e9",
       "status": "pass",
-      "width": 3928,
-      "height": 483,
-      "visibleTextNodes": 30,
+      "width": 740,
+      "height": 447,
+      "visibleTextNodes": 16,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 3912,
-        "height": 467
+        "width": 724,
+        "height": 431
+      }
+    },
+    {
+      "file": "maps/17-artifacts-and-contracts/review-copy.md",
+      "diagram": 1,
+      "title": "受限审阅副本的四个入口",
+      "sourceDigest": "sha256:d9d358277c545a570be277d3c1c27bc1160d1ccab447061ab5d7333ca2929a80",
+      "status": "pass",
+      "width": 632,
+      "height": 196,
+      "visibleTextNodes": 9,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 616,
+        "height": 180
+      }
+    },
+    {
+      "file": "maps/17-artifacts-and-contracts/rounds-and-metrics.md",
+      "diagram": 1,
+      "title": "现场判定与下一步度量",
+      "sourceDigest": "sha256:ea3189e49f2c6c88d0304bcf3e7dd75f48f513deefe9225dd297dcee1be3fbae",
+      "status": "pass",
+      "width": 631,
+      "height": 327,
+      "visibleTextNodes": 13,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 615,
+        "height": 311
+      }
+    },
+    {
+      "file": "maps/17-artifacts-and-contracts/runtime-call-flow.md",
+      "diagram": 1,
+      "title": "怎样判断制品与源码重建一致",
+      "sourceDigest": "sha256:1de64ae84992050e6dcabdb2aa64c9a5f574cdc4932ce457e7e4c24be9f8a95f",
+      "status": "pass",
+      "width": 525,
+      "height": 196,
+      "visibleTextNodes": 7,
+      "bounds": {
+        "x": 8,
+        "y": 8,
+        "width": 509,
+        "height": 180
       }
     },
     {
       "file": "maps/17-artifacts-and-contracts/schema-and-validation.md",
       "diagram": 1,
-      "title": "Schema 严格准入后生成合同并独立核验漂移",
-      "sourceDigest": "sha256:ad6eb4ba4e593fdeb55397164177854853c31f4ff4fb56f45c32d9464cb9f6a8",
+      "title": "一百份 Schema 的生成边界",
+      "sourceDigest": "sha256:48ad594b443671d50861f0c502640a4ec0e42235fd7516b091a649bd0f4f544c",
       "status": "pass",
-      "width": 1288,
-      "height": 1181,
-      "visibleTextNodes": 51,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "width": 1188,
-        "height": 1160
-      }
-    },
-    {
-      "file": "maps/17-artifacts-and-contracts/test-capture-and-receipts.md",
-      "diagram": 1,
-      "title": "测试输入封存与单步骤执行的调用边界",
-      "sourceDigest": "sha256:229296aeba4779cc3fadd8353a73950ed828a50ff617b746d51fc617459ff0ec",
-      "status": "pass",
-      "width": 1268,
-      "height": 1224,
-      "visibleTextNodes": 25,
+      "width": 304,
+      "height": 327,
+      "visibleTextNodes": 7,
       "bounds": {
         "x": 8,
         "y": 8,
-        "width": 1252,
-        "height": 1208
-      }
-    },
-    {
-      "file": "maps/17-artifacts-and-contracts/test-capture-and-receipts.md",
-      "diagram": 2,
-      "title": "原生动作材料保存与摘要约定分开",
-      "sourceDigest": "sha256:4d35f0714e912e5e887613fd7c5fad8c4c5715e9cce6c83d6f6aa89b7e5240b3",
-      "status": "pass",
-      "width": 2769,
-      "height": 179,
-      "visibleTextNodes": 16,
-      "bounds": {
-        "x": 8,
-        "y": 8,
-        "width": 2753,
-        "height": 163
+        "width": 288,
+        "height": 311
       }
     }
   ]

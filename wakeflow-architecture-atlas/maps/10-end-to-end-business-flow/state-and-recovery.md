@@ -3,17 +3,17 @@ diagramId: "ts-10-state-and-recovery"
 viewType: "state"
 truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-12-12"
+verifiedAt: "2026-12-13"
 baselineCommit: "095d1466"
 audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-sourcePaths: ["src/capabilities/demand/lifecycle.ts", "src/governance/demand/model/demand-aggregate-state-lifecycle.ts"]
+sourcePaths: ["src/capabilities/demand/decide.ts", "src/capabilities/demand/lifecycle.ts", "src/governance/demand/model/demand-aggregate-state-lifecycle.ts"]
 schemaPaths: ["src/contracts/schemas/governance/demand/demand-aggregate-state.schema.json", "src/contracts/schemas/governance/demand/demand-continued-event-data-v1.schema.json"]
-testPaths: ["tests/scenarios/wakeflow-scenario-acceptance.chain.ts"]
+testPaths: ["tests/governance/demand/demand-aggregate-state.test.ts", "tests/scenarios/wakeflow-scenario-acceptance.chain.ts"]
 refreshTriggers: []
-sourceFingerprint: "sha256:6d8bff7c550c59b1cdb55055f74a1a1e07bd23117c6bed10f22387b7b0b3caae"
+sourceFingerprint: "sha256:f5ec15841558ee0eaab1a4576de3e4a103f41478f076f3a1b5f03938d781b938"
 ---
 
 # 归档后如何再回到活动状态
@@ -58,6 +58,20 @@ lifecycle 只有 active、completed、cancelled。续接待规划是 active 上�
 | `E-1005-02` | T → U | 续接 | demand-continued 携带归档摘要和前次修订，回到 active | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#COMPLETE_DEMAND_CONTRACT`，场景覆盖完成归档和继续 |
 | `E-1005-03` | U → S | 重新规划 | 新实现规划解除 planningRequired | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#COMPLETE_DEMAND_CONTRACT`，场景覆盖完成归档和继续 |
 | `E-1005-04` | S → V | 取消 | 活动状态可以按取消事件终止 | 间接覆盖：`tests/scenarios/wakeflow-scenario-acceptance.chain.ts#CANCEL_DEMAND_CONTRACT`，场景覆盖续接后取消 |
+
+## 推演 · 工作已经收尾，下一轮从哪里开始？
+
+以非调研类工作为例。比较完成、成功续接、新目标规划和取消后的四个观察点。活动根与需求包按事务正常收尾后读取。完成是续接的必要条件，仍需检查原认领、Pod 和其他占用。
+
+| 路线 | 推演情境 | 已知条件 | 依次判定 | lifecycle | 需求包 | 活动根 | 下一步 | 最后确认 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| closed | 完成并归档 | 当前实现和测试都已接受，无待答复问题，完成核验已通过。 | E-1005-01·完成并封存 | completed | archived | 已移除 | 无活动前沿 | 归档保存本轮依据。回执的 next.frontier 为空。只有另行提出并通过续接请求，工作才会再次进入活动状态。 |
+| resume | 已续接，未规划 | 完成归档后提出优化，续接通过。还没有规划本轮新目标。 | E-1005-01·原工作完成 E-1005-02·恢复原工作 | active | claimed | 已恢复 | 规划实现目标 | 仍是同一项工作。planningRequired 为 true。原来通过的测试目标保留为历史，新一轮先规划实现。 |
+| replan | 新任务已提交 | 在续接的工作中，用 continuation 谱系规划新的实现目标。 | E-1005-01·原工作完成 E-1005-02·恢复原工作 E-1005-03·规划本轮实现 | active | claimed | 仍在 | 准备投递 | 新目标处于 planned，planningRequired 变为 false。这个变化只解除重新规划的要求，后续投递、评审和测试仍未完成。 |
+| cancel | 已取消再申请续接 | 从活动状态取消工作并完成收尾。此后又提交续接预览。 | E-1005-04·取消并封存 | cancelled | withdrawn | 已移除 | 续接受阻 | 预览返回 blocked，原因包含 archive-outcome:cancelled。与已完成的工作一样可以没有活动根，但不能凭这份归档续接。 |
+
+
+对照 `src/capabilities/demand/decide.ts#deriveContinueBlockers` 和 `src/capabilities/demand/lifecycle.ts#planContinue`。预览发现取消归档会加入阻塞项。归约时也要求原状态为 completed。`tests/governance/demand/demand-aggregate-state.test.ts#continueDemandAggregateState` 第 470–475 行核对了续接后必须重新规划的标记。
 
 ## 合同定位
 

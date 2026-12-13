@@ -453,7 +453,7 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | `src/capabilities/demand/archive.ts` | 3 / 33 | [07·依赖](07-review-rework-completion/file-dependencies.md)、[07·状态与恢复](07-review-rework-completion/state-and-recovery.md) | `fe520d2417f5` |
 | `src/capabilities/demand/context.ts` | 2 / 17 | — | `69b009253897` |
 | `src/capabilities/demand/contract.ts` | 4 / 9 | [01·核验依据](01-overall-architecture/review-evidence.md) | `9a6c1a309379` |
-| `src/capabilities/demand/decide.ts` | 3 / 15 | — | `6492d31a6d52` |
+| `src/capabilities/demand/decide.ts` | 3 / 15 | [10·状态与恢复](10-end-to-end-business-flow/state-and-recovery.md) | `6492d31a6d52` |
 | `src/capabilities/demand/lifecycle-journal.ts` | 1 / 13 | [07·依赖](07-review-rework-completion/file-dependencies.md)、[07·状态与恢复](07-review-rework-completion/state-and-recovery.md) | `55ed306459d3` |
 | `src/capabilities/demand/lifecycle.ts` | 1 / 45 | [01·核验依据](01-overall-architecture/review-evidence.md)、[07·依赖](07-review-rework-completion/file-dependencies.md)、[07·状态与恢复](07-review-rework-completion/state-and-recovery.md)、[10·总览](10-end-to-end-business-flow/README.md)、[10·状态与恢复](10-end-to-end-business-flow/state-and-recovery.md)、[11·总览](11-kernel/README.md)、[13·总览](13-requirement/README.md) | `b2990f6d60ce` |
 | `src/capabilities/demand/service.ts` | 2 / 33 | [01·核验依据](01-overall-architecture/review-evidence.md)、[04·总览](04-governance-event-sourcing/README.md)、[10·总览](10-end-to-end-business-flow/README.md)、[11·总览](11-kernel/README.md)、[15·总览](15-pod/README.md) | `03aa9f382e33` |

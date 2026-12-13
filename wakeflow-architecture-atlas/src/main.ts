@@ -6,6 +6,7 @@ import {parse as parseYaml} from "yaml";
 import type {DependencyExplorerHandle} from "./dependency-explorer";
 import "./styles.css";
 import {presentComparisons} from "./reading-examples";
+import {contractNames} from "./guide-data";
 import {caseRoute, linkModuleCodes, mountCaseView, relationCard, relationsFor} from "./evidence-view";
 import "./exploration.css";
 import {icon, layerIllustration, topicIcons, type IconName} from "./atlas-visuals";
@@ -119,6 +120,11 @@ let renderGeneration = 0;
 let articleLinksBound = false;
 const activeDependencyExplorers = new Set<DependencyExplorerHandle>();
 const activeDiagramShells = new Set<DiagramShell>();
+const guidedPages = {
+  delivery: {id:"06-implementation-delivery-review/runtime-call-flow", label:"投递推演", glyph:"send"},
+  tools: {id:"01-overall-architecture/review-evidence", label:"MCP 工具", glyph:"tool"},
+} as const;
+const toolNames = contractNames(documentById.get(guidedPages.tools.id)?.body ?? "");
 
 marked.setOptions({gfm: true, breaks: false});
 
@@ -190,6 +196,13 @@ function renderNavigation(): void {
   scenarios.href = "#/cases";
   scenarios.innerHTML = icon("branch",16) + "情境对照<small>" + cases.length + "</small>";
   navigation.append(scenarios);
+  for (const [key,guide] of Object.entries(guidedPages)) {
+    const entry = document.createElement("a");
+    entry.className = "case-entry";
+    entry.href = "#/" + key;
+    entry.innerHTML = icon(guide.glyph,16) + guide.label;
+    navigation.append(entry);
+  }
   const groups = new Map<string, FlowDocument[]>();
   for (const item of documents) {
     const group = groups.get(item.group) ?? [];
@@ -225,7 +238,7 @@ function renderNavigation(): void {
 function setActiveNavigation(id: string | null): void {
   document.body.classList.toggle("home", id === null);
   const route = id === "README" && decodeRoutePart(location.hash).endsWith("?anchor=跨专题阅读")
-    ? location.hash : id ? documentRoute(id) : location.hash.startsWith("#/cases") ? "#/cases" : "#/home";
+    ? location.hash : id ? documentRoute(id) : location.hash.split("/").slice(0,2).join("/") || "#/home";
   for (const anchor of document.querySelectorAll<HTMLAnchorElement>(".primary-nav a")) {
     if (decodeRoutePart(anchor.hash) === decodeRoutePart(route)) anchor.setAttribute("aria-current", "page");
     else anchor.removeAttribute("aria-current");
@@ -408,6 +421,10 @@ function renderHome(scenarios = false): void {
       </div>
       <div class="hero-art">${layerIllustration(documentRoute("02-file-review-index"))}</div>
     </section>
+    <nav class="guide-shortcuts" aria-label="交互查阅">
+      <a href="#/delivery">${icon("send",17)} 投递推演</a>
+      <a href="#/tools">${icon("tool",17)} MCP 工具</a>
+    </nav>
     <section class="topic-section" aria-labelledby="browse-heading">
       <div class="browse-header">
         <h2 id="browse-heading">浏览专题</h2>
@@ -625,6 +642,42 @@ async function renderDocument(item: FlowDocument): Promise<void> {
   renderMetadata(item);
   renderTableOfContents();
   rewriteArticleLinks(item);
+  for (const [key,guide] of Object.entries(guidedPages)) {
+    if (item.id!==guide.id) continue;
+    const open = document.createElement("a");
+    open.className = "guide-shortcut";
+    open.href = "#/" + key;
+    open.innerHTML = icon(guide.glyph,16) + "打开" + guide.label + icon("arrow",15);
+    article.querySelector("h1 + p")?.after(open);
+    for (const table of article.querySelectorAll<HTMLTableElement>("table")) {
+      const start=table.querySelector("th")?.textContent;
+      if (start!=="路线" && start!=="工具名") continue;
+      const wrap=table.parentElement!;
+      const section=document.createElement("details");
+      section.className="guide-table";
+      const caption=document.createElement("summary");
+      caption.textContent="展开原文对照表 · "+table.tBodies[0].rows.length+" 项";
+      const link=open.cloneNode(true);
+      wrap.before(link,section);
+      section.append(caption,wrap);
+    }
+  }
+  // Preserve the ordinary Markdown tables for offline readers. The large
+  // operation index is also available as a role-filtered reader.
+  if (item.id === guidedPages.tools.id) {
+    for (const row of article.querySelectorAll<HTMLTableRowElement>("tbody tr")) {
+      const value = row.cells[0]?.querySelector("code")?.textContent ?? "";
+      if (!/^wakeflow_\w+$/u.test(value)) continue;
+      const original = row.cells[0].querySelector("a");
+      if (original) {
+        const link = document.createElement("a");
+        link.href = "#/tools/" + value;
+        link.textContent = "按操作查看 ↗";
+        link.className = "tool-row-link";
+        original.after(link);
+      }
+    }
+  }
   if (item.frontmatter.truthKind === "current-code" && !item.id.startsWith("plans/")) {
     for (const table of article.querySelectorAll(".node-table,.edge-table,.file-table")) linkModuleCodes(table);
   }
@@ -1565,9 +1618,22 @@ function renderSearch(): void {
   for (const button of finder.querySelectorAll<HTMLButtonElement>("[data-search-scope]")) {
     button.setAttribute("aria-pressed",String(button.dataset.searchScope === searchScope));
   }
-  requiredElement("search-count").textContent = matches.length + (byCase ? " 个" : " 篇");
+  const tools = searchScope==="maps" && /^wakeflow_\w+$/iu.test(query)
+    ? toolNames.filter(name=>name.includes(query.toLowerCase())) : [];
+  requiredElement("search-count").textContent = (matches.length+tools.length) + (byCase || tools.length ? " 项" : " 篇");
   searchResults.replaceChildren();
-  if (!matches.length) {
+  for (const [index,name] of tools.entries()) {
+    const link=document.createElement("a");
+    link.href="#/tools/"+name;
+    link.id="found-"+index;
+    link.setAttribute("role","option");
+    link.innerHTML=icon("tool",17)+"<div><strong></strong><small>工具合同 · 操作、角色与登记位置</small></div>"+icon("arrow",16);
+    link.querySelector("strong")!.textContent=name;
+    link.onclick=()=>finder.close();
+    link.onpointermove=()=>chooseResult(index,false);
+    searchResults.append(link);
+  }
+  if (!matches.length && !tools.length) {
     const empty = document.createElement("p");
     empty.className = "search-empty";
     empty.textContent = searchScope === "saved" && !saved.length
@@ -1575,7 +1641,8 @@ function renderSearch(): void {
       : byCase ? "没有匹配的情境，试试关键词或切换到当前图谱。" : "没有匹配的文档，试试专题名或文件名。";
     searchResults.append(empty);
   }
-  matches.forEach((item,index) => {
+  matches.forEach((item,position) => {
+    const index = position + tools.length;
     const link = document.createElement("a");
     const edge = query.match(/^E-[A-Z0-9]+-\d{2}$/iu)?.[0].toUpperCase();
     const anchor = "anchor" in item ? item.anchor : edge && containsEdge(item.body,edge) ? edge : "";
@@ -1626,6 +1693,32 @@ async function renderRoute(force = false): Promise<void> {
   closeContext();
   const route = location.hash || "#/home";
   const prefix = "#/doc/";
+  const key = route.split("/")[1];
+  if (key==="delivery" || key==="tools") {
+    const guide = guidedPages[key];
+    const page = documentById.get(guide.id)!;
+    const generation = ++renderGeneration;
+    destroyDiagramViews();
+    currentDocument=null;
+    setActiveNavigation(null);
+    document.title = guide.label+" · Wakeflow";
+    article.replaceChildren();
+    try {
+      const {mountTrace,mountToolGuide} = await import("./field-guide");
+      if (generation!==renderGeneration) return;
+      const mount = key==="delivery" ? mountTrace : mountToolGuide;
+      mount(article,{page,copy:copyCurrentLink,resolve:path=>resolveDocumentLink(page.id,path)});
+    } catch {
+      if (generation!==renderGeneration) return;
+      const fallback = document.createElement("a");
+      fallback.href = documentRoute(page.id);
+      fallback.textContent = "未能加载交互视图，继续阅读专题原文";
+      article.replaceChildren(fallback);
+    }
+    mainContent.focus({preventScroll:true});
+    window.scrollTo({top:0,behavior:"instant"});
+    return;
+  }
   if (!route.startsWith(prefix)) {
     renderHome(route.startsWith("#/cases"));
     return;

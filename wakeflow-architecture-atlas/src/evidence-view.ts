@@ -163,6 +163,14 @@ export function mountCaseView(article: HTMLElement, options: CaseViewOptions) {
       <div><small>可以确定什么</small>${inline(item.conclusion)}</div>
       <footer><a>阅读原文 ${icon("northeast",14)}</a><button type="button">${icon("link",14)}复制情境链接</button></footer>`;
     outcomes.querySelector("a")!.href = "#/doc/" + item.id + "?anchor=" + encodeURIComponent(item.anchor);
+    const route = item.links.find(link=>link.href.includes("#E-LAND-"))?.href.split("#")[1];
+    if (route) {
+      const trace = document.createElement("a");
+      const paths: Record<string,string> = {"E-LAND-05":"codex","E-LAND-03":"failed","E-LAND-01":"identity"};
+      trace.href = "#/delivery/" + (paths[route] ?? "claude") + "/" + route;
+      trace.textContent = "投递推演 ↗";
+      outcomes.querySelector("a")!.after(trace);
+    }
     outcomes.querySelector("button")!.onclick = () => {
       history.replaceState(history.state, "", caseRoute(item));
       options.copy();

@@ -1,4 +1,5 @@
 import {test} from "node:test";
+import {readContracts, filterTools, contractNames, readRoutes, traceState, paneIndex, schemaGroups, toolPanes} from "../src/guide-data.ts";
 import {deepEqual, equal} from "node:assert/strict";
 import {bookmarkIds, directoryTopics, rankedMatches, guideSteps, containsEdge, readingFrame, readingCases, caseAnchor, readRelations} from "../src/reader-state.ts";
 
@@ -114,4 +115,79 @@ test("情境保留两个不同的佐证入口，原图路径不混入搜索正�
   ].join("\n"));
   deepEqual(item.links.map(link => link.href),["one.md#E-A-01","two.md#E-B-02"]);
   equal(item.searchText.includes("two.md"),false);
+});
+
+const contractFixture = [
+  "| 目录角色 | 可见工具 |",
+  "| --- | --- |",
+  "| 控制 | 全部 |",
+  "| 产品 | `wakeflow_one` |",
+  "",
+  "| 工具与下钻 | 声明形状 | 登记合同 | Schema 词干 |",
+  "| --- | --- | --- | --- |",
+  "| [`wakeflow_one`](one.md) | `append` | `a.ts#ONE` | `project-one` |",
+  "| [`wakeflow_two`](two.md) | `read` | `b.ts#TWO` | `project-two` |",
+  "",
+  "| 工具名 | 用途 | 操作或视角 | 核对输入 | 读取结果 | 相关依据 |",
+  "| --- | --- | --- | --- | --- | --- |",
+  "| `wakeflow_one` | 绑定 | inspect | 读窗口 | 读出绑定 | [查看](one.md#E-X-01) |",
+  "| `wakeflow_one` | 绑定 | replace | 摘要 | 已更换 | [替换](one.md#E-X-02) |",
+  "| `wakeflow_two` | 查看 | test | 条件 | 结果 | [测试](two.md#test) |",
+].join("\n");
+
+test("角色目录与搜索取交集，同一工具的不同操作保留各自的依据", () => {
+  const {roles,entries} = readContracts(contractFixture);
+  deepEqual(contractNames(contractFixture),["wakeflow_one","wakeflow_two"]);
+  deepEqual(entries.map(item=>item.branches.length),[2,1]);
+  equal(entries[0].branches[1].reference,"one.md#E-X-02");
+  equal(filterTools(entries,roles[0].tools,"").length,2);
+  equal(filterTools(entries,roles[1].tools,"查看").length,0);
+  equal(filterTools(entries,roles[1].tools,"绑定 replace")[0].contract,"a.ts#ONE");
+  equal(filterTools(entries,null,"lease",new Map([["wakeflow_two","LeaseKey"]]))[0].id,"wakeflow_two");
+});
+
+test("仅从合同表识别工具，忽略示例及未知视图", () => {
+  deepEqual(contractNames("```md\n"+contractFixture+"\n```"),[]);
+  equal(paneIndex(toolPanes,"tests"),4);
+  equal(paneIndex(toolPanes,"unknown"),0);
+});
+
+const routesFixture = [
+  "| 路线 | 投递情境 | 这次读到什么 | 依次判定 | 投递结局 | 依据种类 | 目标阶段 | 声明处置 | 可以确认的最后一步 |",
+  "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+  "| a | 甲 | 第一项 | E-X-01 E-X-02 | 有结果 | 回执 | 已报告 | 保留 | 已有报告 |",
+  "| b | 乙 | 第二项 | E-X-03 | 无结果 | 无 | 未报告 | 不变 | 等待 |",
+  "| c | 丙 | 第三项 | E-X-01 E-X-04 | 无结果 | 无 | 未报告 | 保留 | 读取失败 |",
+].join("\n");
+
+test("投递入口只取当前条件的有序步骤，链接恢复选中步骤、另一列与断言视图", () => {
+  const scenes = readRoutes(routesFixture);
+  const route = traceState(scenes,"#/delivery/c/E-X-04?against=b&proof=test");
+  deepEqual(route.active.steps,["E-X-01","E-X-04"]);
+  equal(route.step,"E-X-04");
+  equal(route.comparison.id,"b");
+  equal(route.pane,1);
+  deepEqual(route.active.fields,["无结果","无","未报告","保留"]);
+});
+
+test("未知路线和重复比较对象回到合法选项", () => {
+  const scenes=readRoutes(routesFixture);
+  const selection=traceState(scenes,"#/delivery/missing?against=a&proof=invalid");
+  equal(selection.active.id,"a");
+  equal(selection.comparison.id,"b");
+  equal(selection.pane,0);
+});
+
+test("按明确的操作值选择合同分支，不凭名称相似或读者标签猜测", () => {
+  const variants=[
+    {name:"inspectRequest",match:["inspect"]},
+    {name:"replaceRequest",match:["replace"]},
+    {name:"registerRequest",match:["register","replace"]},
+    {name:"inspectResult"},
+  ];
+  const {selected,others}=schemaGroups(variants,"replace");
+  deepEqual(selected,variants.slice(1,3));
+  deepEqual(others,[variants[0],variants[3]]);
+  deepEqual(schemaGroups(variants,"查看").others,variants);
+  equal(schemaGroups(variants,"inspect").selected.length,1);
 });

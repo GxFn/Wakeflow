@@ -3,7 +3,7 @@ diagramId: "ts-08-runtime-call-flow"
 viewType: "call-flow"
 truthKind: "current-code"
 reviewDepth: "L4"
-verifiedAt: "2026-12-12"
+verifiedAt: "2026-12-13"
 baselineCommit: "095d1466"
 audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
@@ -113,6 +113,12 @@ flowchart TB
 | `E-REDO-04` | DONE → CHECK | 已确认会话被替换 | session-replaced 不要求再等静默，仍缺接受所需的完成记录 | `tests/capabilities/result-review/decide.test.ts#deriveTestAllowedDecisions` 第 1081–1085 行核对可重做或升级 |
 | `E-REDO-05` | CHECK → STOP | 没有余量 | 已用次数大于或等于上限时，重做返回 attempt-capacity | `tests/capabilities/result-review/decide.test.ts#deriveTestDecisionBlockers` 第 1034–1039 行即使点对了步骤也只剩升级 |
 | `E-REDO-06` | CHECK → RUN | 还有余量 | 没有待补步骤却缺完成证据时，重做只能使用原尝试范围 | `tests/capabilities/result-review/decide.test.ts#deriveTestDecisionBlockers` 第 1024–1035 行核对单步通过、多选和漏选 |
+
+## 什么情况下允许搁置
+
+在 `src/capabilities/result-review/decide.ts#testDecisionRouteBlockers` 的 `blocked` 分支，报告结论为 `blocked` 或至少一步的失败分类为 `environment`，满足任意一项即可通过这一项检查。两者都没有时返回 `blocked-basis`。即使报告写着 `completed`，其中的环境失败仍能支持搁置。
+
+`tests/capabilities/result-review/decide.test.ts#deriveTestDecisionBlockers` 第 850–882 行对照全通过、环境失败及恢复后的重跑。恢复只放开环境分类的限制，已满的尝试次数和产品缺陷不会随之消失。
 
 ## 重跑请求必须给出什么
 

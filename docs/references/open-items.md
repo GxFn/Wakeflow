@@ -15,7 +15,7 @@
 <!-- open-items:generated:start -->
 本块由 `npm run register:build` 按各条目的标记生成，不要手改；`tests/tooling/codegen/open-items-register.test.ts` 核对它与生成结果一致。
 
-按标记计数：开放 161，部分 67，已关闭 325，宿主约束 18，共 571 条。
+按标记计数：开放 162，部分 67，已关闭 325，宿主约束 18，共 572 条。
 
 | 去处 | 条目 | 状态 | 层 | 标题 |
 | --- | --- | --- | --- | --- |
@@ -79,6 +79,7 @@
 | 1.4.14 | L42 | 开放 | 宿主会话层 | 随制品发布的文字与占位取值里两种传输混在一处 |
 | 1.4.14 | M4 | 开放 | — | 生成产物的改动占据了提交历史的大半，架构图谱陈旧且不在 gate 内 |
 | 1.4.14 | M6 | 开放 | — | 能力对照表与对齐台账落后于代码 |
+| 1.4.14 | M8 | 开放 | — | 图谱重审时记下的 11 处注释、Schema 说明、用例标题和文档与实现… |
 | 1.4.14 | U2 | 开放 | 层外 | 选择被拒时规则放在哪里 |
 | 1.4.14 | U3 | 开放 | 层外 | 切换传输会退役包括 Controller 在内的全部绑定，之后谁在新传输… |
 | 1.4.14 | U4 | 开放 | 层外 | reconfigure 要完整的 `desiredConfig`，参考却… |
@@ -253,7 +254,7 @@
 | 去处 | 核心 | 执行组 | 宿主会话层 | 层外 | 混合 | — | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1.4.13 | 8（42%） | 3（16%） | 7（37%） | 1（5%） | 0 | 3 | 22 |
-| 1.4.14 | 43（44%） | 4（4%） | 32（33%） | 13（13%） | 6（6%） | 3 | 101 |
+| 1.4.14 | 43（44%） | 4（4%） | 32（33%） | 13（13%） | 6（6%） | 4 | 102 |
 | 1.5.0 | 7（88%） | 0 | 0 | 0 | 1（13%） | 2 | 10 |
 | 1.5.1 | 3（75%） | 1（25%） | 0 | 0 | 0 | 0 | 4 |
 | 1.5.0 之后 | 2（20%） | 5（50%） | 1（10%） | 1（10%） | 1（10%） | 3 | 13 |
@@ -2005,6 +2006,7 @@ H1 的新发布准入与 H4 的完成全集门已在 §13.141 修复，H9 在 §
   - 2026-10-09（§13.165 批次 0）：新增 `.gitattributes`，把 `plugins/**` 与 `src/contracts/generated/**` 标为 linguist-generated；没有设 -diff，本地 diff 仍能审阅制品变化（CLAUDE.md 要求直接查看结果 diff）。
   - 2026-12-07（1.4.12 D0）：M7 并入本条：图册（`wakeflow-architecture-atlas/maps/`）最后更新于 2026-10-06，仍写着已经不存在的锁文件，没有助手观察、使用记录、incident 与锁目录。去处：1.4.14 的文档归档。
   - 2026-12-07（1.4.12 D0）：D0 第 2 部分删掉 `wf capture` 之后，图册里还写着 `tooling/capture/`（`maps/02-file-review-index.md` 与 `maps/17-artifacts-and-contracts/` 下的四份），`wf atlas drift` 会报出；随本条。
+  - 2026-12-13（§13.383）：图谱按 1.4.12 重审过并合入版本分支（使用者的另一条线做的，78 笔）：93 份文档、106 张图、90 份来源指纹全部当前，它自己的 `npm run check` 与 `wf atlas drift` 在合并后的树上通过；上面两行说的旧内容（不存在的锁文件、`tooling/capture/`）随重审去掉了。陈旧的那一半到此再次闭合。余下不变：图谱不在根门里，源码一改指纹就漂移（这次合并时就有三页，逐份重读后更新）；要不要把 `check:current` 接进门或交接清单，随本条在 1.4.14 定。合入时抽样 16 条说行为的话：13 条成立，3 条不够准，另有 4 处漏写，页与行在 §13.383；都没有改，谁来改等使用者定。它读源码时记下的文字与实现不合的地方在 M8。
 - **M5** [中 / 待决] 〔已关闭｜§13.304〕 资源处理标准与早期逐文件审查台账要的进程内防御，与后来的威胁模型和防御保留规则相抵（2026-11-27，`.build/research/reports/2026-11-27-layering/r2-runtime-validation.md`；引文在当前文档里核对过）
   - 事实：`docs/standards/resource-handling-standard.md:106` 要求每个 parser 先做被动 JSON 准入与 Schema 校验，这是创建、渲染、摘要都再解析一遍的来源（L13）。`docs/progress/file-review-ledger.md` 的 FND-DATA-001（2026-08-28）把 passive-own-data 与 json-value 定为"hostile in-process boundary"（`:287`），Proxy 前置拒绝 `accept`（`:306`），属性选择的完整被动校验 `accept for now`，尽管 5 个生产调用都传静态常量（`:313`）；这套规则源自旧 JavaScript 的反例审查（`docs/archive/wakeflow-foundation-services-requirement-2026-08-11.md`）。后来的 ADR-0020（决定 1、5）把同一 OS 用户的其他进程排除在防护之外，r2 的推论是进程内的敌意调用者权限比它们还高，同样不在范围内；ADR-0031 决定 1 只留现场正确触发过、或便宜而有外部先例的防御。
   - 状态：计划主题 A 要修订标准的那一条与台账的那个结论，依据是 ADR-0020、ADR-0031 与 L9；修不修等用户（计划第 5 节第 1 项）。
@@ -2017,6 +2019,12 @@ H1 的新发布准入与 H4 的完成全集门已在 §13.141 修复，H9 在 §
   - 事实：`reviews/2026-11-19-1.4.1-record-kind-table.md` 里的锁与 hook 路径分片已被 ADR-0033 与 1.4.3 取代（它是有日期的评审，不改）；架构图册 `wakeflow-architecture-atlas/maps/` 最后更新于 2026-10-06，仍写着已经不存在的锁文件，也没有 helper 观察、使用记录、incident 与锁目录；ADR-0034 的 `role` 一行在 1.4.10 第 2 批之后过时。
   - 状态：ADR-0034 随本条改正；本地数据的现行清点是 [local-data-map.md](./local-data-map.md)；图册留到下一次整理。
   - 2026-12-07（1.4.12 D0）：已关闭，并入 M4：图册陈旧的那一半在 M4 跟踪；ADR-0034 已随本条改正，本地数据的现行清点是 `local-data-map.md`。
+- **M8** [低 / 文字] 〔开放｜1.4.14｜—〕 图谱重审时记下的 11 处注释、Schema 说明、用例标题和文档与实现不合（2026-12-13，§13.383）
+  - 来源：图谱那条线逐页对照源码时记下、转交源码维护方的三张表：`wakeflow-architecture-atlas/plans/review-2026-12-12-1.4.12/handoff.md`（7 条）、`review-2026-12-12-depth/handoff.md`（3 条）、`review-2026-12-12-guide/handoff.md`（1 条），都在“转交源码维护方”一节。都是文字落后于实现，没有一条说行为错了。
+  - 按文件：(1) `target-result-recorded-event-data-v2.schema.json` 的说明仍写事件 v1。(2) `src/capabilities/endpoint/contract.ts` 的文件说明称桌面会话标识永不出现在结果里，表里说 inspect 的定位摘要在 desktop 上可以带它。(3) `src/capabilities/observation/service.ts` 里 `windowRuntimeOf` 的注释指向 `decide.ts`，`deriveWindowRuntime` 在 `src/application/observation/window-runtime.ts`。(4) `tests/capabilities/delivery/decide.test.ts` 一条落地静默用例的标题写签发时刻。(5) `tests/capabilities/evidence/service.test.ts` 一条内容阻塞用例的标题仍列非凭证命中。(6) `docs/references/maintainer-tools.md` 第 36 节说 `status` 还刷新页面。(7) 本仓库两份指令文件与 `maintainer-tools.md` 第 8 节说 CI 只上传报告，工作流还上传模型反例的 JSON。(8) `src/governance/demand/task-package-projection-store.ts` 的文件说明称先完整审计事件流，实现先走索引、不可用时才回退完整读取。(9) `wakeflow-record-delivery-outcome-request.schema.json` 的说明漏掉许可标识匹配，下界写签发之后，实际按信封首次准备的时刻。(10) `src/capabilities/delivery/decide.ts` 里 `DispositionInput.landingRecords` 与 `resolutionRecordFound` 的注释按许可签发描述记录范围，同上。(11) `delivery-outcome.schema.json` 的说明列目标提示记录时只写摘要一致，枚举与判断还接受摘要不同而许可标识匹配的一种。
+  - 登记时抽看了 5 条：(1)(3)(7) 文字与实现两边都对得上表里说的；(2)(6) 文字如表里所述，实现一侧没有核对。其余 6 条没有核对，改的时候逐条读。
+  - 处置：1.4.14，与 M4、M6 同类；1.4.13 改到同一个文件时先改。(1)(9)(11) 改的是 Schema 的说明，要 `schema:build` 并重建制品；(7) 里指令文件的那一句先给使用者看。
+  - 状态：开放，1.4.14。
 
 
 ## N. 逐文件业务合同补审（2026-10-02）

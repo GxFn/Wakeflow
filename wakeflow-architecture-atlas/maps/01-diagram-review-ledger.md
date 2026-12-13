@@ -4,7 +4,7 @@
 
 图名打开原页。图号按同页次序计，证据区间按编号排序。输入完整编号可以定位相邻证据表。尺寸是 Mermaid 在验证页中生成的 SVG 宽和高，阅读器对文件依赖另作交互布局。
 
-[技术问题入口](README.md#沿技术细节查证) · [文件索引](02-file-review-index.md) · [本轮复核](../plans/review-2026-12-12-paths/ledger.md) · [逐页来源](../plans/review-2026-12-12-depth/ledger.md) · [渲染回执](../plans/evidence/current-mermaid-render.json)
+[技术问题入口](README.md#沿技术细节查证) · [文件索引](02-file-review-index.md) · [本轮复核](../plans/review-2026-12-13-reading/ledger.md) · [逐页来源](../plans/review-2026-12-12-depth/ledger.md) · [渲染回执](../plans/evidence/current-mermaid-render.json)
 
 | 组 | 图名与所在页 | 图号 | 类型 | 证据编号 | 渲染 | 尺寸 |
 | --- | --- | ---: | --- | --- | --- | ---: |

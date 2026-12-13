@@ -1,6 +1,6 @@
 # Wakeflow 架构与代码图谱
 
-**2026-12-12 当前工作树：`095d1466`，插件 1.4.12。** 图谱按这份已提交的源码重审。九层中，能力和宿主并列，入口负责组合。10 个能力切片与入口中的复合调用共同提供 21 个公共 MCP 工具。
+**2026-12-13 当前工作树：`095d1466`，插件 1.4.12。** 图谱按这份已提交的源码重审。九层中，能力和宿主并列，入口负责组合。10 个能力切片与入口中的复合调用共同提供 21 个公共 MCP 工具。
 
 ## 先跟一条需求走
 
@@ -16,6 +16,10 @@
 从[专题目录](maps/README.md)按问题查找。查实现时，从[九层职责](maps/01-overall-architecture/README.md)进入[公共工具与成对合同](maps/01-overall-architecture/review-evidence.md)。
 
 ## 在例子中换个条件
+
+**投递推演。** 在网页选择“投递推演”，先对照 Claude Code 和 Codex 两条只有发送返回的路径，再把对照列切到“记录没读全”。前两条可以写入不同结局，第三条遇到查询错误，没有写入结局。点路径上的步骤核对实现行段，切换“情境断言”查看具体测试。见[七种投递输入](maps/06-implementation-delivery-review/runtime-call-flow.md#跟着-alpha-判断一次投递)。
+
+**MCP 工具。** 切换窗口角色，再按用途、名称或字段检索 21 项工具的 53 个操作及阅读视角。选择窗口绑定的 `inspect` 和 `replace`，比较需要哪些输入、会不会更新绑定。可以从这里查看合同分支、登记位置、角色检查和测试断言，或直接进入关联证据。见[工具与返回值](maps/01-overall-architecture/review-evidence.md#按任务查工具和返回值)。
 
 从首页选择“情境对照”，可以比较 8 组共 33 种情况。先选“消息送达”和“实现通过”，看两次 [`accepted`](maps/00-core-objects.md#两次-accepted-分别接受了什么) 分别落在哪个字段。再看[旧信封的换代条件](maps/06-implementation-delivery-review/state-and-recovery.md#原信封的换代请求停在哪里)和[全通过后何时重做](maps/08-real-environment-testing/runtime-call-flow.md#全部步骤有效通过后还能选哪些决定)。选“在图中查看”定位对应分支，点“对照证据表”可回到原文。浏览器后退保留原情境。
 
@@ -36,7 +40,7 @@
 | [逐图台账](maps/01-diagram-review-ledger.md) | 17 个专题，93 份 Markdown。106 张图含 4 张时序图、4 张状态图和 98 张流程或关系图 |
 | [逐文件索引](maps/02-file-review-index.md) | 471 份运行时手写 TS/MJS，101 份工具 TS/MJS/CJS。100 份 Schema、103 份派生 TS、622 份测试相关 TS 另列 |
 | [静态引用](plans/review-2026-12-12-1.4.12/import-graph.json) | 657 个 TS 模块的 4,945 条直接内部引用，18 张文件依赖图中精选 92 条 |
-| [本轮复核](plans/review-2026-12-12-paths/ledger.md) | 90 份来源指纹。509 条实现关系中，208 条直接给出测试锚点，298 条标明间接覆盖，3 条外部动作标为未覆盖。另有 7 条绘图方法示例 |
+| [本轮复核](plans/review-2026-12-13-reading/ledger.md) | 90 份来源指纹。509 条实现关系中，208 条直接给出测试锚点，298 条标明间接覆盖，3 条外部动作标为未覆盖。另有 7 条绘图方法示例 |
 | [本地浏览器回执](plans/evidence/current-mermaid-render.json) | 以锁定的 Mermaid 11.17.2 渲染全部 106 张图 |
 
 ## 常用下钻
@@ -49,7 +53,7 @@
 
 `maps/` 是图谱内容正典，Wakeflow 行为以生产源码、Schema 与测试为准。每张实现图的节点表定位文件与符号，边表区分直接、间接与未覆盖。库存只记录文件及字节身份。本轮阅读了相关测试，未执行仓库根测试、构建或宿主实验。
 
-[本次交付说明](plans/review-2026-12-12-paths/handoff.md) · [逐文档台账](plans/review-2026-12-12-depth/ledger.md) · [上一轮技术复核](plans/review-2026-12-12-depth/handoff.md) · [首次重审与源码问题表](plans/review-2026-12-12-1.4.12/handoff.md) · [局部规则](AGENTS.md) · [绘图标准](maps/00-agentic-diagram-standard.md)
+[本次交付说明](plans/review-2026-12-13-reading/handoff.md) · [上轮阅读体验](plans/review-2026-12-12-paths/handoff.md) · [逐文档台账](plans/review-2026-12-12-depth/ledger.md) · [技术复核](plans/review-2026-12-12-depth/handoff.md) · [首次重审与源码问题表](plans/review-2026-12-12-1.4.12/handoff.md) · [局部规则](AGENTS.md) · [绘图标准](maps/00-agentic-diagram-standard.md)
 
 **FigJam 未同步，仍为旧快照。** [旧派生清单](plans/review-2026-10-03-rc4/figjam-derivation.json)和已有审阅目录保留原基线。
 

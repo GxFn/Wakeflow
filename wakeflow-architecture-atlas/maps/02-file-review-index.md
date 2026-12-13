@@ -9,7 +9,7 @@ audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
 testEvidence: "anchored"
-reviewSnapshot: "plans/review-2026-12-12-paths"
+reviewSnapshot: "plans/review-2026-12-13-reading"
 sourcePaths: ["src/**/*.mjs", "src/**/*.ts", "tooling/**/*.cjs", "tooling/**/*.mjs", "tooling/**/*.ts"]
 schemaPaths: ["src/contracts/schemas/**/*.json"]
 testPaths: ["tests/**/*"]

@@ -13,3 +13,16 @@
 | 阅读器 | 情境、证据往返、静态引用索引与移动端。01 补齐两条宿主继续动作的证据入口，目录提供六条跨专题路线 | 已复核 | `b809edfd` 贯通情境对照、业务旅程、证据卡和文件上下游 |
 
 前六组提交依次为 `8c279e72`、`cd084783`、`a29a2d64`、`0fb1109e`、`88b7c9b3`、`746d7db8`。各组执行图谱结构检查和仓库根空白检查。静态输入集合未变，沿用原来源指纹。两张新增图随本轮全部图源重新渲染，见[浏览器回执](../evidence/current-mermaid-render.json)。
+
+## 合入版本分支后的复读
+
+2026-12-13，版本分支 `ebb40097`。基线之后版本分支改过四份在来源指纹里的文件，三页的指纹因此漂移：[文件索引](../../maps/02-file-review-index.md)、[验证回执怎样结算](../../maps/17-artifacts-and-contracts/maintainer-verification.md)、[现场判定与下一步度量](../../maps/17-artifacts-and-contracts/rounds-and-metrics.md)。逐份读了差异：
+
+| 文件 | 改了什么 | 对三页的影响 |
+| --- | --- | --- |
+| `tooling/testing/run-typescript-tests.ts` | 枚举测试文件的上界常量由 512 改为 768，加一行注释 | 无。验证回执一页只把它列为刷新触发项，没有写这个上界 |
+| `tooling/live/round-facts.ts` | 同一槽位的清空接替链，每一条链接按那个会话由清空开始的那一刻读，后来再次清空不改写早先的链接 | 无。现场判定一页写到 `readCheckFacts` 汇集哪几类事实，没有写链接怎样读；符号与导入的模块都没有变 |
+| `tests/tooling/live/round-check.test.ts` | 为上一行加了一条用例 | 无。证据表引用的 `checkLiveRound` 仍在 |
+| `tooling/testing/test-durations.json` | 按门的回执更新了时长表 | 无。没有页面引用其内容 |
+
+三页的结论、图和证据表都不用改；`baselineCommit`、`verifiedAt` 与来源指纹改为这次复读的值，文件索引里两行的 SHA-256 前缀随之更新。其余 87 份指纹的输入与基线相同。图源没有变，沿用原来的渲染回执。

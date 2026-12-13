@@ -3,8 +3,8 @@ diagramId: "ts-17-maintainer-verification"
 viewType: "evidence"
 truthKind: "current-code"
 reviewDepth: "L5"
-verifiedAt: "2026-12-12"
-baselineCommit: "095d1466"
+verifiedAt: "2026-12-13"
+baselineCommit: "ebb40097"
 audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
@@ -13,7 +13,7 @@ sourcePaths: ["tooling/testing/test-recording.ts", "tooling/verification/input-i
 schemaPaths: []
 testPaths: ["tests/tooling/verification/verify.test.ts"]
 refreshTriggers: ["package.json", ".nvmrc", "tooling/testing/run-typescript-tests.ts"]
-sourceFingerprint: "sha256:36099e5fa6eeed0f23a1dfc7322c569d4183f456bbb06580d3794c78cf2703fe"
+sourceFingerprint: "sha256:3fbd0f5af378b1a8c0d33250a7aa3dd3a0a6a743d505b9ebaa1bf73ddc8a53e3"
 ---
 
 # 验证回执怎样结算

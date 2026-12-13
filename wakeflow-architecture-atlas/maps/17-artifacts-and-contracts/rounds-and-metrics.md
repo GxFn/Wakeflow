@@ -3,8 +3,8 @@ diagramId: "ts-17-rounds-and-metrics"
 viewType: "evidence"
 truthKind: "current-code"
 reviewDepth: "L5"
-verifiedAt: "2026-12-12"
-baselineCommit: "095d1466"
+verifiedAt: "2026-12-13"
+baselineCommit: "ebb40097"
 audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
@@ -13,7 +13,7 @@ sourcePaths: ["tooling/live/round-catalog.ts", "tooling/live/round-check.ts", "t
 schemaPaths: []
 testPaths: ["tests/tooling/live/round-check.test.ts", "tests/tooling/live/round-definitions.test.ts", "tests/tooling/metrics/archive-metrics.test.ts", "tests/tooling/metrics/usage-metrics.test.ts"]
 refreshTriggers: ["tooling/live/rounds/*.ts", "tests/tooling/live/round-definitions.test.ts"]
-sourceFingerprint: "sha256:983df4960ab9683ab9662a44cb8cd5955d38c743b26790fd89dffcff2536a08e"
+sourceFingerprint: "sha256:14366aa3dd4da50c5561bbd97c540a997152b81f059c47be7ac7590763a61ebb"
 ---
 
 # 现场判定与下一步度量

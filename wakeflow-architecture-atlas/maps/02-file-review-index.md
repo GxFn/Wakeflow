@@ -3,8 +3,8 @@ diagramId: "ts-review-index"
 viewType: "evidence"
 truthKind: "current-code"
 reviewDepth: "L5"
-verifiedAt: "2026-12-12"
-baselineCommit: "095d1466"
+verifiedAt: "2026-12-13"
+baselineCommit: "ebb40097"
 audience: ["maintainer"]
 documentationOwner: "Wakeflow Architecture Atlas"
 generatedBy: "mixed"
@@ -14,12 +14,14 @@ sourcePaths: ["src/**/*.mjs", "src/**/*.ts", "tooling/**/*.cjs", "tooling/**/*.m
 schemaPaths: ["src/contracts/schemas/**/*.json"]
 testPaths: ["tests/**/*"]
 refreshTriggers: ["src/**/tsconfig*.json", "tooling/**/*.md", "tooling/**/*.json", "tooling/git-hooks/pre-push", "assets/release/version.json", ".dependency-cruiser.cjs"]
-sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564b2263c62d0c"
+sourceFingerprint: "sha256:11ace39086b3251e44c24ed799c501eeeefb7cd1f777d6242426fadac328359d"
 ---
 
 # 从文件定位到专题
 
 `095d1466` · 1.4.12 · 2026-12-12。下表按仓库路径列出 471 份运行时手写 TS/MJS 和 101 份工具 TS/MJS/CJS，包含声明。源码库存按 Git 跟踪的文件计，表内的「引用页」只计在入门页或专题页的来源、合同、测试及触发清单中明确点名该文件的页面。“—”表示没有页面单独点名该文件。下表的引用页对应本轮内容，基线库存中的 pages 保留首次源码重审时的列表。
+
+合入版本分支时（`ebb40097`，2026-12-13）按当时的内容重读了基线之后改过的两份工具文件：`tooling/live/round-facts.ts` 与 `tooling/testing/run-typescript-tests.ts`。这两行的 SHA-256 前缀是重读时的内容，其余各行与基线相同；基线文件库存保留基线时的摘要。经过见[本轮复核](../plans/review-2026-12-12-paths/ledger.md)末段。
 
 [图谱入口](README.md) · [逐图台账](01-diagram-review-ledger.md) · [基线文件库存](../plans/review-2026-12-12-1.4.12/source-inventory.json) · [TS 静态邻接表](../plans/review-2026-12-12-1.4.12/import-graph.json) · [逐页依据](../plans/review-2026-12-12-depth/validation-provenance.md)
 
@@ -623,7 +625,7 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | `tooling/live/receipt.ts` | 1 / 3 | [17·实验、原生尝试与导入回执](17-artifacts-and-contracts/lab-and-live-tools.md) | `c3e2013de216` |
 | `tooling/live/round-catalog.ts` | 2 / 8 | [17·现场判定与下一步度量](17-artifacts-and-contracts/rounds-and-metrics.md) | `8264ce98b137` |
 | `tooling/live/round-check.ts` | 2 / 8 | [17·总览](17-artifacts-and-contracts/README.md)、[17·现场判定与下一步度量](17-artifacts-and-contracts/rounds-and-metrics.md) | `04133ec998b9` |
-| `tooling/live/round-facts.ts` | 2 / 8 | [17·现场判定与下一步度量](17-artifacts-and-contracts/rounds-and-metrics.md) | `cfb1a5b28461` |
+| `tooling/live/round-facts.ts` | 2 / 8 | [17·现场判定与下一步度量](17-artifacts-and-contracts/rounds-and-metrics.md) | `4c70a73ae2e6` |
 | `tooling/live/round-mark.ts` | 4 / 6 | [17·现场判定与下一步度量](17-artifacts-and-contracts/rounds-and-metrics.md) | `85bd9c957c0c` |
 | `tooling/live/round-predicates.ts` | 1 / 7 | [17·现场判定与下一步度量](17-artifacts-and-contracts/rounds-and-metrics.md) | `92b0f859ff67` |
 | `tooling/live/round-report-text.ts` | 1 / 1 | — | `9888be78ec51` |
@@ -665,7 +667,7 @@ sourceFingerprint: "sha256:d3829c953394b9b09db75bdc2bcf94d7b1faad131bf7495d41564
 | `tooling/testing/flaky.ts` | 1 / 3 | — | `2b7adc616e24` |
 | `tooling/testing/impacted-tests.ts` | 5 / 0 | — | `c813df975b86` |
 | `tooling/testing/model-options.ts` | 3 / 0 | [17·持续集成报告的证明范围](17-artifacts-and-contracts/ci-and-model-evidence.md) | `8307cf64f401` |
-| `tooling/testing/run-typescript-tests.ts` | 3 / 4 | [17·验证回执怎样结算](17-artifacts-and-contracts/maintainer-verification.md) | `b5768e5d42aa` |
+| `tooling/testing/run-typescript-tests.ts` | 3 / 4 | [17·验证回执怎样结算](17-artifacts-and-contracts/maintainer-verification.md) | `1c6a9275dee6` |
 | `tooling/testing/test-duration-report.ts` | 2 / 4 | — | `95856aa28040` |
 | `tooling/testing/test-event-reporter.ts` | 1 / 0 | — | `872521ccfdd3` |
 | `tooling/testing/test-levels.ts` | 1 / 2 | — | `a5bf8b85f10f` |

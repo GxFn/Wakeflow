@@ -74,3 +74,4 @@
 | [w-tmux-triage-codex.md](./w-tmux-triage-codex.md) | tmux 一轮的异常追查：14 条，材料不足 4、模型失误 8、宿主 1、判断不了 1；1 条应改（登记簿 H58），3 条并为 H59 | 116 |
 | [w-check-links-review.md](./w-check-links-review.md) | 现场检查器清空链修正（`6d9ca1b9`）的独立评审：没有小问题以上的发现，4 条小问题取 3 条 | 62 |
 | [w-tmux-steps-codex.md](./w-tmux-steps-codex.md) | tmux 一轮里 Controller 每一步的耗时：按种类、按轮、按窗口操作，K30、K32、K33 的读数 | 94 |
+| [w-desktop-round-notes.md](./w-desktop-round-notes.md) | desktop 现场一轮驱动者的逐行笔记（原文，UTC 时刻）：12 行各自的记录读数、现场陈述的回答、暂停与恢复、判定的结果（门日志 §13.382） | 334 |

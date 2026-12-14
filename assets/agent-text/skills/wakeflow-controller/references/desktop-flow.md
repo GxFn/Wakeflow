@@ -300,8 +300,10 @@ archive this Controller session, restore it and then send it a message: that
 message restarts its process on the current artifact (a session whose process
 already ended restarts the same way on its next message, with no archive).
 If status still shows it outdated after that message, tell the user and write
-nothing until it changes. Once status shows the runtime artifact current, call
-`wakeflow_verify`, and preview and apply reconcile for the gates it names
+nothing until it changes. Once status shows the runtime artifact current, load
+the `wakeflow-controller` skill again and read again from disk the references
+you are about to use - the copies in your context predate the update - then
+call `wakeflow_verify`, and preview and apply reconcile for the gates it names
 (`host-settings-assets`, the helper's own bytes). An archived session is restored from the app's list
 of archived sessions; when the user cannot find it there, another session of
 theirs outside this workspace can bring it back with `unarchive_session`.

@@ -9,10 +9,11 @@ Load the `wakeflow-controller` skill and follow its "Step 13 - Close the pod"
 section; the full create and close procedure is in its
 `references/windows-and-pods.md`. Load both again when the plugin was
 updated since this session read them (`wakeflow_status` shows a
-`runtime.artifactVersion` new to this session): your copy predates the update.
+`runtime.artifactVersion` or `runtime.artifactManifestDigest` new to this
+session): your copy predates the update.
 
-First tool call: `wakeflow_pod` in preview, for the create or close intent the
-user asked for. Preview changes no workspace state; show the user the plan before applying
+Start with `wakeflow_status`, then call `wakeflow_pod` in preview, for the
+create or close intent the user asked for. Preview changes no workspace state; show the user the plan before applying
 it with exactly what preview returned.
 
 On create: one config transaction registers the pod's window set and one

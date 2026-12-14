@@ -919,6 +919,8 @@ async function scenarioWindowHandshake(context: ScenarioContext): Promise<string
     readonly next: { readonly frontier: string | null };
   };
   equal(inspection.binding.status, "unregistered");
+  // 1.4.13 J1（H54）：没有认领、没有落地的投递，经 MCP 的结果里没有落地之后的计数（数不出不是零）。
+  equal("sinceLanding" in (inspected.structuredContent as object), false);
   // card-01/reconfigure 写入的宿主启动偏好进入产品窗口的启动意图（§13.116 D1）；执行参数按宿主核对。
   context.driver.assertLaunchExecution(
     inspection.launchIntent.execution as unknown as Record<string, unknown>,

@@ -448,6 +448,20 @@
             }
           }
         },
+        "sinceLanding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["outsidePrompts"],
+          "description": "What reached the bound session since the claimed delivery landed. Present only while that delivery has landed, its result is not imported and the session's records were read in full; absent means not counted, not zero.",
+          "properties": {
+            "outsidePrompts": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 16384,
+              "description": "Prompts there that carried no Wakeflow permit and matched no recorded push. The count cannot say who sent them."
+            }
+          }
+        },
         "next": {
           "$ref": "#/$defs/next"
         }

@@ -423,9 +423,12 @@ imported, nobody else has prompted that session since, and it has sat idle
 for ten minutes; its steps send one short continue phrase and leave the
 record that marks the phrase as yours. A continue is not a second delivery -
 the task package is already in that session. `wait-for-turn` or `none` means
-there is nothing to push - still working, not yet quiet long enough, or
-someone else prompted that session since: leave it, and when it stays quiet
-without a result, ask the user whether they spoke in that window. `ask-user` means
+there is nothing to push - still working, not yet quiet long enough, or a
+prompt that was not yours reached that session since the landing: where the
+inspect result carries `sinceLanding.outsidePrompts`, it counts those and
+cannot say who sent one. Leave it, and when it stays quiet without a result,
+ask the user whether they spoke in that window, with the count when you have
+one. `ask-user` means
 the window waits for the user - a dialog, a menu, typed input, or a permission
 or login prompt (that last kind also shows in status as `attention` `needed`) - so tell them which
 window and what it asks for; never push text at such a window. After three

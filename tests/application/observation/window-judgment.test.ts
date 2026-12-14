@@ -719,6 +719,36 @@ test("表就是数据：十一行按设计的次序，最后一行总成立；�
   deepEqual(schema.$defs.askReason.enum, [...WAKEFLOW_WINDOW_ASK_REASONS]);
 });
 
+test("判断旁边的 `sinceLanding`（1.4.13 J1，H54）：可省、封闭，`outsidePrompts` 必有、整数、0 到 16384（与存下的 `sessionPrompts` 计数同一个上限）", () => {
+  const inspection = (
+    JSON.parse(
+      readFileSync(
+        path.join(
+          process.cwd(),
+          "src/contracts/schemas/entrypoints/wakeflow-window-host-binding-registration-result.schema.json",
+        ),
+        "utf8",
+      ),
+    ) as {
+      $defs: {
+        inspectionResult: {
+          required: string[];
+          properties: Record<string, Record<string, unknown>>;
+        };
+      };
+    }
+  ).$defs.inspectionResult;
+  equal(inspection.required.includes("sinceLanding"), false);
+  const { description, properties, ...shape } = inspection.properties.sinceLanding ?? {};
+  equal(typeof description, "string");
+  deepEqual(shape, { type: "object", additionalProperties: false, required: ["outsidePrompts"] });
+  const { description: countDescription, ...count } =
+    (properties as Record<string, Record<string, unknown>>).outsidePrompts ?? {};
+  equal(typeof countDescription, "string");
+  deepEqual(count, { type: "integer", minimum: 0, maximum: 16384 });
+  deepEqual(Object.keys(properties as object), ["outsidePrompts"]);
+});
+
 // ---- 汇集 ----------------------------------------------------------------------
 
 let sequence = 0;

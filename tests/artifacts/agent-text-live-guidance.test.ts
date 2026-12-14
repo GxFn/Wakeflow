@@ -318,6 +318,15 @@ test("C8：更新后先告诉用户再就地重启 Controller 自己，verify �
           indexOfRequired(rendered, "Restart the stale windows with the host's procedure"),
       "host assets are repaired before the peer windows restart",
     );
+    // 1.4.13 J1 修正轮（独立评审 SHOULD-FIX 1）：服务已经是当前的 Controller 照这一段先 verify、对账；重新加载技能、
+    // 从盘上重读参考排在它之前，两个宿主的渲染都一样。
+    ok(
+      indexOfRequired(
+        rendered,
+        "Order: this server first; once it is current, load the `wakeflow-controller` skill again and read again from disk the references you use, before you verify or write; then the published host assets, then the peer windows.",
+      ) < repairFirst,
+      "the reload comes before the reconcile",
+    );
   }
   // 本窗口的重启是完整的一条助手调用；其他窗口沿用同一前缀。
   ok(
@@ -355,6 +364,13 @@ test("C8：更新后先告诉用户再就地重启 Controller 自己，verify �
   equal(codexUpdate.includes("tmux"), false);
   // §13.161 B6-1：只有重启 Codex 应用才会重载 MCP；resume/continue 不会。
   ok(codexUpdate.includes("only an app restart reloads Wakeflow's MCP server"));
+  // 1.4.13 J1（H61）：续接的线程拿着更新前读的技能与参考，verify 之前先重新加载、重读。
+  ok(
+    indexOfRequired(
+      codexUpdate,
+      "Once status in the resumed chat shows the runtime artifact current, load the skill again and read the references you use again from disk",
+    ) < indexOfRequired(codexUpdate, "then call `wakeflow_verify`"),
+  );
   equal(codexUpdate.includes("reload its Wakeflow server"), false);
 
   // windowResume 只服务这一节；窗格没了的续接（新窗格加 relocate）留在 windowLaunch。
@@ -470,15 +486,29 @@ test("§13.188 首次引导与日常使用分开：first-run 参考只在新工�
     false,
   );
   // X31（§13.258 现场）：插件更新之后，长寿会话上下文里的技能是旧的；桌面上没有就地重启来提示重读，
-  // 所以三条命令都写明"status 报出本会话没见过的制品版本时重新加载技能"。
+  // 所以三条命令都写明"status 报出本会话没见过的制品版本时重新加载技能"。1.4.13 J1（H61）：同一版本号重建的制品只换
+  // 了清单摘要，条件放宽到"版本号或清单摘要是新的"。
   for (const command of ["commands/next.md", "commands/pod.md", "commands/status.md"]) {
     const text = flat(source(command));
-    ok(text.includes("a `runtime.artifactVersion` new to this session"), command);
+    ok(
+      text.includes(
+        "a `runtime.artifactVersion` or `runtime.artifactManifestDigest` new to this session",
+      ),
+      command,
+    );
     ok(
       /the cop(?:y|ies) in your context predates? it|your copy predates the update/u.test(text),
       command,
     );
   }
+  // 1.4.13 J1 修正轮（独立评审 SHOULD-FIX 3）：pod 命令的重读条件读 status，所以它也从 status 开始，不再先预览。
+  const pod = flat(source("commands/pod.md"));
+  ok(
+    pod.includes(
+      "Start with `wakeflow_status`, then call `wakeflow_pod` in preview, for the create or close intent the user asked for.",
+    ),
+  );
+  equal(pod.includes("First tool call: `wakeflow_pod`"), false);
   // 1.4 第 6 段现场：就地重启之后 Controller 只重读了技能，更新前读过的 reference 仍留在上下文里，
   // 改过的参考文本到不了它；`/next` 写明参考也要重读（tmux 助手的重启提示同样写了）。
   ok(
@@ -921,7 +951,8 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       // 1.4.11 B5（X39，门日志 §13.337）：宿主的时机不写成事实；下一轮服务仍然过期就请使用者归档、恢复再发消息。
       "an outdated server refuses writes (`runtime-artifact-outdated`), and a session's process may keep the old server for hours",
       "read `wakeflow_status` again on your next turn; when it still shows the runtime artifact outdated, ask the user in one sentence to archive this Controller session, restore it and message it",
-      "Once status shows the runtime artifact current, call `wakeflow_verify` and preview and apply reconcile",
+      // 1.4.13 J1（H61）：恢复之后的 Controller 照这一句从"当前"直接走到 verify；中间先重新加载技能、重读参考。
+      "Once status shows the runtime artifact current, load the skill again and read the references you use again from disk, then call `wakeflow_verify` and preview and apply reconcile",
       "relocate does not apply on this transport",
     ],
     "windowResume",
@@ -1280,6 +1311,10 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "the helper's landing lookup and `panes` or `sessions`",
       // 1.4.10 批 5：该不该让它继续由 inspect 判断，两种传输同一条规则；一次性的唤醒只设在自己的会话里。
       "The judgment answers `continue` (condition `stalled`) only when the landing was observed, no result was imported, nobody else has prompted that session since, and it has sat idle for ten minutes",
+      // 1.4.13 J1（H54）：`none` 的原因之一是落地之后有不是 Controller 发的提示；inspect 结果给出条数，问使用者时说出来。
+      // 修正轮（独立评审 SHOULD-FIX 2）：只凭发送返回接受的落地、落地记录过期清掉时没有这个成员，有数才说数。
+      "a prompt that was not yours reached that session since the landing: where the inspect result carries `sinceLanding.outsidePrompts`, it counts those and cannot say who sent one",
+      "ask the user whether they spoke in that window, with the count when you have one",
       "never push text at such a window",
       "arm it before you end a turn that waits on a delivery",
       "Arm it only in your own session, never in a target's",
@@ -1371,6 +1406,12 @@ test("K23：基线运行与相对验收在三份技能里是同一套说法，�
       "the after set is inside the before set",
       "touch no test, check configuration or lockfile the task did not ask for",
       "`sessionPrompts` shows nothing the report did not declare",
+      // 1.4.13 J1（X46 ④）：导入数到报告的 `reportedAt` 为止；宿主在后台命令结束之后自己开的一轮也算外来；
+      // `unobserved` 的三种原因（没有落地记录、落地记录读不到、记录读不全）都是这一段没数到。
+      "prompts submitted in the target session from the delivery's landing to the report",
+      // 修正轮（独立评审 NIT 1）：推送按这个窗口记下的短句认，桌面助手 `ready` 时记下、不一定发了；时刻只列最早 16 个。
+      "`nudgePrompts` matched a continue phrase recorded for this window, `outsidePrompts` are the rest (the host's own turn after a background command ended counts here too), with the times of the earliest 16; no content.",
+      "`unobserved` means that stretch could not be counted, not zero",
       "it is not a rework of this same check",
       'the criterion is absolute ("all pass") rather than relative',
       "Run that check once, near the end of a Demand that touches more than one repository",
@@ -1998,6 +2039,8 @@ test("1.4.11 B5（X39）：desktop 上更新之后不把宿主的时机写成事
       "ask the user, in one sentence, to archive this Controller session, restore it and then send it a message",
       "that process may live for hours",
       "If status still shows it outdated after that message, tell the user and write nothing until it changes",
+      // 1.4.13 J1（H61）：恢复的 Controller 从"当前"直接走到了 verify；中间先重新加载技能、从盘上重读参考。
+      "Once status shows the runtime artifact current, load the `wakeflow-controller` skill again and read again from disk the references you are about to use - the copies in your context predate the update - then call `wakeflow_verify`",
       // 同伴窗口在投递时才看的那条规则原样留着。
       "Only when it is there, run `sessions`: when its process is still listed, tell the user and, with their authorization, archive and unarchive that session so the delivery starts a fresh process",
     ],

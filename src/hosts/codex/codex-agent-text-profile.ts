@@ -107,12 +107,15 @@ const WORKTREE_LAUNCH =
 
 /**
  * 插件更新后的窗口换代（§13.134）：本线程先换代——它的服务只有用户能重连，在那之前不跑维护、
- * 也不换别的窗口（过期服务给的启动意图是旧的）；之后其他过期窗口开新线程加 replace。
+ * 也不换别的窗口（过期服务给的启动意图是旧的）；之后其他过期窗口开新线程加 replace。续接的线程里技能与参考还是
+ * 更新前读的：status 显示制品当前后先重新加载技能、从盘上重读要用的参考，再 verify（1.4.13 J1，H61）。
  */
 const WINDOW_RESUME =
   "when this serving MCP is outdated, ask the user to restart the Codex app and resume " +
   "this existing chat before maintenance: only an app restart reloads Wakeflow's MCP server; " +
-  "resuming or continuing a chat does not. A peer window that verify reports as `stale` " +
+  "resuming or continuing a chat does not. Once status in the resumed chat shows the runtime " +
+  "artifact current, load the skill again and read the references you use again from disk, " +
+  "then call `wakeflow_verify`. A peer window that verify reports as `stale` " +
   "(its session started under an older artifact) is refreshed the same way - the user " +
   "restarts the app once and resumes that existing chat through the host; `unverified` " +
   "peers carry no such evidence and are left alone. Replace its binding only when the old " +

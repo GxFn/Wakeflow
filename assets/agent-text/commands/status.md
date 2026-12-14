@@ -6,8 +6,9 @@ argument-hint: "[demand id]"
 Report where this Wakeflow workspace stands.
 
 Load the `wakeflow-controller` skill and follow its "Checking the workspace"
-section - again whenever the status shows a `runtime.artifactVersion` new to
-this session: the plugin was updated and the copy in your context predates it.
+section - again whenever the status shows a `runtime.artifactVersion` or
+`runtime.artifactManifestDigest` new to this session: the plugin was updated
+and the copy in your context predates it.
 `runtime-artifact-outdated` / `server-outdated` describe this serving
 MCP process; its `next` owner follows the host - `controller` where this
 Controller restarts its own window in place, `user` under desktop sessions,

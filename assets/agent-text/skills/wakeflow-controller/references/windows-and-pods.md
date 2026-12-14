@@ -286,7 +286,7 @@ start or at the end of a turn) and the permission mode the host reported.
 Only a replacing handshake renews the record; no gate fails on it, no action follows from it: never rebind for it, and do not report it unless the user asks.
 A `window-session-cleared` replace renews it too, though the process keeps the parameters it started with.
 
-Order: this server first, then the published host assets, then the peer windows. Once this server is current and verify fails `host-settings-assets` (status then lists `workspace-maintenance` ahead of the stale windows), preview and apply reconcile before you restart or launch any peer: where a published helper starts the windows, a window started by the previous artifact's helper lacks what the current one adds at launch, such as the write-deny rules - restart such a window once more after the reconcile.
+Order: this server first; once it is current, load the `wakeflow-controller` skill again and read again from disk the references you use, before you verify or write; then the published host assets, then the peer windows. Once this server is current and verify fails `host-settings-assets` (status then lists `workspace-maintenance` ahead of the stale windows), preview and apply reconcile before you restart or launch any peer: where a published helper starts the windows, a window started by the previous artifact's helper lacks what the current one adds at launch, such as the write-deny rules - restart such a window once more after the reconcile.
 Restart the stale windows with the host's procedure: {{windowResume}} Afterwards
 preview and apply reconcile for repairable workspace gates that remain. A peer's `unverified` state remains
 separate from those repairs and from Controller acceptance of returned work.

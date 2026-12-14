@@ -205,7 +205,8 @@ const WINDOW_LAUNCH =
  * 桌面：没有就地重启；L18（X20）曾看到 app 在几个回合内自行重载过期的 MCP 服务，2026-12-02（X39，门日志
  * §13.337）没有看到——那个会话的进程活了 9 小时以上，一直跑着旧服务。所以文本不把宿主的时机写成事实：
  * Controller 读 status，到下一轮服务仍然过期，就用一句话请使用者归档、恢复 Controller 会话再发一条消息；
- * status 显示制品当前后再 verify 与对账；没了的会话用 launch + replace 换，不 relocate。
+ * status 显示制品当前后先重新加载技能、从盘上重读要用的参考（上下文里的是更新前的，1.4.13 J1，H61），再 verify 与
+ * 对账；没了的会话用 launch + replace 换，不 relocate。
  */
 const WINDOW_RESUME =
   "under the tmux transport, if this serving MCP is outdated, first tell the user in one " +
@@ -254,8 +255,9 @@ const WINDOW_RESUME =
   "still shows the runtime artifact outdated, ask the user in one sentence to archive this " +
   "Controller session, restore it and message it: the message restarts its process on the " +
   "current artifact; still outdated after that, tell the user and write nothing until it " +
-  "changes. Once status shows the runtime artifact current, call `wakeflow_verify` " +
-  "and preview and apply reconcile. " +
+  "changes. Once status shows the runtime artifact current, load the skill again and read " +
+  "the references you use again from disk, then call `wakeflow_verify` and preview and apply " +
+  "reconcile. " +
   "Peer windows reported `stale` are `windows-refresh-pending` on a passing gate there: a " +
   "session runs on the current artifact once its old process has ended and its next message " +
   "has started a new one, and that process may live for hours, so restart none and send none " +

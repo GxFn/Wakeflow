@@ -30,6 +30,9 @@ hand - name its root, path and line where it has one), any `hostAssets` entry th
 with who owns each one. For a window those actions name, inspect it with a
 fresh observation and say what the judgment found and what its one action is,
 in the user's terms, not as helper commands. When `runtime-artifact-outdated` is yours, do that first: what an outdated server judged about a window is taken again after the restart.
+`nextActions` covers the workspace. Without `demandId`, `next` accounts for the recognized caller.
+Attribute Controller steps for creating or closing a worktree pod to the primary pod's Controller,
+even when the pod's windows are listed or your own `next.owner` is `none`.
 A window status does not name was judged from its records only, not inspected: say that no other window is named, not that the others are fine. A window's
 `launchIntent` `drifted` (its registered launch values differ from the
 configuration now) and the model or permission mode its `session` shows are

@@ -268,6 +268,16 @@ them, nor a host session id: the prompt is archived with the Demand, and the
 target takes the callback's destination from the callback permit its import
 returns, not from the prompt (`references/desktop-flow.md`, "The callback").
 
+A target is preparable when it is planned; for an implementation target, when
+a rework or a product-defect rework was requested; for a test target, when
+another attempt was requested; and for either, when its re-arms are exhausted
+and it needs a fresh envelope, which carries the rejected envelope's rework
+basis or resends the same test attempt.
+When inspect returns `prepare-delivery` after a binding change, follow
+the guidance on the earlier conversation in `references/windows-and-pods.md`.
+Prepare the target in inspect's `next.subject` with a new key, even if the
+old delivery landed, stayed indeterminate or still had re-arms left.
+
 ## Quick Demand
 
 A quick Demand runs in your own pod; in another pod's Controller window the
@@ -303,13 +313,6 @@ target - goes to the Design window. A step that refuses stops there
 claimed Demand to plan, a planned target to prepare. The generated landing
 document says plainly that no code fact was verified; the target verifies what
 it relies on.
-
-A target is preparable when it is planned; for an implementation target, when
-a rework or a product-defect rework was requested; for a test target, when
-another attempt was requested; and for either, when its re-arms are exhausted
-and it needs a fresh envelope, which carries the rejected envelope's rework
-basis or resends the same test attempt. Anything else is refused because the
-target already has work in flight.
 
 Replaying the same preparation key returns the first permit and the same
 fence while the window keeps that binding and conversation (otherwise the

@@ -117,6 +117,31 @@ async function completeNow(decided, followUp, complete, step) {
         });
     }
 }
+/**
+ * 完成或取消工具加工作区的下一步：同一个合同，`run` 先跑归档的工具；结果是归档的变更（`apply` 或 `recover`——
+ * 已完成、已取消、已在先前提交、或恢复补完，四种都意味着 Demand 已归档）时，再读不带 Demand 的 status，用它的
+ * `next` 换掉空的那个。预览原样交回，不带 planDigest 直接应用的完成被阻塞时也是（它交回的是带阻塞项的预览）；只有
+ * 被拒的调用在那一读之前就抛出。那一读的已归类拒绝丢下、结果原样交回（变更已经提交，不让它报错）；取消与没人认领的错误照常上抛。
+ */
+export function withWorkspaceNext(tool, status) {
+    return Object.freeze({
+        ...tool,
+        run: async (host, value, execution = {}) => {
+            const archived = await tool.run(host, value, execution);
+            if (archived.mode === "preview")
+                return archived;
+            const step = Object.freeze({ host, execution });
+            try {
+                const workspace = await status.run(host, { root: recordOf(value)?.root }, execution);
+                return Object.freeze({ ...archived, next: workspace.next });
+            }
+            catch (error) {
+                refusalOf(error, step, "$request.root");
+                return archived;
+            }
+        },
+    });
+}
 /** 决定工具加续接一步：同一个合同，`run` 先记下决定，再按请求规划下一份或完成。 */
 export function withFollowUp(decision, inner) {
     return Object.freeze({

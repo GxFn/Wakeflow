@@ -292,6 +292,8 @@ A pod is the only execution-environment abstraction: a complete window set
 (controller, design, test, one product window per repository) plus one
 execution location per repository. The main pod is `primary` and sits in the
 main checkout; every other pod works in a worktree.
+The primary pod's Controller registers the new pod's windows and handles retirement, checkout disposal and final close.
+For `pod-window-registration`, match the window to its pod. Setup means a worktree pod in `creating` with no active Demand.
 
 `wakeflow_pod` create:
 

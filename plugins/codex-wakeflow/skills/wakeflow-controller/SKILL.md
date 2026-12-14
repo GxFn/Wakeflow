@@ -129,7 +129,7 @@ for an implementation result or `wakeflow_record_test_review_decision` for a
 test result. On escalate, hand the user the issue, options and recommendation,
 then bring their answer back through `wakeflow_continue_demand`; a
 product-defect escalation instead returns to implementation delivery planning.
-A recorded decision is a step boundary, not a stop: go on from its `next` while it names you. Depth: `references/review-and-completion.md`.
+A recorded decision is a step boundary, not a stop: go on from its `next` while it names you and the Demand is not archived. Depth: `references/review-and-completion.md`.
 
 ### Step 12 - Complete and archive
 
@@ -139,7 +139,7 @@ root in one transaction; a blocked one writes nothing and lists the blockers. `w
 Demand that will not be finished (results and evidence are kept);
 `wakeflow_continue_demand` reopens a completed one for follow-up work. Check
 `requirement-coverage` against the entire frozen acceptance list; the reference
-holds the coverage rules and exclusions.
+holds the coverage rules and exclusions. An archive is a stop, also when a decision's `thenComplete` made it: report the `next` its result names and whose step it is, and do not start it.
 
 ### Step 13 - Close the pod
 

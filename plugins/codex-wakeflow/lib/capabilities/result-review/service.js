@@ -184,6 +184,7 @@ async function sessionRecords(context, sessionId, since) {
         promptDigest: record.promptDigest,
         promptPermitIds: record.promptPermitIds,
         recordedAt: record.recordedAt,
+        startSource: record.startSource,
     }));
 }
 const COMMIT_RECORDING_COUNT = Object.freeze({

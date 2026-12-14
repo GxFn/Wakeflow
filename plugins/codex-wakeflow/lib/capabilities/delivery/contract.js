@@ -17,7 +17,7 @@ export const WAKEFLOW_DELIVERY_PUBLIC_SCHEMA_VERSION = 1;
 export const PREPARE_DELIVERY_CONTRACT = wakeflowToolContract({
     name: "wakeflow_prepare_delivery",
     title: "Prepare Wakeflow Delivery",
-    description: "Prepare one delivery for a planned, rework-requested, product-defect-rework-requested, test-another-attempt-requested, or rejected-before-send (rearm-exhausted) target in one call with a client idempotency key: Wakeflow takes the window work claim, renders the prompt skeleton around the Controller's goal, focus, and boundary, appends the envelope with its fence token, and returns the one-shot permit (prompt, host action, fence). Implementation and test targets share this tool. Sending is the Agent host effect; record it with wakeflow_record_delivery_outcome.",
+    description: "Prepare one delivery for a planned, rework-requested, product-defect-rework-requested, test-another-attempt-requested, or rejected-before-send (rearm-exhausted) target in one call with a client idempotency key: Wakeflow takes the window work claim, renders the prompt skeleton around the Controller's goal, focus, and boundary, appends the envelope with its fence token, and returns the one-shot permit (prompt, host action, fence). If the window binding changed after issue, you can also prepare a new envelope for a prepared, accepted, indeterminate or rejected-before-send delivery whose result has yet to be imported. Implementation and test targets share this tool. Sending is the Agent host effect; record it with wakeflow_record_delivery_outcome.",
     shape: "append",
     destructive: false,
     requestSchema: WAKEFLOW_PREPARE_DELIVERY_REQUEST_SCHEMA,

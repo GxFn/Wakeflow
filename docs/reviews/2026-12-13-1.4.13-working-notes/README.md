@@ -18,3 +18,5 @@
 | [j-design.md](./j-design.md) | 第 J 批设计（初稿，不再改；取舍以 j-decisions.md 为准）（GPT-6.3 Astra，`high`，读受限的副本）：外来提示数、使用者按停、后台命令结束的那条提示、更新之后重读，各自的现状、做法与代价 | 207 |
 | [j-design-critique.md](./j-design-critique.md) | 对设计初稿的挑错（Opus，`high`，只读）：挡路 1、应改 8、小 7；按停只需动“停住”一行，私有事件不比加进枚举小，固定的 status 提示代价最大 | 137 |
 | [j-decisions.md](./j-decisions.md) | 挑错之后的取舍：交使用者裁决的三项（已裁决）、维护者定的各项、分两步做、先决条件查到哪里 | 86 |
+| [t-worksheet.md](./t-worksheet.md) | 第 T 批的工作表（初稿，不再改；取舍以 t-decisions.md 为准）（GPT-6.3 Astra，`high`，读受限的副本）：27 处改动各自的原文、替换句与占用，托管文字与目录的摘要怎么换，对登记簿的更正 | 117 |
+| [t-decisions.md](./t-decisions.md) | 工作表核对之后的取舍：交使用者裁决的五项（已裁决）、维护者改掉的几句、登记、没有验证的 | 79 |

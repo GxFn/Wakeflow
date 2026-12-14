@@ -19,7 +19,7 @@ import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
 import { readUtcWallClock } from "../../foundation/time/wall-clock.js";
 import { observeRepositoryPointers, } from "../../application/observation/repository-pointer-observation.js";
 import { assembleWindowFacts, windowCheckoutFacts, windowGoneByRecords, } from "../../application/observation/window-facts.js";
-import { judgeWindow } from "../../application/observation/window-judgment.js";
+import { judgeWindow, } from "../../application/observation/window-judgment.js";
 import { deriveWindowRuntime } from "../../application/observation/window-runtime.js";
 import { createClearedSessionLinkBuilder } from "../../application/observation/cleared-session-link.js";
 import { clearedSessionChainOf, windowSessionChoicesOf, } from "../../application/observation/window-session-choices.js";
@@ -697,7 +697,8 @@ function presenceObservationOf(context, loaded, windowId, liveness) {
  * 这个窗口的状况与唯一的动作（1.4.10 设计 4.2）：与 status 同一个汇集（`assembleWindowFacts`）、同一个判断
  * （`judgeWindow`）。inspect 带了存活观察时由窗口传输端口分类成在场；手里有认领时读这份投递的事实（第 8 行）；
  * 不持有认领的已登记窗口找它的目标有没有一份签发给先前绑定、准备换得掉的投递（1.4.12 E3c，H40），找到的随判断交回，
- * `next` 据此点名那个目标；认出调用窗口就是这个窗口时，Controller 重启自己不先确认空闲。
+ * `next` 据此点名那个目标；认出调用窗口就是这个窗口时，Controller 重启自己不先确认空闲。判断读到的投递事实也一并交回
+ * （没有认领或读不出为 null），inspect 结果从它取落地之后的外来提示数（1.4.13 J1，H54），不再读第二遍。
  */
 async function windowJudgmentOf(context, loaded, windowId, liveness) {
     const binding = loaded.binding;
@@ -707,6 +708,15 @@ async function windowJudgmentOf(context, loaded, windowId, liveness) {
             root: context.root,
             windowId,
             bindingId: binding.bindingId,
+            signal: context.signal,
+        });
+    const delivery = loaded.claim === null
+        ? null
+        : await observeWindowDelivery({
+            root: context.root,
+            hostId: context.host.hostId,
+            claim: loaded.claim,
+            now: loaded.now,
             signal: context.signal,
         });
     const index = loaded.sessions.index;
@@ -727,21 +737,23 @@ async function windowJudgmentOf(context, loaded, windowId, liveness) {
         stale,
         checkout: windowCheckoutFacts(await checkoutSourceOf(context, loaded)),
         claimHeld: loaded.claim !== null,
-        delivery: loaded.claim === null
-            ? null
-            : await observeWindowDelivery({
-                root: context.root,
-                hostId: context.host.hostId,
-                claim: loaded.claim,
-                now: loaded.now,
-                signal: context.signal,
-            }),
+        delivery,
         earlierBindingDelivery: earlier !== null,
         observation: presenceObservationOf(context, loaded, windowId, liveness),
         self: context.caller !== null && context.caller.windowId === context.window?.windowId,
         transport: context.host.transport,
     }));
-    return Object.freeze({ verdict, earlier });
+    return Object.freeze({ verdict, earlier, delivery });
+}
+/**
+ * 落地之后到达绑定会话、既没带 Wakeflow 许可也对不上推过的短句的提示条数（1.4.13 J1，H54）：判断的 `stalled` 一行
+ * 要它为零，Controller 从这里看得出 `none` 是不是因为有人在那个会话里说过话。只在这份投递的事实读得出、已落地、结果
+ * 还没导入时给，零照实给；数不出（没有认领、没落地、事实读不全、已导入）就没有这个成员，不是零。数说不出是谁发的。
+ */
+function sinceLandingOf(delivery) {
+    if (delivery === null || delivery.landing === null || delivery.resultImported)
+        return {};
+    return { sinceLanding: { outsidePrompts: delivery.outsidePromptsSinceLanding } };
 }
 /**
  * inspect 结果里的定位：在不在；定位记下的宿主会话（桌面 app 的 `local_` id，由传输端口给出，没有为空）也一并给出，
@@ -759,7 +771,7 @@ async function inspectionResult(context, loaded, liveness) {
     if (context.window === null || context.intent === null) {
         fail("not-found", "window-unknown", "$request.windowId");
     }
-    const { verdict: judgment, earlier } = await windowJudgmentOf(context, loaded, context.window.windowId, liveness);
+    const { verdict: judgment, earlier, delivery, } = await windowJudgmentOf(context, loaded, context.window.windowId, liveness);
     const launchValues = resolvedLaunchValuesOf(context, loaded.sessionChoices);
     return {
         kind: "WakeflowWindowBindingInspection",
@@ -805,6 +817,7 @@ async function inspectionResult(context, loaded, liveness) {
                 launchValues,
             }),
         },
+        ...sinceLandingOf(delivery),
         next: nextFor(context, loaded.bindings, loaded.binding !== null, claimNextFacts(loaded, judgment), judgment.action === "prepare-delivery" ? earlier : null),
     };
 }

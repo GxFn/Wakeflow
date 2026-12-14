@@ -38,14 +38,14 @@ decision advances the workflow. Then do the work inspection cannot do:
    `independentChecks` the anchors you re-checked, rested on the report's
    named runs for (`establishedBy: reported-runs`), or disagree with - not a retelling of every one. A result without them was written before they
    existed, not hiding them.
-   The unit's `sessionPrompts` is Wakeflow's own count beside that account:
-   prompts submitted in the target session between the delivery's landing and
-   the import - `permitPrompts` carried a Wakeflow permit, `nudgePrompts`
-   matched a continue phrase you pushed, `outsidePrompts` are the rest, with
-   their times. It holds no content. Outside prompts the report does not
-   declare are a question for the user ("did you speak to that window?"), not
-   a finding against the target; `unobserved` means there was no landing
-   record to count from, not zero.
+   The unit's `sessionPrompts` is Wakeflow's own count beside that account: prompts
+   submitted in the target session from the delivery's landing to the report -
+   `permitPrompts` carried a Wakeflow permit, `nudgePrompts` matched a continue
+   phrase recorded for this window, `outsidePrompts` are the rest (the host's own
+   turn after a background command ended counts here too), with the times of the
+   earliest 16; no content. Outside prompts the report does not declare are a
+   question for the user ("did you speak to that window?"), not a finding against
+   the target; `unobserved` means that stretch could not be counted, not zero.
 3. Notice what is missing. An anchor answered with a confident sentence and no
    evidence is the most common failure you will see.
 

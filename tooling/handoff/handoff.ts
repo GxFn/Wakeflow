@@ -3,6 +3,11 @@ import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync } from "n
 import { userInfo } from "node:os";
 import path from "node:path";
 import { BUILD_LOCK_TOKEN_VARIABLE, withBuildLock } from "../build-lock.js";
+import {
+  firstProblems,
+  inspectRegister,
+  REGISTER_GENERATOR_PATH,
+} from "../codegen/open-items-register-check.js";
 import { privateDirectory, writeReport } from "../verification/files.js";
 import { inspectNodePin, NODE_PIN_FILE } from "../verification/node-pin.js";
 import { npmCommand, runLoggedCommand } from "../verification/process.js";
@@ -21,15 +26,16 @@ import {
 /**
  * Wakeflow Tooling / Handoff：交接前的只读检查单，把 CLAUDE.md 的交接规则变成一条命令。
  *
- * 十一项检查各自给出 passed / failed / unavailable（第九项是当前分支在远端的门最近一次的结果，第十项是
- * 正在运行的 Node 与 `.nvmrc` 是否一致，第十一项是 `npm audit` 的结果——随制品发出的依赖有通告才失败，
+ * 十二项检查各自给出 passed / failed / unavailable（第十项是当前分支在远端的门最近一次的结果，第十一项是
+ * 正在运行的 Node 与 `.nvmrc` 是否一致，第十二项是 `npm audit` 的结果——随制品发出的依赖有通告才失败，
  * 只在开发依赖里的按 review 列出，见下）：空白错误（`git diff --check`）、私有内容
  * （本机家目录与临时目录路径、凭证样式）、制品新鲜度（`npm run build:check`）、版本字节
  * （ADR-0021：当前版本的 `v<version>` tag 存在时两份制品清单的文件摘要必须与 tag 一致，
  * 字节变了先 bump；tag 不存在只记录未比较）、文档指针
  * （docs/README 的"最新节点"是否指向 gate-log 最后一节，reviews/references 是否都被索引，
  * 脚手架的"验证待填"占位与 README 的"待填"是否还留着，最后一节写"未提交"而树里只有 docs
- * 改动时按 review 点名）、耗时表覆盖（tests 下的每个 `.test.ts` 在 `test-durations.json` 里
+ * 改动时按 review 点名）、登记簿（当前版本下的标记与生成块，同生成器的 `check`，进程内）、
+ * 耗时表覆盖（tests 下的每个 `.test.ts` 在 `test-durations.json` 里
  * 有条目，按 review 点名缺口）、指令文件一致（`CLAUDE.md` 与 `AGENTS.md` 除标题与 Host
  * Boundary 一节外逐节相同）与 Git 概况。它不改任何文件，不是隐私门的替代：内核的隐私扫描
  * 仍是证据与归档的权威，这里只是提交前的维护者便利检查。
@@ -47,6 +53,7 @@ export interface HandoffCheck {
     | "artifacts"
     | "version-bytes"
     | "docs-pointers"
+    | "register"
     | "test-durations"
     | "instructions-parity"
     | "git"
@@ -111,12 +118,7 @@ function git(root: string, args: readonly string[]) {
 }
 
 function bounded(details: string[]): readonly string[] {
-  return details.length > MAXIMUM_DETAILS
-    ? Object.freeze([
-        ...details.slice(0, MAXIMUM_DETAILS),
-        `… ${details.length - MAXIMUM_DETAILS} more`,
-      ])
-    : Object.freeze([...details]);
+  return Object.freeze(firstProblems(details, MAXIMUM_DETAILS));
 }
 
 function whitespaceCheck(root: string): HandoffCheck {
@@ -172,6 +174,14 @@ function classifyLine(
         })();
   if (credential === null) return null;
   return { severity: file.startsWith("tests/") ? "review" : "fail", kind: credential };
+}
+
+/**
+ * 一段文字是否命中上面的私有内容模式（当前用户的家目录、几个临时目录前缀、凭证样式），不分严重程度；
+ * 只认这些模式，不是任意路径的探测器。`ci export` 用它决定一个失败用例的名字能不能导出（open-items D30）。
+ */
+export function carriesPrivateContent(text: string): boolean {
+  return classifyLine("", text, machinePathPatterns()) !== null;
 }
 
 function addedLinesByFile(root: string): Map<string, string[]> | null {
@@ -376,6 +386,37 @@ function docsPointersCheck(root: string): HandoffCheck {
     name: "docs-pointers",
     status: details.length === 0 ? "passed" : "failed",
     details: bounded([...details, ...reviews.map((entry) => `review ${entry}`)]),
+  };
+}
+
+const MAXIMUM_REGISTER_DETAILS = 5;
+
+/**
+ * 登记簿（open-items D31）：生成器的 `check` 那一遍——当前版本下的标记与生成块——在进程内跑，不起子进程。
+ * 版本号先提交、第 0 档后跑时变更集里已经没有版本输入，影响选择选不到登记簿的测试；交接每次都核对。
+ */
+async function registerCheck(root: string): Promise<HandoffCheck> {
+  const name = "register";
+  const inspection = await inspectRegister(root, { compareBlock: true });
+  if (inspection.state !== "checked")
+    return {
+      name,
+      status: inspection.state === "absent" ? "passed" : "unavailable",
+      details: [inspection.detail],
+    };
+  if (inspection.problems.length === 0)
+    return {
+      name,
+      status: "passed",
+      details: [`${inspection.register} is consistent under ${inspection.version}`],
+    };
+  return {
+    name,
+    status: "failed",
+    details: [
+      `${inspection.register} has ${inspection.problems.length} problem(s) under ${inspection.version}; node ${REGISTER_GENERATOR_PATH} check --repo-root . lists them all`,
+      ...firstProblems(inspection.problems, MAXIMUM_REGISTER_DETAILS),
+    ],
   };
 }
 
@@ -741,6 +782,7 @@ export async function checkHandoff(
     await artifactsCheck(root, options),
     versionBytesCheck(root),
     docsPointersCheck(root),
+    await registerCheck(root),
     testDurationsCheck(root),
     instructionsParityCheck(root),
     gitCheck(root),

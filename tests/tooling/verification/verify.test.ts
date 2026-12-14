@@ -31,6 +31,7 @@ import { killChildProcess, waitForChildPid } from "../../support/child-process.j
  * `wf verify` and `wf ci export|verify` (level 4, maintainer tooling): real child runs in a disposable
  * Git fixture leave private receipts, and the public CI export re-checks completeness from the facts
  * the receipt records (open-items W35: a quick `--changed` run that selects no tests is complete).
+ * A red run's export names its failing cases, bounded and without error text (open-items D30).
  * The gate profile starts only on the Node that `.nvmrc` pins (open-items D14); the refusal is
  * shown on the function and once through the real CLI process. It also starts only with the
  * standard model options (1.4.12 T0a: the default seed and runs, scale 1, no named property, no
@@ -135,6 +136,7 @@ test("verification records a real child test run with source identity and durabl
   equal(publicBytes.includes(receipt.privateToken), false);
   equal(JSON.parse(publicBytes).tests.counts.tests, 1);
   equal(JSON.parse(publicBytes).tests.files[0].file, "tests/case.test.ts");
+  deepEqual(JSON.parse(publicBytes).tests.failedCases, { total: 0, cases: [] });
   equal(
     JSON.parse(publicBytes).modelTests.seed,
     Number(process.env.WAKEFLOW_MODEL_SEED ?? "20261003"),
@@ -172,6 +174,58 @@ test("verification records a real child test run with source identity and durabl
   writeFileSync(events, `${readFileSync(events, "utf8")}\n`);
   throws(() => proposeTestDurations(root, path.join(root, result.receipt)), /digest changed/u);
   throws(() => exportCiVerification(root, summaryFile), /differs from its receipt/u);
+
+  // A red run names its failing cases (open-items D30): 21 fail, 20 are listed in file-then-name
+  // order and the total says 21; a long name is cut to 200 characters; a name carrying a machine
+  // path or a token shape is withheld; the error text, which carries the fixture root, never exports.
+  // One case is declared in an imported module that is not a `*.test.ts` file (as the scenario
+  // chain's are): it names that module, and the export still succeeds.
+  const user = os.userInfo().username;
+  const token = ["gh", "p_", "A".repeat(24)].join("");
+  const names = [
+    ...Array.from({ length: 17 }, (_, index) => `fails ${String(index).padStart(2, "0")}`),
+    `a long name ${"x".repeat(250)}`,
+    `reads /Users/${user}/notes.txt`,
+    `sends ${token}`,
+  ];
+  const throwing = "()=>{throw new Error('synthetic error at '+process.cwd())}";
+  const failing = fixture(
+    t,
+    `import {declare} from './acceptance.chain.js';declare();${names
+      .map((name) => `test(${JSON.stringify(name)},${throwing});`)
+      .join("")}test('passes',()=>{});`,
+  );
+  writeFileSync(path.join(failing, "tests/acceptance.chain.ts"), "// declared fixture module\n");
+  writeFileSync(
+    path.join(failing, ".build/tests/acceptance.chain.js"),
+    `import {test} from 'node:test';export function declare(){test('declared in a chain module',${throwing});}\n`,
+  );
+  const red = await verifyRepository(failing, { profile: "gate", files: [], concurrency: "1" });
+  equal(red.status, "failed");
+  const redSummary = path.join(failing, ".build/summary.json");
+  writeFileSync(redSummary, JSON.stringify(red));
+  const redExport = exportCiVerification(failing, redSummary);
+  equal(redExport.verificationStatus, "failed");
+  const redBytes = readFileSync(path.join(failing, redExport.directory, "report.json"), "utf8");
+  const failed = JSON.parse(redBytes).tests.failedCases;
+  equal(failed.total, 21);
+  equal(failed.cases.length, 20);
+  deepEqual(failed.cases.slice(0, 5), [
+    { file: "tests/acceptance.chain.ts", name: "declared in a chain module" },
+    { file: "tests/case.test.ts", name: "(name withheld)" },
+    { file: "tests/case.test.ts", name: "(name withheld)" },
+    { file: "tests/case.test.ts", name: `a long name ${"x".repeat(188)}` },
+    { file: "tests/case.test.ts", name: "fails 00" },
+  ]);
+  equal(failed.cases.at(-1).name, "fails 15");
+  for (const [label, leak] of [
+    ["fixture root", failing],
+    ["home directory", `/Users/${user}`],
+    ["token", token],
+    ["error text", "synthetic error"],
+  ] as const)
+    equal(redBytes.includes(leak), false, label);
+  equal(verifyCiBundle(path.join(failing, redExport.directory)).verificationStatus, "failed");
 });
 
 test("an already cancelled verification never runs its command and still leaves an interrupted receipt", async (t) => {

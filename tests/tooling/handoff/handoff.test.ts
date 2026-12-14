@@ -1,16 +1,19 @@
 import { deepEqual, equal, match, ok } from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import { type TestContext, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { checkHandoff } from "../../../tooling/handoff/handoff.js";
 import { runGit } from "../../support/git-fixture.js";
 import { disposableRoot } from "../../support/temp-root.js";
 import { writeTextFile } from "../../support/write-tree.js";
 
 /**
- * `wf handoff`（第 4 级，维护者工具）：只读交接检查单的十一项判定与整体状态，夹具是一次性 Git
+ * `wf handoff`（第 4 级，维护者工具）：只读交接检查单的十二项判定与整体状态，夹具是一次性 Git
  * 检出，`build:check` 由夹具脚本充当。整体状态的规则——显式 `--no-artifacts` 跳过的 build:check
  * 不计入，必需检查没能执行即 unavailable（退出码 2）——见 open-items W26。远端门与依赖审计两项由注入的
- * 读取替身给结果，不起 `gh`、不起 `npm audit`、不碰网络。
+ * 读取替身给结果，不起 `gh`、不起 `npm audit`、不碰网络。登记簿一项用本仓库的生成器（open-items D31）。
  */
 
 function git(root: string, args: readonly string[]): void {
@@ -63,6 +66,8 @@ test("干净的检出：各项检查通过，不运行 build:check 时该项为 
       ["artifacts", "unavailable"],
       ["version-bytes", "passed"],
       ["docs-pointers", "passed"],
+      // 夹具没有登记簿的生成器：没有可核对的。
+      ["register", "passed"],
       ["test-durations", "passed"],
       ["instructions-parity", "passed"],
       ["git", "passed"],
@@ -86,7 +91,86 @@ test("干净的检出：各项检查通过，不运行 build:check 时该项为 
   ]);
   deepEqual(check(report, "test-durations").details, ["no tooling/testing/test-durations.json"]);
   deepEqual(check(report, "instructions-parity").details, ["no instruction files"]);
+  match(
+    check(report, "register").details.join("\n"),
+    /^no tooling\/codegen\/.*; nothing to check$/u,
+  );
   match(check(report, "git").details.join("\n"), /modified, 0 untracked/u);
+});
+
+test("register（open-items D31）：当前版本下的标记与生成块在进程内核对；版本号改了而条目没跟上即失败，问题只列前五条；生成器在而登记簿读不到是 unavailable", async (t) => {
+  const root = fixture(t);
+  // 生成器从本仓库原样复制。路径分段写：源文本里不出现资源边的提及词，改登记簿时就不会带上这个十几秒的
+  // 文件；生成器的接口由它自己的测试钉住。
+  const generator = path.join("tooling", "codegen", "open-items-register.mjs");
+  write(root, generator, readFileSync(path.join(process.cwd(), generator), "utf8"));
+  const versionInput = (version: string) =>
+    `${JSON.stringify({ kind: "WakeflowReleaseVersion", schemaVersion: 1, version })}\n`;
+  write(root, "assets/release/version.json", versionInput("1.4.13"));
+  write(
+    root,
+    "docs/README.md",
+    "| gate-log | active，最新节点 §13.1 | reviews/first.md | references/tools.md | references/open-items.md |\n",
+  );
+  const missing = await checkHandoff(root, { artifacts: false });
+  equal(missing.status, "unavailable");
+  equal(missing.exitCode, 2);
+  deepEqual(check(missing, "register"), {
+    name: "register",
+    status: "unavailable",
+    details: ["docs/references/open-items.md is unreadable"],
+  });
+
+  const tool = (await import(pathToFileURL(path.join(root, generator)).href)) as {
+    readonly renderRegister: (text: string) => string;
+  };
+  const register = (entries: readonly string[]) =>
+    tool.renderRegister(
+      [
+        "<!-- open-items:generated:start -->",
+        "<!-- open-items:generated:end -->",
+        "## A. 节",
+        ...entries,
+        "",
+      ].join("\n"),
+    );
+  write(
+    root,
+    "docs/references/open-items.md",
+    register(["- **A1** [低] 〔开放｜1.4.13 工具｜核心〕 排在当前版本的一个批次"]),
+  );
+  const sound = await checkHandoff(root, { artifacts: false });
+  equal(sound.status, "passed");
+  deepEqual(check(sound, "register"), {
+    name: "register",
+    status: "passed",
+    details: ["docs/references/open-items.md is consistent under 1.4.13"],
+  });
+
+  // 开一版只改了版本输入：排在旧版本的条目让这一项失败（1.4.13 的开头就是这样红的）。
+  write(root, "assets/release/version.json", versionInput("1.4.14"));
+  const opened = check(await checkHandoff(root, { artifacts: false }), "register");
+  equal(opened.status, "failed");
+  match(
+    opened.details[0] ?? "",
+    /has 1 problem\(s\) under 1\.4\.14; node .* check --repo-root \./u,
+  );
+  match(opened.details[1] ?? "", /^A1 \(line \d+\): slot 1\.4\.13 工具 is earlier than/u);
+
+  // 六条排到当前版本却没有批次词、生成块也没重建：七个问题，列前五条，其余数成一行。
+  write(root, "assets/release/version.json", versionInput("1.4.13"));
+  const sound13 = register(["- **A1** [低] 〔开放｜1.4.13 工具｜核心〕 排在当前版本的一个批次"]);
+  const unworded = ["A2", "A3", "A4", "A5", "A6", "A7"].map(
+    (id) => `- **${id}** [低] 〔开放｜1.4.13｜核心〕 没有批次词\n`,
+  );
+  write(root, "docs/references/open-items.md", `${sound13}${unworded.join("")}`);
+  const broken = await checkHandoff(root, { artifacts: false });
+  equal(broken.status, "failed");
+  const details = check(broken, "register").details;
+  match(details[0] ?? "", /has 7 problem\(s\) under 1\.4\.13/u);
+  equal(details.length, 7);
+  ok(details.slice(1, 6).every((line) => /^A[2-6] \(line \d+\): slot 1\.4\.13: /u.test(line)));
+  equal(details[6], "… 2 more");
 });
 
 test("过期标记点名：脚手架占位、README 的（待填）按失败；最后一节写未提交而树里只有 docs 改动按 review", async (t) => {

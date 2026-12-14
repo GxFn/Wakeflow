@@ -358,6 +358,24 @@ test("制品 `lib/` 的改动只选中按路径加载提交的制品的测试，
   ]);
 });
 
+test("只改版本输入也选中核对登记簿的测试：资源边把版本输入、登记簿与生成器接到它（open-items D31）", (t) => {
+  const root = fixture(t);
+  // 本仓库里那个测试的源文本原样放进夹具：钉住的是它真的点名了这条边的提及词，而不是夹具自己写的一句。
+  const registerTest = "tests/tooling/codegen/open-items-register.test.ts";
+  write(root, registerTest, readFileSync(path.join(process.cwd(), registerTest), "utf8"));
+  write(root, "assets/release/version.json", '{"version":"1.4.13"}\n');
+  git(root, ["add", "."]);
+  git(root, ["commit", "-qm", "register test"]);
+  deepEqual(selectImpactedTests(root).tests, []);
+
+  write(root, "assets/release/version.json", '{"version":"1.4.14"}\n');
+  const selection = selectImpactedTests(root);
+  deepEqual(selection.changed, ["assets/release/version.json"]);
+  deepEqual(selection.tests, [registerTest]);
+  deepEqual(selection.reasons, { [registerTest]: "assets/release/version.json" });
+  equal(selection.fullGateRecommended, false);
+});
+
 test("按路径清点 `src/` 的测试与复杂度允许清单的测试不经任何导入：`src/` 里任何改动都带上它们", (t) => {
   const root = fixture(t);
   write(

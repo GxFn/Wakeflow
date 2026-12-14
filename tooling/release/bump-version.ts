@@ -8,6 +8,12 @@ import {
   pluginManifestPath,
   readReleaseVersion,
 } from "../artifacts/plugin-metadata.js";
+import {
+  firstProblems,
+  inspectRegister,
+  REGISTER_GENERATOR_PATH,
+  type RegisterInspection,
+} from "../codegen/open-items-register-check.js";
 
 /**
  * Wakeflow Tooling / Release：版本号准备（`wf release bump --version X [--apply]`）。
@@ -15,12 +21,15 @@ import {
  * 唯一版本输入是 `assets/release/version.json`；Claude marketplace 的 `wakeflow` 条目是手工维护的
  * 第二处。两个插件的 `package.json` 与清单由构建器从版本输入渲染，所以本命令只改前两处，并列出
  * 重建后才会跟上的生成文件。版本修改、重建、提交、推送、打 tag 与缓存刷新仍是各自独立的动作
- * （CLAUDE.md），`--apply` 只完成第一步；`release:check` 仍是提交后的严格门。
+ * （CLAUDE.md），`--apply` 只完成第一步；`release:check` 仍是提交后的严格门。登记簿按新版本核对的
+ * 问题列在后续步骤里，要与版本输入同一笔改（open-items D31）；只列出，不拒绝：一版的批次词要等它成了
+ * 当前版本才合法。
  */
 
 const VERSION_PATH = "assets/release/version.json";
 const CLAUDE_MARKETPLACE_PATH = ".claude-plugin/marketplace.json";
 const MAXIMUM_JSON_BYTES = 8 * 1024 * 1024;
+const MAXIMUM_REGISTER_STEPS = 20;
 
 export interface VersionBumpEdit {
   readonly path: string;
@@ -86,11 +95,25 @@ function generatedVersion(root: string, relative: string): string | null {
   }
 }
 
-export function planVersionBump(
+/** 登记簿在新版本下要改的：没有生成器的检出不说；读不到照实说；没有问题也说一句。 */
+function registerSteps(register: RegisterInspection, version: string): readonly string[] {
+  if (register.state !== "checked")
+    return register.state === "absent"
+      ? []
+      : [`the register was not checked under ${version}: ${register.detail}`];
+  if (register.problems.length === 0)
+    return [`${register.register} needs no change under ${version}`];
+  return [
+    `${register.register} has ${register.problems.length} problem(s) under ${version}; fix these in the same commit as the version input (the BATCHES table in ${REGISTER_GENERATOR_PATH} and the batch words of the entries slotted in ${version}):`,
+    ...firstProblems(register.problems, MAXIMUM_REGISTER_STEPS),
+  ];
+}
+
+export async function planVersionBump(
   rootInput: string,
   requested: string,
   options: Readonly<{ apply?: boolean }> = {},
-): Readonly<VersionBumpPlan> {
+): Promise<Readonly<VersionBumpPlan>> {
   const root = path.resolve(rootInput);
   const version = parseSemanticVersion(requested, "requested version");
   if (!isReleaseSeries(version))
@@ -113,6 +136,7 @@ export function planVersionBump(
       }),
     );
   });
+  const register = registerSteps(await inspectRegister(root, { version }), version);
   if (options.apply === true) {
     const versionDocument = readJson(root, VERSION_PATH);
     writeJson(root, VERSION_PATH, { ...versionDocument, version });
@@ -131,6 +155,7 @@ export function planVersionBump(
       options.apply === true
         ? "run `npm run build:artifacts:committed` to re-render the plugin versions"
         : "re-run with --apply to write the two version sources",
+      ...register,
       "run `npm test` and `npm run smoke:artifacts` on the rebuilt bytes",
       "commit, push, tag and refresh caches as separate, explicitly requested actions; `npm run release:check` gates the result",
     ]),

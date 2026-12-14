@@ -1,5 +1,6 @@
 import { mkdtempSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { carriesPrivateContent } from "../handoff/handoff.js";
 import { assertCanonicalDirectory } from "../lab/inventory.js";
 import { modelTestOptions } from "../testing/model-options.js";
 import { inspectTestRecording } from "../testing/test-recording.js";
@@ -104,18 +105,90 @@ function completenessRule(profile: string, receipt: Record<string, unknown>) {
     : { stages: [...QUICK_STATIC_STAGES, "focused-tests"], tests: "passed" as const };
 }
 
+/** A file in `files[]` ends in `.test.ts`; a case names its declaring module, any `tests/….ts`
+ * (the scenario chain declares its cases in a `.chain.ts` module). */
+function publicTestPath(value: unknown, ending = ".test.ts"): string {
+  if (
+    typeof value !== "string" ||
+    !/^tests\/[A-Za-z0-9_./-]+\.ts$/u.test(value) ||
+    !value.endsWith(ending) ||
+    value.includes("//") ||
+    value.split("/").some((part) => part === "." || part === "..")
+  )
+    throw new Error("Invalid public test path.");
+  return value;
+}
+
+/** At most this many failing cases are listed; `total` always counts all of them (open-items D30). */
+const MAXIMUM_FAILED_CASES = 20;
+const MAXIMUM_CASE_NAME_CHARACTERS = 200;
+/** Replaces a case name that the handoff's private-content patterns match. */
+const WITHHELD_CASE_NAME = "(name withheld)";
+
+const compareText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
+
+/**
+ * The process-isolated runner also reports each test file as a top-level test named by its compiled
+ * path (`<root>/.build/tests/….js`). That entry is the file, not a case: `files[]` already says
+ * whether the file passed, and its name is a machine path.
+ */
+function isFileEntry(event: Record<string, unknown>): boolean {
+  return (
+    event.nesting === 0 &&
+    typeof event.name === "string" &&
+    typeof event.file === "string" &&
+    event.name.endsWith(`/.build/${event.file.replace(/\.ts$/u, ".js")}`)
+  );
+}
+
+/**
+ * The failing cases: every `test` event with `passed: false` in the private stream (a parent whose
+ * subtest failed counts too) except the file entries, as the declaring module and the name cut to
+ * 200 characters, sorted by file and then name, at most 20. `failedCases` exists whenever `tests`
+ * does (`tests` is null for a run without a recording). A file that fails before it registers a case
+ * leaves no case here, and when the runner sent no file summary either it is not named anywhere:
+ * only the run's aggregate counts show the failure. A name is withheld when the handoff's
+ * private-content patterns match it (the current user's home path, the temporary-directory prefixes,
+ * credential shapes); that is all it checks, not every possible path. Error text, stacks, stdout and
+ * stderr are never read from the event.
+ */
+function failedCases(events: Buffer) {
+  const cases = events
+    .toString("utf8")
+    .trimEnd()
+    .split("\n")
+    .map((line): unknown => JSON.parse(line))
+    .filter(
+      (event): event is Record<string, unknown> =>
+        isRecord(event) && event.type === "test" && event.passed === false && !isFileEntry(event),
+    )
+    .map((event) => {
+      if (typeof event.name !== "string") throw new Error("Invalid test event.");
+      return {
+        file: publicTestPath(event.file, ".ts"),
+        name: carriesPrivateContent(event.name)
+          ? WITHHELD_CASE_NAME
+          : [...event.name].slice(0, MAXIMUM_CASE_NAME_CHARACTERS).join(""),
+      };
+    })
+    .sort(
+      (left, right) => compareText(left.file, right.file) || compareText(left.name, right.name),
+    );
+  return { total: cases.length, cases: cases.slice(0, MAXIMUM_FAILED_CASES) };
+}
+
 function testSummary(receipt: Record<string, unknown>, directory: string) {
   if (receipt.tests === null) return null;
   const proof = object(receipt.testEvidence);
+  let events: Buffer = Buffer.alloc(0);
   for (const [key, file] of [
     ["selection", "test-selection.json"],
     ["events", "test-events.jsonl"],
   ] as const) {
-    if (
-      sha256(readBoundedFile(path.join(directory, file), 128 * 1024 * 1024)) !==
-      digest(object(proof[key]).digest)
-    )
+    const bytes = readBoundedFile(path.join(directory, file), 128 * 1024 * 1024);
+    if (sha256(bytes) !== digest(object(proof[key]).digest))
       throw new Error("Test evidence differs from its receipt.");
+    if (key === "events") events = bytes;
   }
   const tests = inspectTestRecording(directory);
   const recorded = object(receipt.tests);
@@ -131,21 +204,22 @@ function testSummary(receipt: Record<string, unknown>, directory: string) {
     counts: publicCounts(tests.counts),
     selectedFiles: tests.selectedFiles.length,
     files: tests.fileResults.map((entry) => {
-      if (
-        typeof entry.file !== "string" ||
-        !/^tests\/[A-Za-z0-9_./-]+\.test\.ts$/u.test(entry.file) ||
-        entry.file.includes("//") ||
-        entry.file.split("/").some((part) => part === "." || part === "..") ||
-        typeof entry.success !== "boolean"
-      )
-        throw new Error("Invalid public test path.");
-      return { file: entry.file, success: entry.success, counts: publicCounts(entry.counts) };
+      if (typeof entry.success !== "boolean") throw new Error("Invalid public test path.");
+      return {
+        file: publicTestPath(entry.file),
+        success: entry.success,
+        counts: publicCounts(entry.counts),
+      };
     }),
+    failedCases: failedCases(events),
   };
 }
 
-/** The only exported fields are bounded categories, integers, timestamps and digests.
- * Raw commands, logs, exceptions, case names and arbitrary environment fields never enter this file. */
+/** The only exported fields are bounded categories, integers, timestamps, digests, repository-relative
+ * test paths and the failing cases (file and name, bounded, see `failedCases`; open-items D30). Raw
+ * commands, logs, exceptions, error text, stdout, stderr and arbitrary environment fields never enter
+ * this file. The field was added under schemaVersion 1: `verifyCiBundle` reads only kind, version,
+ * source and status, so a bundle with or without it verifies the same way. */
 export function exportCiVerification(repository: string, summaryFile: string) {
   assertCanonicalDirectory(repository);
   const summary = object(JSON.parse(readBoundedFile(summaryFile, 64 * 1024).toString("utf8")));

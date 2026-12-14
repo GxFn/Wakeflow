@@ -80,8 +80,16 @@ desktop 的一半（第 1、2 件，第 3 件的另一半）等使用者在场�
   没有被问）。
 - 抓取的会话里部署的 Wakeflow 插件有没有加载，窗格里看不出来；没有调用任何 Wakeflow 工具。
 
+## 2026-12-14 补：`Interrupt` 的文档、不认识的事件名
+
+- 宿主文档（hooks 一页）：被打断的一轮不跑 `Stop`，改跑 `Interrupt`（2.1.335 起）。`source` 是 `user`（人停的，或说不出发送者）、`session`（别的会话停的）、`system`（hook、插件、权限检查或服务停的）；`reason` 是 `stop`、`permission_denied`、`rewind`、`other`；`via` 可缺，是 `terminal` 或 `client`（来自 app 或服务的请求）。退出时与用排队的消息打断时不跑；除一个终端序列之外，它的输出与退出码被忽略。文档没有写 desktop 的 app 里按停跑不跑。
+- 宿主文档：会话开始的 hook 可以把文字交给会话（标准输出或 `additionalContext`），恢复时这个 hook 会再跑；恢复时文字是否照送，文档没有明说。Wakeflow 的观察 hook 约定从不输出，这条路没有走（第 J 批的取舍）。
+- 宿主文档：设置文件里不认识的 hook 事件名只跳过那一项，文件其余部分照常生效；插件的 hooks 文件里怎样，没有写。插件清单可以用 `engines` 声明宿主的最低版本（2.1.323 起认这个字段），版本不够时怎么处置没有写。
+- 量到（tmux，2.1.346，一次性的测试插件，hooks 文件里放一个宿主不认识的事件名）：`claude plugin validate` 通过并提示那一项“在运行时被忽略”；带着它启动的会话里，同一份文件的 `SessionStart`、`UserPromptSubmit`、`Stop` 各跑了一次；启动时没有提示、对话框或报错。量的是现在的宿主怎么处置不认识的名字，不是 2.1.335 之前的宿主本身；不带那个键的对照会话没有跑。
+
 ## 对设计的含义（只是输入，各批的设计说明自己定）
 
+- 〔2026-12-14：第 J 批的取舍见 [j-decisions.md](j-decisions.md)——记不记这种事件看 desktop 短测量到什么。〕
 - **J（H63）。** “使用者有意停下”在记录上分得出了：登记 `Interrupt`，`source: user` 的一条就是使用者按停。要定的是
   记成一种新的记录、还是并进已有的一种，以及判断表里 `stalled` 那一行怎么读它。
 - 〔2026-12-14：下面两条是量完当时的读法；第 S 批的取舍见 [s-decisions.md](s-decisions.md)——不记 `launchFlags`，

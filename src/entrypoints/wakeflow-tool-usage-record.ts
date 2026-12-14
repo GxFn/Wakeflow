@@ -313,14 +313,21 @@ function operationOf(tool: WakeflowToolName, request: unknown): string | null {
   return pairs.length === 0 ? null : pairs.join(",");
 }
 
-/** 请求顶层的 `demandId`，没有就取结果的；只认带类型的 Demand id，别的形状一律当作没有。 */
+/**
+ * 请求顶层的 `demandId`，没有就取结果的：顶层的，或回执里的 `publication.demandId`（建 Demand 的 apply 与
+ * recover 只在回执里带它，G23）；只认带类型的 Demand id，别的形状一律当作没有。
+ */
 function demandOf(call: Readonly<ToolUsageCall>): string | null {
   const requested = parseWakeflowDurableIdOfKindOrNull(
     ownMember(call.request, "demandId"),
     "demand",
   );
   if (requested !== null || !call.outcome.ok) return requested;
-  return parseWakeflowDurableIdOfKindOrNull(ownMember(call.outcome.result, "demandId"), "demand");
+  const result = call.outcome.result;
+  return parseWakeflowDurableIdOfKindOrNull(
+    ownMember(result, "demandId") ?? memberAt(result, ["publication", "demandId"]),
+    "demand",
+  );
 }
 
 function outcomeFields(outcome: ToolUsageOutcome): Readonly<Record<string, string | boolean>> {

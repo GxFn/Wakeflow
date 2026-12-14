@@ -173,6 +173,14 @@ test("1.4.13 N：建与关工作树 pod 的 Controller 步骤归主 pod 的 Cont
       ),
     );
     ok(!rendered.includes("the start of a resumed conversation does not count"));
+    // 1.4.13 批 T（H65 ⑤，修正轮）：回调可能先于目标那一轮结束到达——先评审证据，再读一次，不起后台等待。
+    ok(
+      rendered.includes(
+        "The callback can arrive before the target's turn ends, so a unit read right after it may still show the target's completion as `pending`: review the evidence first, then read the unit again before deciding, and start no background wait for it. When the record still has not come",
+      ),
+    );
+    ok(!rendered.includes("The callback is sent before the target window's turn ends"));
+    ok(!rendered.includes("wait and read the unit again instead of deciding around it"));
   }
 });
 
@@ -302,7 +310,7 @@ test("1.4.11 批 B7a：过期而持有已落地投递的窗口、强制释放与
     // status 为这种窗口读投递事实并给出路线（1.4.12 批 E3d，H48；`status-stale-delivery-route.test.ts`）。
     "When the judgment is `stale`, status names it `stale-window-resume` for the user, and its outdated server refuses that import",
     `so the inspect you run when its delivery stays silent judges it ${staleHoldingWork} unless it is working`,
-    "it gets the installed plugin once its session is archived and restored - by the user in the sidebar, or archived by you on their word and inspected again - and an archived window holding work is restored with its continue phrase",
+    "it gets the installed plugin once its session is archived and restored - by the user (archive in the sidebar, restore from Your library → Code → Archived), or archived by you on their word and inspected again - and an archived window holding work is restored with its continue phrase",
     "and one whose outdated server refuses a write reports that and stops",
     "While the user keeps talking to it instead, each message reaches the old process",
   ]) {

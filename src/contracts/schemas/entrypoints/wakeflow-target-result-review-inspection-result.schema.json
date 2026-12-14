@@ -1714,7 +1714,7 @@
         },
         "sessionPrompts": {
           "$ref": "#/$defs/sessionPrompts",
-          "description": "Wakeflow's own count, taken when the result was imported, of prompts submitted in the target session between this delivery's landing record and the import: permitPrompts carry a Wakeflow permit, nudgePrompts match a continue phrase the Controller pushed, outsidePrompts are everything else, with up to 16 of their times. unobserved means there was no landing record to start from; absent means the result predates this observation. Set it beside the report's outsideInstructions, the target's own account."
+          "description": "At import Wakeflow counts target session prompts from landing through reportedAt, excluding the landing record. permitPrompts carry a permit. Of the rest, nudgePrompts match a continue phrase recorded for this window and outsidePrompts count the others, with up to 16 timestamps, earliest first. unobserved means no count was possible because the landing record was missing or unreadable, or the interval records were unavailable. If this field is absent, the result predates this observation. Compare it with the report's outsideInstructions."
         }
       },
       "allOf": [

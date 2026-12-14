@@ -533,6 +533,13 @@ test("MCP wire Schema 自包含且本地词法镜像 Foundation 权威", () => {
     ],
     "Review inspection unit carries callback, completion, allowed decisions, and the per-step record",
   );
+  // 1.4.13 批 T（H68）：计数的区间到报告的时刻、不含落地那一条；结果 Schema 不进目录，目录摘要钉不住这句。
+  equal(
+    String(
+      ((publicReviewUnit.properties as JsonObject).sessionPrompts as JsonObject).description,
+    ).includes("from landing through reportedAt, excluding the landing record"),
+    true,
+  );
   deepEqual(
     (
       (definition(reviewInspectionResult, "callbackStatus").properties as JsonObject)

@@ -66,9 +66,10 @@ not depend on the transport stays in `references/windows-and-pods.md` and
    call is not made up for. When the app does not perform it, say so and go
    on; it holds up no delivery. Say the effort a session runs at only from
    what `get_session` returns; naming the launch values that are not the
-   configured ones is a separate sentence (`references/windows-and-pods.md`). Then, when the sidebar
-   title differs from the intent's (`window.name` in the launch result), set
-   it with the desktop `set_session_title` tool; the title is decoration that
+   configured ones is a separate sentence (`references/windows-and-pods.md`). Then the title: after `launch` and
+   either `register` or `replace`, the last step sets it once to the launch
+   result's `window.name` (no pod prefix) with `set_session_title` - do it also
+   when the sidebar already looks right. The title is decoration that
    keeps the sidebar readable, never evidence. When the app asks to confirm a
    rename, that is a one-time question for the user.
 4. There is no adoption on this transport. A window that a setup session
@@ -219,15 +220,15 @@ callback's `user-prompt-submit` record in the Controller session.
 
 ## Marking, closing and replacing a window
 
-- **Mark** is `set_session_title` with the window's intent title, once, after
-  a registration; a title the user changed later is theirs. Nothing else is marked. The
+- **Mark** is `set_session_title` with the launch result's `window.name`, once,
+  after a registration or a replace; a title the user changed later is theirs. Nothing else is marked. The
   hooks' `attention` on `wakeflow_status` still says when a window waits for
   the user; the sidebar shows the app's own marker for it.
 - **Resume** needs no step: sending a message to a desktop session resumes
   it. `relocate` does not apply on this transport - a session is never moved
   into another process - and `wakeflow_register_window_binding` refuses it.
 - **Close** is `archive_session`, only when the user authorizes retiring
-  that window. Under the `auto` permission mode that call (and `unarchive_session`) may come back after the user agreed in the conversation: when it asks to be sent again with a label it quotes, send it once more that way; when the host refuses it, do not retry or look for another way - ask the user to archive (and, for a restart, restore) that session in the sidebar themselves, then go on from the observation. Archiving stops the process and removes the session from the
+  that window. Under the `auto` permission mode that call (and `unarchive_session`) may come back after the user agreed in the conversation: when it asks to be sent again with a label it quotes, send it once more that way. When the host refuses either call, do not retry it or look for another way. For a refused archive, ask the user to archive the session in the sidebar. For a restart, have them restore the archived session from Your library → Code → Archived (see "After a plugin update" below), then continue from the observation. Archiving stops the process and removes the session from the
   sidebar; `get_session` then reports it archived, which Wakeflow
   classifies as absent and restorable. Never archive a pod's window while the pod is open:
   the app can take a clean checkout off its pod branch when it archives the
@@ -243,8 +244,8 @@ callback's `user-prompt-submit` record in the Controller session.
   is destroyed either way - and say in one sentence what you did: inspect
   the window with its observation ("Observing one window") and do the steps.
   An archived one is restored with `unarchive_session` and its desktop id;
-  when the host refuses that call, ask the user to restore it from the
-  archived list. One that no longer exists is **replaced** by a fresh launch,
+  when the host refuses that call, ask the user to restore it from
+  Your library → Code → Archived (see "After a plugin update" below). One that no longer exists is **replaced** by a fresh launch,
   with the permission mode and the effort its steps carry and its title set as in Step 1. A **decommission**
   records, as `preClose` and `postClose`, the observation of that window
   taken before and after the archive: before, its live row; after, the row
@@ -304,9 +305,9 @@ nothing until it changes. Once status shows the runtime artifact current, load
 the `wakeflow-controller` skill again and read again from disk the references
 you are about to use - the copies in your context predate the update - then
 call `wakeflow_verify`, and preview and apply reconcile for the gates it names
-(`host-settings-assets`, the helper's own bytes). An archived session is restored from the app's list
-of archived sessions; when the user cannot find it there, another session of
-theirs outside this workspace can bring it back with `unarchive_session`.
+(`host-settings-assets`, the helper's own bytes). To restore a session, hover over a heading in the session list, click the group and sort icon and choose View all.
+On Your library, open Code, select Archived from the drop-down and restore the session.
+If the user cannot find it there, another session of theirs outside this workspace can bring it back with `unarchive_session`.
 Nothing is relocated.
 
 Peer windows that started under the older plugin show `runtime: stale`, and
@@ -319,7 +320,7 @@ in is the exception. When the judgment is `stale`, status names it `stale-window
 its outdated server refuses that import, so the inspect
 you run when its delivery stays silent judges it `ask-user`
 (`stale-holding-work`) unless it is working. Tell the user which
-window it is: it gets the installed plugin once its session is archived and restored - by the user in the sidebar, or archived by you on their word and inspected
+window it is: it gets the installed plugin once its session is archived and restored - by the user (archive in the sidebar, restore from Your library → Code → Archived), or archived by you on their word and inspected
 again - and an archived window holding work is restored with its continue phrase,
 which starts its process on the current artifact. While the user keeps talking
 to it instead, each message reaches the old process, whose server goes on

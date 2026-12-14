@@ -188,7 +188,7 @@ Prefer a new session per Demand and after a pod is created or closed.
 ## What you must return to the user
 
 - What you did, in their words, and what Wakeflow recorded - after a delivery,
-  which window took it and when.
+  which window took it and when. Reply to the user in the workspace language (`config.language` in `wakeflow_status`) until they write in another.
 - The evidence behind any claim of success - which record, which gate, which
   hook observation. Never report a host effect as done on the strength of
   having attempted it.

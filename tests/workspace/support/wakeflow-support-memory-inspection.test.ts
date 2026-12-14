@@ -34,6 +34,11 @@ import { useDisposableDurability } from "../../support/disposable-durability.js"
 
 useDisposableDurability();
 
+/**
+ * 级别 1（组件）：支撑面整文件记忆的检查在一次性根目录上读已有的记忆，判定准入、换新与拒绝，不写记忆。
+ * 1.4.13 批 T（H57 ①）：1.4.12 的旧记忆经托管文字的历史准入，换成带"只是主 pod 的"补句的当前记忆。
+ */
+
 const DESIGN_ID = parseWakeflowDurableIdOfKind(
   "surface_33333333-3333-4333-8333-333333333333",
   "surface",
@@ -168,6 +173,49 @@ test("Support memory inspection admits exact language evolution and desired retr
   );
   equal(currentInspection.status, "current");
   equal(currentInspection.transition.sourceAuthority, "desired");
+});
+
+test("Support memory inspection admits the 1.4.12 memory without the primary-pod note and offers the current one (H57)", async (t) => {
+  const notes = {
+    en: " (primary pod only). In another pod, use the window ID in your delivery or find your pod and role in full status.",
+    "zh-Hans":
+      "（只是主 pod 的）。在别的 pod 里，以投递里的窗口 ID 为准，或在完整的 status 里按 pod 与角色找。",
+  } as const;
+  for (const language of ["en", "zh-Hans"] as const) {
+    const workspace = await fixture(t);
+    const current = config(language);
+    const authority = createWakeflowSupportMemoryAuthority(
+      current,
+      codexWorkspaceHostResourceProfile,
+      DESIGN_ID,
+    );
+    // The 1.4.12 memory is written here independently of the history table, so removing the
+    // 1.4.13 history entry turns this inspection into unadmitted-source.
+    equal(authority.body.split(notes[language]).length, 2, language);
+    writeFileSync(workspace.memoryPath, authority.body.replace(notes[language], ""), {
+      mode: 0o644,
+    });
+    const operation = request(current, current);
+
+    const changing = await inspectWakeflowSupportMemory(
+      workspace.workspaceRoot,
+      workspace.supportRoot,
+      operation,
+    );
+    equal(changing.status, "publication-required", language);
+    equal(changing.transition.disposition, "replace-required", language);
+    equal(changing.transition.sourceAuthority, "admitted-current", language);
+    equal(Buffer.from(changing.transition.desiredBytes).toString("utf8"), authority.body, language);
+
+    writeFileSync(workspace.memoryPath, changing.transition.desiredBytes, { mode: 0o644 });
+    const settled = await inspectWakeflowSupportMemory(
+      workspace.workspaceRoot,
+      workspace.supportRoot,
+      operation,
+    );
+    equal(settled.status, "current", language);
+    equal(settled.transition.sourceAuthority, "desired", language);
+  }
 });
 
 test("Support memory inspection rejects unknown bytes and node-policy drift", async (t) => {

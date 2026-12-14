@@ -349,7 +349,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Surface root relative to the workspace root (inside it for wakeflow-managed, anywhere for external-owned)."
+          "description": "For either owner, use a workspace-relative path with at most one leading `../`."
         },
         "displayName": {
           "type": "string",
@@ -366,7 +366,7 @@
         },
         "instructionManagement": {
           "enum": ["owner-managed", "managed-block"],
-          "description": "Only for external-owned surfaces."
+          "description": "Required for external-owned surfaces and forbidden for wakeflow-managed surfaces."
         }
       }
     },

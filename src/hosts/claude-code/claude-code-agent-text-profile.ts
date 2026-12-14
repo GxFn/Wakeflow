@@ -292,15 +292,16 @@ const WINDOW_BOOTSTRAP =
   "run the published helper's `preflight` - " +
   `\`${TMUX_HELPER} preflight\` under the tmux transport, \`${DESKTOP_HELPER} preflight\` under ` +
   "desktop sessions - and read its result. Under the tmux transport read `sessionProven` and " +
-  "`insideTmux`. `sessionProven: true` means this session's own session-start record exists: " +
-  "it is the tmux Controller window, so register it with `self` (pipe your own window's inspect " +
-  "result in). `sessionProven: false` or `null` means this session started before the " +
-  "workspace's hooks existed - every first run, inside tmux or not: it only bootstraps and must " +
-  "never register itself or mark its pane. `launch` the Controller window's own intent so a " +
+  "`insideTmux`. `sessionProven: true` means this session's own session-start record exists. " +
+  "Pipe your Controller window's inspect result to `self` only with `sessionProven: true`, `insideTmux: true` " +
+  "and matching `currentSocketName` and `session.socketName` (treat null as `default`). Otherwise, " +
+  "including `sessionProven: false` or `null`, this session only bootstraps and must never register " +
+  "itself or mark its pane. In that case `launch` the Controller window's own intent so a " +
   "fresh Controller starts inside the configured tmux session, launch every other window with " +
   "`--wait 0` (its result says `hook.sessionStart: pending` only because it did not wait; the " +
   "record usually lands within seconds), give the user the exact command the helper printed - " +
-  "`attach` when they are outside tmux, `switch` when this session already runs inside it - " +
+  "the helper's `switch` where it printed one and the user is inside tmux on the configured " +
+  "socket, otherwise preflight's `session.attach`, run in a terminal outside tmux - " +
   "and register each window from the observation you kept, in launch order, without waiting " +
   "for the user. A registration refused `hook-evidence-missing` means that window has not " +
   "started: it is still showing its trust dialog (a directory the user has not trusted yet, or " +
@@ -364,8 +365,9 @@ const WINDOW_BOOTSTRAP =
  */
 const FIRST_RUN_HANDOVER =
   "show one card and nothing else, for the transport this workspace uses. Under the tmux " +
-  "transport: the tmux session name and the one command to get there (the helper's `attach` " +
-  "when the user is outside tmux, its `switch` when they are already inside); the windows in " +
+  "transport: the tmux session name and the one command to get there (the helper's `switch` " +
+  "where it printed one and the user is inside tmux on the configured socket, otherwise " +
+  "preflight's `session.attach`, run in a terminal outside tmux); the windows in " +
   "that session, one line each - `Controller` (where they give instructions and ask what is " +
   "next), `Design` (where a requirement is written with the agent), one window per product " +
   "repository (where that repository's work happens; it waits for a delivery from the " +
@@ -431,8 +433,8 @@ const WORKTREE_LAUNCH =
   "named `<configured session>-<pod name>` (the launch intents carry it as " +
   "`execution.tmux.sessionName`; the first `launch` into that session creates it and prints the " +
   "`attach` command to give the user, and retiring the pod's last window removes the session), " +
-  "under desktop sessions as further sessions in the app's sidebar, titled with the display " +
-  "name the intent carries. The helper's `launch` prepares the worktree from a `local-head` " +
+  "under desktop sessions as further sessions in the app's sidebar, titled with the launch " +
+  "result's `window.name`. The helper's `launch` prepares the worktree from a `local-head` " +
   "worktree intent before it starts the product window: it creates " +
   "`<repository>/.claude/worktrees/<name>` from the repository's local HEAD on branch " +
   "`worktree-<name>`, reuses the checkout only when this repository's worktree list has it, " +
@@ -511,8 +513,8 @@ const HOST_TRUST_STEPS_EN = [
   "the dialog; nothing is trusted without your word - and approve the one card per folder the app may show when the Controller switches a",
   "window there to its permission mode (`auto` by default; the folder remembers it). Closing or",
   "restarting a window means archiving its session; under `auto` the app may refuse the",
-  "Controller's request even after you agreed, and then you archive (and restore) that session in",
-  "the sidebar yourself - the Controller tells you which one. Maintenance also",
+  "Controller's request even after you agreed. If so, archive the session the Controller names in the sidebar.",
+  "To restart it, hover over a session list heading, click the group and sort icon, choose View all, then select Archived from the drop-down on the Code tab of Your library and restore the session. Maintenance also",
   "writes precise allow rules for the published helper and the Wakeflow MCP tools into the",
   "workspace root's `.claude/settings.json`, and every window the helper launches is started",
   "with its role's Wakeflow tools allowed and its part of the helper - all of it for the Controller,",
@@ -575,7 +577,7 @@ const HOST_TRUST_STEPS_ZH = [
   "你同意后由它在桌面 app 里逐个打开，app 随即记下信任（当前版本不再弹窗）；想自己来也可以：在 app 里",
   "打开该目录或在终端里到该目录运行 `claude`，接受信任对话。没有你的同意，不会信任任何目录。",
   "Controller 把窗口切到它的权限模式（缺省 `auto`）时，app 可能每个目录弹一次确认卡，确认一次",
-  "即可（目录会记住）。关闭或重启一个窗口要归档它的会话；`auto` 模式下 app 可能在你同意之后仍然拒绝 Controller 的这个请求，这时由你自己在侧栏里归档（并恢复）那个会话，Controller 会说是哪一个。维护还会往工作区根的 `.claude/settings.json` 写只放行所发布助手和",
+  "即可（目录会记住）。关闭或重启一个窗口要归档它的会话；`auto` 模式下 app 可能在你同意之后仍然拒绝 Controller 的这个请求，这时由你自己在侧栏里归档那个会话，Controller 会说是哪一个。要再打开它：把鼠标停在会话列表的一个标题上，点分组与排序的图标，选“View all”，在“Your library”页面的“Code”标签里把下拉选成“Archived”，从那里恢复。维护还会往工作区根的 `.claude/settings.json` 写只放行所发布助手和",
   "Wakeflow MCP 工具的 allow 规则；助手启动的每个窗口也带着它的角色的 Wakeflow 工具与它那一份助手放行启动——",
   "Controller 是整个助手，产品窗口和测试窗口只有发回调的子命令（tmux 下 `deliver`、桌面会话下 `landing`），",
   "Design 没有——所以产品窗口和测试窗口同样不会为它们弹权限。不会写 `Bash(tmux *)` 之类更宽的规则。Controller 之外的窗口启动时还带着",

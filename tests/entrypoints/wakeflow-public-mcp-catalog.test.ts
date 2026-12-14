@@ -216,12 +216,15 @@ const PUBLIC_TOOL_CATALOG = Object.freeze([
 // 1.4.13 批 N（使用者裁决 2、3）：准备投递的描述多一句换绑之后可以为哪些投递换新信封，测试评审决定的描述把
 // "rerun only for" 改成 "rerun for" 并多一句全过而完成没确认时的再做一遍（请求根的说明不进目录）。改动后 110,112 B，
 // 增加 328 B，仍在 108 KiB 之内（余量 480 B）。
+// 1.4.13 批 T（使用者裁决 1、4）：初始化请求支持目录的 `path` 与 `instructionManagement` 两句说明改说配置真正收的
+// 范围，导入请求共用的报告文字定义多一句说明（首尾无空白、除行内换行外无控制字符）。改动后 110,267 B，增加 155 B，
+// 仍在 108 KiB 之内（余量 325 B）。
 const WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES = 108 * 1024;
 
 // L22：预算只挡住变大，挡不住变了。公开目录规范 JSON 的确切摘要钉在这里：本意不碰 tools/list 的改动（生成器
 // 给类型加品牌）在这里证明它没碰；本意要改它的改动（描述、Schema）同一批把这个摘要一起改掉，并在门日志里写明。
 const WAKEFLOW_PUBLIC_TOOL_LIST_CANONICAL_DIGEST =
-  "sha256:fa25e3605c93abde64245bf5718bf532ca996e572b1377de4b605ff5251152ad";
+  "sha256:85639ff2c3af0bf642ee07b2b61899fca76650869985cfb075c2c4eb7a9d71cb";
 
 test("官方MCP server只发布二十一个闭合Schema工具", async (t) => {
   const client = await connectWakeflowMcpTestClient(t);
@@ -323,10 +326,10 @@ test("目录的结构事实：名字合规且唯一，请求与结果 Schema 的
 // 1.4.11 批 B4 改了测试评审决定的请求 Schema 与描述，批 B7b 改了规划与发布两个工具的描述与发布请求的一处
 // 说明，1.4.12 批 E1c 改了测试评审决定请求 `stepIds` 的说明，批 E3a 改了建 Demand 与快速 Demand 的描述和建 Demand
 // 请求 `podId` 的说明，批 E3c 给桌面会话行加了 `state`，批 E3d 补了 pod 请求的键的说明，1.4.13 批 N 改了准备投递
-// 与测试评审决定的描述，同样如此。
+// 与测试评审决定的描述，批 T 改了初始化请求的两句说明与导入请求的报告文字定义，同样如此。
 const LISTED_TOOLS_CANONICAL_DIGEST_BY_HOST = Object.freeze({
-  codex: "sha256:fa25e3605c93abde64245bf5718bf532ca996e572b1377de4b605ff5251152ad",
-  "claude-code": "sha256:fa25e3605c93abde64245bf5718bf532ca996e572b1377de4b605ff5251152ad",
+  codex: "sha256:85639ff2c3af0bf642ee07b2b61899fca76650869985cfb075c2c4eb7a9d71cb",
+  "claude-code": "sha256:85639ff2c3af0bf642ee07b2b61899fca76650869985cfb075c2c4eb7a9d71cb",
 });
 const LISTED_TOOL_NAMES_BY_ROLE = Object.freeze({
   design: ["wakeflow_publish_requirement", "wakeflow_inspect_board", "wakeflow_status"],

@@ -1,6 +1,8 @@
+import type { WakeflowConfigModel } from "../../configuration/wakeflow-config.js";
 import type { WakeflowWorkspaceHostResourceProfile } from "../workspace-host-resource-profile.js";
 import { createWakeflowGitignoreBodyAuthority } from "./wakeflow-gitignore-body-authority.js";
 import type { WakeflowManagedTextEnvelopeTarget } from "./wakeflow-managed-text-envelope.js";
+import { createWakeflowProgramInstructionBodyAuthority } from "./wakeflow-program-instruction-body-authority.js";
 
 /**
  * Wakeflow Workspace / Managed Integration：托管正文的历史准入（open-items C5，§13.167）。
@@ -39,15 +41,61 @@ export type WakeflowExternalInstructionHistoryInputs = readonly [
 export type WakeflowHostProfilesHistoryInputs = readonly [
   profiles: readonly Readonly<WakeflowWorkspaceHostResourceProfile>[],
 ];
+/**
+ * 支撑面记忆的渲染器在 `support` 切片，比本切片高一级，这里不能调用它；所以第四个输入是同一组输入算出的
+ * 当前正文，历史渲染从它撤回后来加的文字。
+ */
 export type WakeflowSupportMemoryHistoryInputs = readonly [
   configValue: unknown,
   profileValue: unknown,
   surfaceIdValue: unknown,
+  currentBody: string,
 ];
+
+/**
+ * 从一份正文里撤回某一行行尾加上的文字：恰好一行以 `linePrefix` 开头、以 `suffix` 结尾时去掉 `suffix`，
+ * 否则（找不到或不止一行）返回 null，历史渲染于是被跳过而不是准入一份从未存在过的正文。
+ */
+function withoutLineSuffix(body: string, linePrefix: string, suffix: string): string | null {
+  const lines = body.split("\n");
+  const matches = lines.flatMap((line, index) =>
+    line.startsWith(linePrefix) && line.endsWith(suffix) ? [index] : [],
+  );
+  if (matches.length !== 1) return null;
+  const index = matches[0] as number;
+  lines[index] = (lines[index] as string).slice(0, -suffix.length);
+  return lines.join("\n");
+}
+
+/**
+ * 1.4.13 之前的程序指令块：Controller 窗口标识那一行没有"只是主 pod 的"那句（open-items H57 ①）。
+ * 用相同输入算出当前正文，再撤回这一句。
+ */
+function programInstructionBodyBeforePrimaryPodNote(
+  configValue: unknown,
+  profileValue: unknown,
+): string | null {
+  const current = createWakeflowProgramInstructionBodyAuthority(
+    configValue as WakeflowConfigModel,
+    profileValue as Readonly<WakeflowWorkspaceHostResourceProfile>,
+  ).body;
+  return (
+    withoutLineSuffix(
+      current,
+      "- Controller window ID: ",
+      " (primary pod only). In another pod, use that pod's Controller window ID from full status.",
+    ) ??
+    withoutLineSuffix(
+      current,
+      "- Controller 窗口 ID：",
+      "（只是主 pod 的）。在别的 pod 里，用完整的 status 里那个 pod 的 Controller 窗口 ID。",
+    )
+  );
+}
 
 /** 程序指令块（工作区根的 CLAUDE.md / AGENTS.md）：输入同 `createWakeflowProgramInstructionBodyAuthority`。 */
 export const WAKEFLOW_PROGRAM_INSTRUCTION_BODY_HISTORY: readonly WakeflowManagedTextHistoricalRender<WakeflowProgramInstructionHistoryInputs>[] =
-  Object.freeze([]);
+  Object.freeze([{ retiredIn: "1.4.13", render: programInstructionBodyBeforePrimaryPodNote }]);
 
 /** 外部指令块（managed-block 仓库与外部支撑面的指令文件）：输入同 `createWakeflowExternalInstructionBodyAuthority`。 */
 export const WAKEFLOW_EXTERNAL_INSTRUCTION_BODY_HISTORY: readonly WakeflowManagedTextHistoricalRender<WakeflowExternalInstructionHistoryInputs>[] =
@@ -78,9 +126,36 @@ export const WAKEFLOW_GITIGNORE_BODY_HISTORY: readonly WakeflowManagedTextHistor
 export const WAKEFLOW_SUPPORT_GITIGNORE_BODY_HISTORY: readonly WakeflowManagedTextHistoricalRender<WakeflowHostProfilesHistoryInputs>[] =
   Object.freeze([]);
 
-/** 支撑面整文件记忆：输入同 `createWakeflowSupportMemoryAuthority`。 */
+/**
+ * 1.4.13 之前的支撑面记忆：窗口标识那一行没有"只是主 pod 的"那句（open-items H57 ①）。从同一组输入算出的
+ * 当前正文撤回这一句。
+ */
+function supportMemoryBodyBeforePrimaryPodNote(
+  _configValue: unknown,
+  _profileValue: unknown,
+  _surfaceIdValue: unknown,
+  currentBody: string,
+): string | null {
+  return (
+    withoutLineSuffix(
+      currentBody,
+      "- Window ID: ",
+      " (primary pod only). In another pod, use the window ID in your delivery or find your pod and role in full status.",
+    ) ??
+    withoutLineSuffix(
+      currentBody,
+      "- 窗口 ID：",
+      "（只是主 pod 的）。在别的 pod 里，以投递里的窗口 ID 为准，或在完整的 status 里按 pod 与角色找。",
+    )
+  );
+}
+
+/**
+ * 支撑面整文件记忆：输入同 `createWakeflowSupportMemoryAuthority`，另加由它们算出的当前正文（见
+ * `WakeflowSupportMemoryHistoryInputs`）。
+ */
 export const WAKEFLOW_SUPPORT_MEMORY_BODY_HISTORY: readonly WakeflowManagedTextHistoricalRender<WakeflowSupportMemoryHistoryInputs>[] =
-  Object.freeze([]);
+  Object.freeze([{ retiredIn: "1.4.13", render: supportMemoryBodyBeforePrimaryPodNote }]);
 
 /**
  * 用相同输入重算历史正文：算不出的（抛错或 null）、与当前渲染相同的、彼此重复的都去掉，按表序返回。

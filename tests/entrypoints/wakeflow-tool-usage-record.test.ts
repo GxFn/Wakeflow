@@ -355,6 +355,35 @@ test("Demand id 只在它是带类型的 Demand id 时出现：先看请求，�
   );
 });
 
+test("建 Demand 的 apply 与 recover 只在回执里带 Demand id：行里记 `publication.demandId`（G23）", () => {
+  const row = (request: unknown, result: unknown) =>
+    fields(line({ tool: "wakeflow_create_demand", request, outcome: { ok: true, result } }));
+  const applied = row(
+    { mode: "apply", planDigest: "sha256:0" },
+    { mode: "apply", disposition: "created", publication: { demandId: DEMAND } },
+  );
+  equal(applied.demand, DEMAND);
+  equal(applied.op, "mode=apply");
+  // recover 的请求只带 `operationId`（它就是那个 Demand id），回执说 `recovered`。
+  const recovered = row(
+    { mode: "recover", operationId: DEMAND },
+    { mode: "recover", disposition: "recovered", publication: { demandId: DEMAND } },
+  );
+  equal(recovered.demand, DEMAND);
+  equal(recovered.op, "mode=recover");
+  // 回执里的也只认带类型的 Demand id。
+  for (const other of ["requirement_11111111-1111-4111-8111-111111111111", 42, null]) {
+    equal(
+      row(
+        { mode: "apply" },
+        { mode: "apply", disposition: "created", publication: { demandId: other } },
+      ).demand,
+      undefined,
+      String(other),
+    );
+  }
+});
+
 test("结果的 status 只认封闭表里的取值；错误的 code 与 reason 只认封闭码与短的 kebab-case 记号", () => {
   for (const status of TOOL_USAGE_RESULT_STATUSES) {
     equal(

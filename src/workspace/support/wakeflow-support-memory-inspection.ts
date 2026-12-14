@@ -338,6 +338,7 @@ export async function inspectWakeflowSupportMemory(
                 request.currentConfig,
                 request.profile,
                 request.surfaceId,
+                current.body,
               ).map((body) => encodeUtf8(body)),
             ],
       desiredContent: encodeUtf8(desired.body),

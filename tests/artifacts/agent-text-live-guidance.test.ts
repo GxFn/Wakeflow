@@ -384,7 +384,7 @@ test("I6：tmux 里的 Controller 用 launch 收编引导会话没登记的窗�
   includesAll(
     bootstrap,
     [
-      "register it with `self`",
+      "inspect result to `self` only with `sessionProven: true`",
       "the helper adopts it instead of opening a second one (`adopted: true`)",
       "run `mark --all` once every window is registered",
       "`adopt-unproven`, `window-ambiguous`, `window-present-not-claude`",
@@ -396,15 +396,17 @@ test("I6：tmux 里的 Controller 用 launch 收编引导会话没登记的窗�
     ],
     "windowBootstrap",
   );
-  // §13.188：引导会话靠 sessionProven 判定，不靠 insideTmux；先讲两条分支，再讲收养。
+  // §13.188：引导会话靠 sessionProven 判定；1.4.13 批 T（H57 ②）：`self` 要证明、在 tmux 里、socket 相符三样
+  // 同时成立（助手的 `self` 在外面拒 not-in-tmux、换 socket 拒 socket-mismatch），否则只引导。先讲两条分支，再讲收养。
   includesAll(
     bootstrap,
     [
       "read `sessionProven` and `insideTmux`",
       "`sessionProven: true` means this session's own session-start record exists",
-      "`sessionProven: false` or `null` means this session started before the workspace's hooks existed",
-      "it only bootstraps and must never register itself or mark its pane",
-      "`attach` when they are outside tmux, `switch` when this session already runs inside it",
+      "Pipe your Controller window's inspect result to `self` only with `sessionProven: true`, `insideTmux: true` and matching `currentSocketName` and `session.socketName` (treat null as `default`)",
+      "Otherwise, including `sessionProven: false` or `null`, this session only bootstraps and must never register itself or mark its pane",
+      // 1.4.13 批 T 修正轮：助手只在里面新建会话时印 `switch`，不看 socket；别的 socket 上的客户端要用 attach。
+      "give the user the exact command the helper printed - the helper's `switch` where it printed one and the user is inside tmux on the configured socket, otherwise preflight's `session.attach`, run in a terminal outside tmux -",
       "show the handover card from `references/first-run.md`",
       "close this session with `/exit`",
     ],
@@ -420,7 +422,12 @@ test("I6：tmux 里的 Controller 用 launch 收编引导会话没登记的窗�
   equal(
     bootstrap.includes("When `insideTmux` is false"),
     false,
-    "insideTmux no longer decides who bootstraps",
+    "insideTmux alone does not decide who bootstraps",
+  );
+  ok(
+    indexOfRequired(bootstrap, "to `self` only with") <
+      indexOfRequired(bootstrap, "In that case `launch` the Controller window's own intent"),
+    "the conditions for `self` come before the launch that replaces it",
   );
 });
 
@@ -997,6 +1004,7 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
     [
       "for the transport this workspace uses",
       "Under the tmux transport:",
+      "the one command to get there (the helper's `switch` where it printed one and the user is inside tmux on the configured socket, otherwise preflight's `session.attach`, run in a terminal outside tmux)",
       "Under desktop sessions:",
       "click a session in the sidebar",
       "filed in one group named after the program (a worktree pod gets its own group, `<program> · <pod>`)",
@@ -1184,7 +1192,8 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "the tool errors or the host refuses it: no `liveness` at all, never `sessions: []` - without a session list nothing can call the session gone.",
       // 1.4.12 E3c（X32）：auto 模式下归档 / 恢复的第一次回答可能是"带上它引的标签再发一次"（§13.354），照做一次；
       // 不重试的只是拒绝。答复是 app 的，Wakeflow 的工具结果带不了它。
-      "when it asks to be sent again with a label it quotes, send it once more that way; when the host refuses it, do not retry or look for another way",
+      // 1.4.13 批 T 修正轮：被拒的恢复不是被拒的归档——各自的出路分开说。
+      "when it asks to be sent again with a label it quotes, send it once more that way. When the host refuses either call, do not retry it or look for another way. For a refused archive, ask the user to archive the session in the sidebar.",
       // 1.4.12 E3c（L04 C1）：助手的守卫只看得见在跑的进程，不是侧栏。
       "refuses `locator-live` while a process of the window's recorded desktop session still runs",
       "A refusal while the helper waits for the first turn carries `background` with whether it stopped that session; one after that stop (`desktop-resume-refused`, `desktop-session-start-missing`) carries the `handle` instead.",
@@ -1207,7 +1216,7 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "after step 3 of Step 1 those are the user's to change in that session",
       "Do not set it back and do not report it on its own",
       "If the window then stops at a permission prompt, the host says so (`attention: needed`) and item 4 applies",
-      "once, after a registration; a title the user changed later is theirs",
+      "**Mark** is `set_session_title` with the launch result's `window.name`, once, after a registration or a replace; a title the user changed later is theirs",
       // 使用者 2026-12-01 的裁决：会话已经不在了，把它带回来不必再问（没有毁掉任何东西）；归档一个还在的会话照旧先问。
       // desktop 现场一轮（同日）：归档的会话能原样恢复、绑定不动，删除的才重开并换绑——两种写在一句里时，Controller
       // 面对一个能恢复的会话停下来让使用者二选一。
@@ -2605,4 +2614,78 @@ test("1.4.13 V1 修正轮：短提交清单由基线运行的版本拦下；基�
   const design = flat(source(REQUIREMENT_PACKAGE));
   ok(design.includes("an absolute measured check runs where the check says"));
   equal(design.includes("Both run in Test's own clones"), false);
+});
+
+test("1.4.13 批 T：初始化选目录、报告文字、工作区语言、桌面标题与找回归档会话、空闲进程与检出的那几句在出厂文本里", () => {
+  // H56（使用者裁决 2）：首次选目录时就照配置收的范围选，走不到两种初始化拒绝。
+  ok(
+    claude(FIRST_RUN).includes(
+      "For either owner, allow at most one leading `../` and include `instructionManagement` (`owner-managed` or `managed-block`) exactly when ownership is `external-owned`. Write `Design` or `../Design`, without a leading `./` or a trailing slash.",
+    ),
+  );
+  // H58（使用者裁决 4）：验证条目与导入请求共用文字定义的同一条规则。
+  for (const rendered of renderedForBothHosts(CRAFT)) {
+    ok(
+      rendered.includes(
+        "No leading or trailing whitespace and no control characters except line feeds inside the text: when you quote tab-separated output, put spaces for the tabs.",
+      ),
+    );
+  }
+  // H59 ②（使用者裁决 5）：Controller 与产品窗口（Test 窗口必读这份技能）对使用者说工作区的语言。
+  const language =
+    "Reply to the user in the workspace language (`config.language` in `wakeflow_status`) until they write in another.";
+  for (const file of [CONTROLLER, TARGET]) {
+    for (const rendered of renderedForBothHosts(file)) ok(rendered.includes(language), file);
+  }
+  ok(section(claude(CONTROLLER), "## What you must return to the user").includes(language));
+  ok(source(TEST).includes("Read the target skill first."));
+  // H65 ①（修正轮）：标题是启动步骤的最后一步，照步骤设一次，侧栏看着对也设；工作树段同一个名词。
+  includesAll(
+    claude(DESKTOP_FLOW),
+    [
+      "Then the title: after `launch` and either `register` or `replace`, the last step sets it once to the launch result's `window.name` (no pod prefix) with `set_session_title` - do it also when the sidebar already looks right.",
+    ],
+    "desktop flow",
+  );
+  ok(
+    flat(CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS.worktreeLaunch.en).includes(
+      "titled with the launch result's `window.name`",
+    ),
+  );
+  // I28 ①：归档的会话从 Your library 的 Code 标签、下拉选 Archived 找回；路线在流程的更新段与两份 README 各写一次。
+  const flow = claude(DESKTOP_FLOW);
+  includesAll(
+    flow,
+    [
+      // 修正轮：重启时被拒的恢复单独一句（T17 的找回句单独也满足上一条，所以这一条要整句）。
+      'For a restart, have them restore the archived session from Your library → Code → Archived (see "After a plugin update" below), then continue from the observation.',
+      'restore it from Your library → Code → Archived (see "After a plugin update" below)',
+      "To restore a session, hover over a heading in the session list, click the group and sort icon and choose View all. On Your library, open Code, select Archived from the drop-down and restore the session.",
+    ],
+    "desktop flow",
+  );
+  ok(section(flow, PLUGIN_UPDATE_HEADING).includes("select Archived from the drop-down"));
+  equal(flow.includes("archived list"), false);
+  equal(flow.includes("compare the sidebar title"), false);
+  ok(
+    claude("README.md").includes(
+      "To restart it, hover over a session list heading, click the group and sort icon, choose View all, then select Archived from the drop-down on the Code tab of Your library and restore the session.",
+    ),
+  );
+  ok(
+    flat(claude("README.zh-CN.md", "zh")).includes(
+      "要再打开它：把鼠标停在会话列表的一个标题上，点分组与排序的图标，选“View all”，在“Your library”页面的“Code”标签里把下拉选成“Archived”，从那里恢复。",
+    ),
+  );
+  equal(flat(claude("README.zh-CN.md", "zh")).includes("（并恢复）"), false);
+  // X46 ①至③：空闲进程成批结束、归档可能不再留结束记录、pod 的检出由关闭 pod 的步骤删。
+  includesAll(
+    claude(DESKTOP),
+    [
+      "the app can end idle processes in batches (`session-end` with reason `other`) while sessions stay in the sidebar and can resume when opened (even without a prompt) or on the next message.",
+      "If the process has already ended, `archive_session` may produce no new `session-end` record.",
+      "The app lists a pod checkout as the session's own worktree (`worktreeName` and `worktreePath` in `get_session`); archiving the session did not remove the checkout where this was observed, so the pod's close steps still remove it.",
+    ],
+    "desktop transport",
+  );
 });

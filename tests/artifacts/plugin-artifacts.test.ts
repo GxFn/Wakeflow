@@ -88,6 +88,14 @@ const DESKTOP_TRANSPORT_REFERENCES = [
   "skills/wakeflow-controller/references/desktop-transport.md",
   "skills/wakeflow-controller/references/desktop-flow.md",
 ] as const;
+/**
+ * 1.4.13 V1：两种验证形式是 Test 技能的两份参考，不带宿主标记，随两个制品发出（补充裁决 2026-12-14：放进插件、
+ * 作参考文件，不发布进 Test 目录）。
+ */
+const TEST_FORM_REFERENCES = [
+  "skills/wakeflow-test/references/differential-check.md",
+  "skills/wakeflow-test/references/measured-check.md",
+] as const;
 const REFERENCE_MENTION_PATTERN = /`references\/([a-z0-9-]+\.md)`/gu;
 /**
  * 运行时依赖闭包：直接包加它们在锁文件里的传递依赖（§13.101 现状盘点实测）。`jsonc-parser`
@@ -643,6 +651,11 @@ test("双宿主插件制品由确定性的闭合文件清单生成：编译闭�
     for (const reference of DESKTOP_TRANSPORT_REFERENCES) {
       equal(agentTextPaths.includes(reference), !isCodex, reference);
     }
+    deepEqual(
+      TEST_FORM_REFERENCES.filter((reference) => !agentTextPaths.includes(reference)),
+      [],
+      `${artifact.hostId} lacks a verification form reference`,
+    );
     equal(agentTextCorpus.includes("wakeflow-hosts:"), false);
     for (const entry of manifest.agentText) {
       const skill = /^skills\/([a-z-]+)\//u.exec(entry.path)?.[1];

@@ -32,7 +32,7 @@ const WAKEFLOW_TOOL_CATALOG_MAXIMUM_TOOLS = 32;
  *
  * 最后再把根 README 的 verify 门数钉在同一个描述上（W33：README 曾停在 "thirteen"）。
  *
- * 纯对象遍历加两份技能文件与两份根 README 读取：没有夹具、没有服务进程、不跑构建。
+ * 纯对象遍历加 Test 技能的四份文件与两份根 README 读取：没有夹具、没有服务进程、不跑构建。
  */
 
 type SchemaNode = Readonly<Record<string, unknown>>;
@@ -244,6 +244,14 @@ test("只读注解与描述措辞一致：readOnlyHint 为真必说 Reads only�
  */
 const TEST_SKILL_ROOT = path.join(process.cwd(), "assets", "agent-text", "skills", "wakeflow-test");
 const TEST_SKILL_FILES = Object.freeze(["SKILL.md", "references/test-execution.md"]);
+/**
+ * 1.4.13 V1：两种验证形式的参考告诉 Test 在哪种情形记哪一对判定与分类。它们只点名用到的那几个值，不必列全
+ * 一个词汇表（列全的是上面两份），但点名的每个值都必须是报告 Schema 里真有的。
+ */
+const TEST_FORM_FILES = Object.freeze([
+  "references/differential-check.md",
+  "references/measured-check.md",
+]);
 const BACKTICK_TOKEN_PATTERN = /`([^`\n]+)`/gu;
 const VOCABULARY_TOKEN_PATTERN = /^[a-z][a-z0-9-]*$/u;
 /**
@@ -322,6 +330,16 @@ test("Test 技能列出的判定、失败分类与归属词汇与报告 Schema �
   for (const [name, values] of Object.entries(named)) {
     for (const value of values) {
       ok(listedAnywhere.has(value), `the Test skill never lists ${name} value \`${value}\``);
+    }
+  }
+  for (const relative of TEST_FORM_FILES) {
+    const tokens = vocabularyTokens(readFileSync(path.join(TEST_SKILL_ROOT, relative), "utf8"));
+    ok(tokens.size > 0, `wakeflow-test/${relative} names no verdict or classification`);
+    for (const token of tokens) {
+      ok(
+        admitted.has(token) || stepId.test(token),
+        `wakeflow-test/${relative} lists \`${token}\`, which no enum of the test report schema carries`,
+      );
     }
   }
 });

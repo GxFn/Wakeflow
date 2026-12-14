@@ -492,6 +492,30 @@ test("每份 reference 都被自己的 SKILL.md 点名，技能文本点名的 r
   }
 });
 
+/**
+ * 1.4.13 V1：Controller 在测试步骤的 `when` 里写验证形式参考的完整路径（`skills/<技能>/references/<文件>.md`），
+ * Test 照它去读。上面的链接闭合只认相对本技能写的 `references/…`，看不到完整路径；这里要求文字里每个反引号内的
+ * 完整技能路径都是源目录里真有的文件。
+ */
+const FULL_SKILL_PATH_PATTERN =
+  /`(skills\/[a-z0-9-]+\/(?:SKILL\.md|references\/[a-z0-9-]+\.md))`/gu;
+
+test("文字点名的完整技能路径都存在（1.4.13 V1：步骤点名的验证形式参考）", () => {
+  const present = new Set(SOURCES.map((source) => source.path));
+  const named: string[] = [];
+  for (const source of SOURCES) {
+    for (const match of source.text.matchAll(FULL_SKILL_PATH_PATTERN)) {
+      const relative = match[1] ?? "";
+      named.push(relative);
+      ok(present.has(relative), `${source.path} names a missing skill path: ${relative}`);
+    }
+  }
+  // 扫描确实看到了规划参考点名的两份形式参考（写法改了、正则不再命中时这里先失败）。
+  for (const form of ["differential-check.md", "measured-check.md"]) {
+    ok(named.includes(`skills/wakeflow-test/references/${form}`), form);
+  }
+});
+
 test("源目录恰好是四份技能、五个命令与两份 README，且只有中文 README 用中文（D3、D6）", () => {
   deepEqual(skillNames(), [
     "wakeflow-controller",

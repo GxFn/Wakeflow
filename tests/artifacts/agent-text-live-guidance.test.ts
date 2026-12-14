@@ -102,6 +102,8 @@ const DESKTOP_FLOW = "skills/wakeflow-controller/references/desktop-flow.md";
 const TARGET = "skills/wakeflow-target/SKILL.md";
 const TEST = "skills/wakeflow-test/SKILL.md";
 const TEST_EXECUTION = "skills/wakeflow-test/references/test-execution.md";
+const DIFFERENTIAL = "skills/wakeflow-test/references/differential-check.md";
+const MEASURED = "skills/wakeflow-test/references/measured-check.md";
 
 const PLUGIN_UPDATE_HEADING = "## After a plugin update";
 const CITATION_FORM = "artifacts/managed-evidence/<evidenceId>/payload/content";
@@ -2376,4 +2378,156 @@ test("1.4.8：评审之前读仓库的 REVIEW.md，Design 写验收时也读；�
       "When a repository you are writing criteria for has a `REVIEW.md` at its root, read it",
     ),
   );
+});
+
+/**
+ * 1.4.13 V1（设计说明 v1-forms-decisions.md 第 2 节；补充裁决 2026-12-14：形式是 Test 技能的参考文件）：两种验证
+ * 形式由步骤点名、Test 照参考去读；允许的技能在第一步之前读，读不到的记 blocked / environment，清单之外的写进风险；
+ * 克隆产品仓库是读不是写；连续两步同因就停让位于合同（H59 ④）；相对度量的分母是 Test 自己交替跑出的基线。
+ */
+test("1.4.13 V1：验证形式是 Test 技能的参考、由步骤点名而不进 allowedSkills；允许的技能先读、读不到记 environment；克隆是读；合同的停止条件盖过连续两步同因；相对度量以 Test 自己的基线为准", () => {
+  const forms = "`references/differential-check.md` or `references/measured-check.md`";
+  for (const skill of [claude(TEST), codex(TEST)]) {
+    includesAll(
+      skill,
+      [
+        `for a step that names a verification form, that form's reference - ${forms}`,
+        "Cloning a product repository into `fixtures/` reads it and changes nothing under it; never add a worktree to one",
+        "Stopping after two steps in a row with the same cause is the default for a contract that says nothing about it",
+        "follow the contract, and say so in the risks",
+      ],
+      TEST,
+    );
+  }
+  for (const execution of [claude(TEST_EXECUTION), codex(TEST_EXECUTION)]) {
+    includesAll(
+      execution,
+      [
+        "Read first, before the setup: every skill the contract's allowed skills name",
+        `that form's reference (${forms})`,
+        "is reported with every step that uses it as `blocked`, class `environment`",
+        "A skill the contract does not list is not forbidden; when a step needs one, say so in the risks",
+        "the source being Wakeflow, plugin, Test surface or workspace - never a path",
+        "A step that names the measured check follows `references/measured-check.md` instead",
+      ],
+      TEST_EXECUTION,
+    );
+  }
+  for (const rendered of [claude(DELIVERY), codex(DELIVERY)]) {
+    includesAll(
+      rendered,
+      [
+        "`skills/wakeflow-test/references/differential-check.md` or `skills/wakeflow-test/references/measured-check.md`",
+        "it never goes into `allowedSkills`",
+        "every commit of the work under test - the accepted implementation results the package is tested against list them",
+        "as `delivery-prompt-capacity` with the measured length and the limit in `details.blocker`",
+      ],
+      DELIVERY,
+    );
+  }
+  // 文字说形式不进 allowedSkills：那一项只收技能入口的路径，参考的路径本来就过不了 Schema。
+  const skillPath = new RegExp(
+    String(schemaNode(TEST_PLANNING_SCHEMA, "$defs", "skillPath", "pattern")),
+    "u",
+  );
+  ok(skillPath.test("skills/wakeflow-test/SKILL.md"));
+  equal(skillPath.test("skills/wakeflow-test/references/differential-check.md"), false);
+  const design = flat(source(REQUIREMENT_PACKAGE));
+  includesAll(
+    design,
+    [
+      "With real-environment testing, a check whose threshold is relative to the code before the change names the measured check below, and its base is Test's own runs of the code before the change, alternating with the landing's",
+      "*Verification forms* (real-environment)",
+      "which Test reads at the code before the change",
+    ],
+    REQUIREMENT_PACKAGE,
+  );
+  // 被取代的口径只在 controller-only 下还成立：真实环境里相对度量不再以目标自己改动之前的测量为准。
+  equal(
+    design.split("the target's own measurement in the same session before its first edit").length,
+    2,
+  );
+  ok(
+    design.includes(
+      "With `controller-only` testing, the code before the change is the target's own measurement in the same session before its first edit",
+    ),
+  );
+});
+
+/**
+ * 1.4.13 V1 修正轮（v1-fix-brief.md 十项）：提交清单短了基线就晚了——产品窗口列全部提交、规划按
+ * `commitExpectation` 要求提交并补齐早轮的提交与基线运行的版本、Test 拿基线运行的版本核对基线；基线取“清单外、
+ * 是某个清单内提交父提交的那一个”（合并的两个父提交都在清单里时也对）；`file://` 只拿到所克隆检出的引用够得着的；
+ * 克隆里约束 Test 的是基线克隆的说明文件，度量也从基线克隆取验证入口；读不到的形式记名字；原始输出按摘要绑到
+ * 记录；Design 的相对度量分两种测试模式说。
+ */
+test("1.4.13 V1 修正轮：短提交清单由基线运行的版本拦下；基线按父提交取；克隆、说明文件、验证入口、原始输出与测试模式各说到位", () => {
+  includesAll(
+    flat(source(CRAFT)),
+    [
+      "The result's `commits` lists every commit of this task's work that is in the landing, not the tip alone",
+      "a rework's result lists the earlier rounds' commits with its own",
+    ],
+    CRAFT,
+  );
+  for (const rendered of [claude(DELIVERY), codex(DELIVERY)]) {
+    includesAll(
+      rendered,
+      [
+        "For a differential step, and for a measured one whose rule is relative to the code before the change, Test runs that code itself",
+        "when a reworked target's last result leaves its earlier rounds out, add them from the earlier result",
+        "the revision its baseline run was taken at, which Test checks the base against",
+        "plan the implementation packages with `commitExpectation` `commit`",
+      ],
+      DELIVERY,
+    );
+  }
+  // 文字点名的字段与取值是规划请求里真有的。
+  deepEqual(
+    schemaNode(
+      TEST_PLANNING_SCHEMA,
+      "$defs",
+      "implementationTaskPackageRequest",
+      "properties",
+      "commitExpectation",
+      "enum",
+    ),
+    ["commit", "leave-uncommitted"],
+  );
+  const differential = flat(source(DIFFERENTIAL));
+  includesAll(
+    differential,
+    [
+      "copies only what the refs of the checkout you name reach - its branches, tags and its own `HEAD`",
+      "the base is the one commit outside the list that is a parent of a listed commit",
+      "the context has to change when a commit is missing from it, or the check has to when the history holds no such range",
+      "A baseline revision the context gives never chooses the base, but each must be the base or one of the listed commits",
+      "Unless the context says whose they are, record the step `blocked`, class `harness-defect`, naming the revision, the base and those commits",
+      "The two lists are the step's rule, and this form reads them one way",
+      "inputs: <count>, their digests in <file> sha256:<digest of that file>",
+      "give each raw output file's name with its sha256 in the step's file",
+    ],
+    DIFFERENTIAL,
+  );
+  equal(
+    differential.includes("neither does the revision a target's own baseline run names"),
+    false,
+  );
+  equal(differential.includes("- **The rule.**"), false);
+  ok(
+    flat(source(MEASURED)).includes(
+      "the entry comes from the base clone for every side, the landing's included",
+    ),
+  );
+  for (const skill of [claude(TEST), codex(TEST)]) {
+    ok(skill.includes("the repository's file that binds you is the base clone's"), TEST);
+  }
+  ok(
+    flat(source(TEST_EXECUTION)).includes(
+      "for one you could not read, its name and that it could not be read",
+    ),
+  );
+  const design = flat(source(REQUIREMENT_PACKAGE));
+  ok(design.includes("an absolute measured check runs where the check says"));
+  equal(design.includes("Both run in Test's own clones"), false);
 });

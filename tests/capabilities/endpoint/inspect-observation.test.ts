@@ -419,7 +419,8 @@ test("桌面（1.4.10）：inspect 给出定位记下的桌面会话；归档的
   );
   deepEqual(await judge(workspace, windowId, desktop("session-list", [], forThisWindow)), {
     verdict: ["absent-not-resumable", "launch-and-bind", null],
-    steps: ["helper", "registration", "host-tool", "host-tool"],
+    // 开、换绑，再设模式、强度（1.4.13 X40）与标题。
+    steps: ["helper", "registration", "host-tool", "host-tool", "host-tool"],
   });
   for (const source of ["session-list", "process-view", null]) {
     deepEqual(await judge(workspace, windowId, desktop(source, [])), {

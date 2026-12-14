@@ -849,6 +849,16 @@ test("status 的窗口 launchIntent 按窗口自己的启动事实比较（open-
         cwd: workspace.root,
         at: "2026-09-18T08:59:50.000Z",
       });
+      // Codex 只在开始时报模型（1.4.13 第 S 批，H19）：一轮结束的 Stop 不带它，也不抹掉它。
+      await writeObservedHookRecord(rooted, {
+        hostId: "codex",
+        event: "stop",
+        sessionId: CONTROLLER_HANDLE,
+        cwd: workspace.root,
+        at: "2026-09-18T08:59:55.000Z",
+        turnId: "t-1",
+        lastAssistantMessage: "Done.",
+      });
     } finally {
       await rooted.close();
     }

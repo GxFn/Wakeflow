@@ -16,6 +16,8 @@ import type { WakeflowWindowSessionChoices } from "../../../src/workspace/wakefl
  * 最近一次变化在一个进程段之内才是使用者的，否则取绑定里带过去的，再否则照配置。每一条向量是一串 hook 记录，
  * 写成时间线：1.4.10 现场没过的那一行（L36）、重开之后没对话又被重开（挑错 B1）、从 1.4.10 更新上来的第一次
  * 原地重启（B2）、配置改一次与两次、清空之后认下之前改紧的模式（S1，钉成写明的限度）。记录的读入次序不影响结果。
+ * 1.4.13 第 S 批（H22、H20 ③）：绑定会话自己 `startup` 开始的那一段以这次启动传的强度为起点，第一条带强度的 Stop
+ * 与它不同就是段内的变化；恢复开始的段、认下的清空链、别的会话、desktop 形状的记录与不知道传了什么时照旧。
  */
 
 const PROCESS = 4242;
@@ -78,13 +80,20 @@ const NOTHING_CARRIED: WakeflowWindowSessionChoices = Object.freeze({
   effort: null,
 });
 
+/** 绑定会话与这次启动传的推理强度（1.4.13 第 S 批）；null 是不知道传了什么（没有起点）。 */
+type Launched = Readonly<{ sessionId: string; effort: string }> | null;
+
 /** 规则的答案；同一组记录倒序读入给出同一个答案。 */
 function choices(
   records: readonly ChoiceRecord[],
   carried: WakeflowWindowSessionChoices = NOTHING_CARRIED,
+  launched: Launched = null,
 ): WakeflowWindowSessionChoices {
-  const forward = windowSessionChoicesOf({ records, carried });
-  deepEqual(windowSessionChoicesOf({ records: [...records].reverse(), carried }), forward);
+  const forward = windowSessionChoicesOf({ records, carried, launched });
+  deepEqual(
+    windowSessionChoicesOf({ records: [...records].reverse(), carried, launched }),
+    forward,
+  );
   return { permissionMode: forward.permissionMode, effort: forward.effort };
 }
 
@@ -205,8 +214,8 @@ test("推理强度：清空与压缩开始的会话在同一个进程里，不�
   deepEqual(choices(onChain(records, S2)).effort, "low");
 });
 
-test("限度（写明，不假装）：段开始之后、第一轮之前改的强度看不出变化，当成 Wakeflow 带的；清空之后认下之前在新会话里改紧的模式没有记录，结果是清空前的那个（S1）", () => {
-  // 原地重启以 xhigh 开始，使用者在第一轮之前改成 low：记录里只有 low，看不出变化。
+test("限度（写明，不假装）：恢复或原地重启的段开始之后、第一轮之前改的强度看不出变化，当成 Wakeflow 带的；清空之后认下之前在新会话里改紧的模式没有记录，结果是清空前的那个（S1）", () => {
+  // 原地重启以 xhigh 开始，使用者在第一轮之前改成 low：记录里只有 low，看不出变化（起点只给 startup 的那一段）。
   const beforeFirstTurn = [
     start(S1, 0, "startup"),
     ...turn(S1, 5, "auto", "xhigh"),
@@ -214,6 +223,10 @@ test("限度（写明，不假装）：段开始之后、第一轮之前改的�
     ...turn(S1, 25, "auto", "low"),
   ];
   deepEqual(choices(beforeFirstTurn).effort, null);
+  deepEqual(
+    choices(beforeFirstTurn, NOTHING_CARRIED, { sessionId: S1, effort: "xhigh" }).effort,
+    null,
+  );
   // S1 在 auto 下有记录；清空之后使用者在 S2 里切到手动做事，那时 S2 还没被认下，观察器不为它写记录。
   const tightenedBeforeAdoption = [
     start(S1, 0, "startup"),
@@ -222,6 +235,86 @@ test("限度（写明，不假装）：段开始之后、第一轮之前改的�
     start(S2, 11, "clear"),
   ];
   deepEqual(choices(onChain(tightenedBeforeAdoption, S2)).permissionMode, "auto");
+});
+
+const PASSED_HIGH = Object.freeze({ sessionId: S1, effort: "high" });
+
+test("起点（1.4.13 第 S 批，H22、H20 ③）：新启动传 high，使用者在第一轮之前改成 low——第一条带强度的 Stop 与传的不同，算段内的变化；没有起点时同一组记录照旧看不出", () => {
+  const records = [start(S1, 0, "startup"), ...turn(S1, 5, "auto", "low")];
+  deepEqual(choices(records, NOTHING_CARRIED, PASSED_HIGH).effort, "low");
+  deepEqual(choices(records).effort, null);
+  // 之后的原地重启带着 low，新段的报告仍是 low：最近的变化还是起点那一段里的。
+  const restarted = [...records, start(S1, 40, "resume"), ...turn(S1, 45, "auto", "low")];
+  deepEqual(choices(restarted, NOTHING_CARRIED, PASSED_HIGH).effort, "low");
+});
+
+test("起点：第一条报告等于传的——不是变化，之后配置改了再原地重启，分界上的变化照旧不是使用者的", () => {
+  const records = [start(S1, 0, "startup"), ...turn(S1, 5, "auto", "high")];
+  deepEqual(choices(records, NOTHING_CARRIED, PASSED_HIGH).effort, null);
+  const reconfigured = [...records, start(S1, 20, "resume"), ...turn(S1, 25, "auto", "xhigh")];
+  deepEqual(choices(reconfigured, NOTHING_CARRIED, PASSED_HIGH).effort, null);
+  // 绑定里带过去的：第一条等于它（传的就是它），没有变化，仍取它。
+  const carried = { permissionMode: null, effort: "low" };
+  const kept = [start(S1, 0, "startup"), ...turn(S1, 5, "auto", "low")];
+  deepEqual(choices(kept, carried, { sessionId: S1, effort: "low" }).effort, "low");
+});
+
+test("起点：第一条 Stop 不带强度时不用它，留给第一条带强度的；用过一次就不再用", () => {
+  const records = [
+    start(S1, 0, "startup"),
+    ...turn(S1, 5, "auto", null),
+    ...turn(S1, 10, "auto", "low"),
+  ];
+  deepEqual(choices(records, NOTHING_CARRIED, PASSED_HIGH).effort, "low");
+  // 同一段里改了又改回传的：最近的变化在段内，取值是传的那个（解析器按它与配置比）。
+  const back = [...records, ...turn(S1, 20, "auto", "high")];
+  deepEqual(choices(back, NOTHING_CARRIED, PASSED_HIGH).effort, "high");
+  // 带过去的 low 被使用者在第一轮之前改回配置的 high：是变化，不再落回带过去的 low。
+  const carried = { permissionMode: null, effort: "low" };
+  const returned = [start(S1, 0, "startup"), ...turn(S1, 5, "auto", "high")];
+  deepEqual(choices(returned, carried, { sessionId: S1, effort: "low" }).effort, "high");
+  deepEqual(choices(returned, carried).effort, "low");
+});
+
+test("起点：跨段的同一个值不是变化；恢复（resume）开始的段、别的会话的 startup 都不用起点", () => {
+  const same = [
+    start(S1, 0, "startup"),
+    ...turn(S1, 5, "auto", "high"),
+    start(S1, 20, "resume"),
+    ...turn(S1, 25, "auto", "high"),
+  ];
+  deepEqual(choices(same, NOTHING_CARRIED, PASSED_HIGH).effort, null);
+  // 绑定会话这一次是 resume 开始的（原地重启或恢复），第一条报告与传的不同：照旧，只有一个读数，看不出。
+  const resumed = [start(S1, 20, "resume"), ...turn(S1, 25, "auto", "low")];
+  deepEqual(choices(resumed, NOTHING_CARRIED, PASSED_HIGH).effort, null);
+  // 起点属于绑定会话：S2 绑定，S1 的 startup 不给它起点。
+  const other = [start(S1, 0, "startup"), ...turn(S1, 5, "auto", "low")];
+  deepEqual(choices(other, NOTHING_CARRIED, { sessionId: S2, effort: "high" }).effort, null);
+});
+
+test("起点：认下的清空链（绑定会话以 clear 开始）不用起点——前任的 startup 不是绑定会话自己的", () => {
+  const records = [
+    start(S1, 0, "startup"),
+    ...turn(S1, 5, "auto", "low"),
+    clearEnd(S1, 10),
+    start(S2, 11, "clear"),
+  ];
+  deepEqual(chainOf(records, S2), [S2, S1]);
+  deepEqual(choices(onChain(records, S2), NOTHING_CARRIED, { sessionId: S2, effort: "high" }), {
+    permissionMode: "auto",
+    effort: null,
+  });
+});
+
+test("起点：desktop 形状的记录——后台的 startup 那一段没有绑定之后的 Stop，第一条 Stop 在接管的 resume 之后，跨段不用起点", () => {
+  // `claude --bg` 起会话（startup，首轮的 Stop 没有绑定、不写），停掉之后 `--desktop --resume` 接管（resume），
+  // 登记之后的第一轮报 app 自己的强度。
+  const records = [
+    start(S1, 0, "startup", PROCESS),
+    start(S1, 10, "resume", RELAUNCHED),
+    ...turn(S1, 30, "auto", "medium"),
+  ];
+  deepEqual(choices(records, NOTHING_CARRIED, PASSED_HIGH).effort, null);
 });
 
 test("接替链：绑定会话在首位，沿清空往回至多 8 个前任；新进程（重开）不在链上", () => {

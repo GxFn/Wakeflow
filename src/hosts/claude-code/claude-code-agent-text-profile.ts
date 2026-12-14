@@ -169,7 +169,12 @@ const WINDOW_LAUNCH =
   "the inspect's `launchValues.permissionMode.used` when a helper from before the update printed none " +
   "(the app reapplies the folder's remembered mode when it takes the session " +
   "over; the user approves its card once per folder; a configured `bypassPermissions` is set " +
-  "as `auto` there, which you tell the user in plain words) and its title with the desktop " +
+  "as `auto` there, which you tell the user in plain words), then its reasoning effort with the " +
+  "desktop `set_session_effort` tool to the `value` of the effort step, or the " +
+  "`afterTakeover.effort` the launch printed where no step launched it, else the same inspect's " +
+  "`launchValues.effort.used` (the app drops the effort the launch passed; this is done once, " +
+  "for a session you just launched and registered, never after a restore or an adoption), and " +
+  "its title with the desktop " +
   "`set_session_title` tool. The observation of one " +
   "window for inspect's `liveness` comes from the desktop `get_session` tool, called with the " +
   "desktop id in that window's inspect `locator.sessionId`: a `desktop-sessions` observation " +
@@ -260,7 +265,7 @@ const WINDOW_RESUME =
   "or deleted) is brought back by you, without asking, and the user is told in one sentence: " +
   "inspect that window with its observation and do the steps - an archived one is restored " +
   "with `unarchive_session` and keeps its binding; a deleted one is replaced by a fresh " +
-  "`launch`, a `replace` of the binding, the permission mode its step carries and its title; relocate does not " +
+  "`launch`, a `replace` of the binding, the permission mode and the effort its steps carry and its title; relocate does not " +
   "apply on this transport. After an update read a reference again before you act on it: what this " +
   "conversation read earlier is the older text.";
 
@@ -279,7 +284,7 @@ const RESEND_GUARD =
  * `launch` 自己等到 session-start 才返回，所以每个窗口一返回就登记；没有收编；apply 后引导会话的分类器可能
  * 拒绝助手（X18），改由新开的会话继续开窗；`not-trusted` 不打断这一轮——把被拒的目录收齐、只问用户一次，
  * 同意后用助手的 `trust --user-agreed` 逐个打开再 launch，不同意则由用户自己打开（Q13，ADR-0025 D11）；每窗
- * 登记后由 Controller 设 inspect 步骤带的权限模式（X4；1.4.11 起不再一律 auto），全部登记后归入程序名分组。
+ * 登记后由 Controller 设 inspect 步骤带的权限模式（X4；1.4.11 起不再一律 auto）与推理强度（X40，1.4.13），全部登记后归入程序名分组。
  */
 const WINDOW_BOOTSTRAP =
   "run the published helper's `preflight` - " +
@@ -330,7 +335,8 @@ const WINDOW_BOOTSTRAP =
   "observation you kept as soon as its call returns, then set its permission mode with the " +
   "desktop `set_session_permission_mode` tool to the `value` its inspect step carries (`auto` " +
   "unless the config says otherwise, and `auto` where it says `bypassPermissions` - tell the " +
-  "user so; the user approves the card once per folder) and its title with the desktop " +
+  "user so; the user approves the card once per folder), its reasoning effort with the desktop " +
+  "`set_session_effort` tool to the `value` its effort step carries, and its title with the desktop " +
   "`set_session_title` tool. `not-trusted` means Claude " +
   "Code has no trust record for that window's `trustRoot` - the workspace root, whose record " +
   "covers the surfaces inside it, or a product repository; opening a folder in the desktop app " +
@@ -531,8 +537,9 @@ const HOST_TRUST_STEPS_EN = [
   "is kept within what the config allows, so a",
   "window that already runs in a tighter mode keeps it until you change it there; under the tmux",
   "transport its mode and reasoning effort also come back when it is resumed, and the effort is",
-  "kept at a relaunch too (under desktop sessions it is not: the app runs a relaunched session at",
-  "its own effort until you set it in that window).",
+  "kept at a relaunch too. Under desktop sessions the app drops the effort a launch passes, so after",
+  "it takes a new session over the Controller asks the app once to set the effort chosen for that",
+  "launch; an effort you change there before the session's first finished turn is not seen.",
   "When it relaunches a window, the Controller tells you each value it kept from that window,",
   "tightened to the config or could not keep.",
   "",
@@ -582,7 +589,7 @@ const HOST_TRUST_STEPS_ZH = [
   "Controller 会告诉你是哪个窗口在问。你的账号没有 auto 模式时，让 Controller 经维护把",
   "`hosts.claude-code.launch.permissionMode` 设为 `acceptEdits`；之后窗口执行命令时会弹权限确认。",
   "你在窗口里改的会留着：重开时权限模式在配置允许的范围内保留，",
-  "所以已经跑在更紧的模式下的窗口一直保持它，直到你在那个窗口里改；tmux 传输下恢复时权限模式与推理强度照旧，重开时推理强度也保留（桌面会话传输下不保留：重开的会话按 app 自己的强度跑，要在那个窗口里设）。",
+  "所以已经跑在更紧的模式下的窗口一直保持它，直到你在那个窗口里改；tmux 传输下恢复时权限模式与推理强度照旧，重开时推理强度也保留。桌面会话传输下 app 接管会话时会丢掉启动传的强度，所以 Controller 在接管之后请 app 给它开出的每个会话设一次这次启动选定的强度；你在那个会话做完第一轮之前改的强度，Wakeflow 看不出来。",
   "Controller 重开窗口时会说出哪些取值是从那个窗口保留的、被收紧到配置的或没能保留的。",
   "",
   "tmux 传输下，窗口只在 tmux 服务还在运行时存在。tmux 服务没了（比如机器重启之后），在工作区目录里启动",

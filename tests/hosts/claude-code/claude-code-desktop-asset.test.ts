@@ -1062,14 +1062,15 @@ test("后台作业起来之后清单读不成 JSON（1.4.12 E3c，L04 G4）：�
   deepEqual(unstopped.json.background, { id: SHORT_ID, stopped: false });
 });
 
-test("launch 印出接管之后要设的权限模式（1.4.12 E3c，X41）：交来的 inspect 结果解析出的 launchValues.permissionMode.used；只交意图时取意图里的 --permission-mode；都没有时为 null", async (t) => {
+test("launch 印出接管之后要设的权限模式与推理强度（1.4.12 E3c，X41；强度 1.4.13 X40）：交来的 inspect 结果解析出的 launchValues.<名字>.used；只交意图时取意图里的 --permission-mode 与 --effort；都没有时为 null；带过去的 low 与启动参数是同一个", async (t) => {
   const current = await fixture(t);
   const intent = launchIntent("Product A", "../ProductA");
-  const piped = runHelper(current, ["launch", "--window", PRODUCT_WINDOW_ID, "--wait", "1"], {
-    input: JSON.stringify({
+  const execution = intent.execution as { arguments: string[] };
+  const inspectWith = (launchIntent: Record<string, unknown>, effortUsed: string) =>
+    JSON.stringify({
       kind: "WakeflowWindowBindingInspection",
       windowId: PRODUCT_WINDOW_ID,
-      launchIntent: intent,
+      launchIntent,
       launchValues: {
         permissionMode: {
           configured: "auto",
@@ -1077,22 +1078,48 @@ test("launch 印出接管之后要设的权限模式（1.4.12 E3c，X41）：交
           used: "default",
           source: "session",
         },
-        effort: { configured: "xhigh", observed: null, used: "xhigh", source: "configured" },
+        effort:
+          effortUsed === "xhigh"
+            ? { configured: "xhigh", observed: null, used: "xhigh", source: "configured" }
+            : { configured: "xhigh", observed: effortUsed, used: effortUsed, source: "session" },
       },
-    }),
+    });
+  const piped = runHelper(current, ["launch", "--window", PRODUCT_WINDOW_ID, "--wait", "1"], {
+    input: inspectWith(intent, "xhigh"),
     env: { WAKEFLOW_STUB_HOOKS: current.hooks },
   });
   equal(piped.status, 0, JSON.stringify(piped.json));
-  deepEqual(piped.json.afterTakeover, { permissionMode: "default" });
+  deepEqual(piped.json.afterTakeover, { permissionMode: "default", effort: "xhigh" });
   equal((piped.json.writeDeny as { afterTakeover?: unknown }).afterTakeover, "not-carried");
+  // 会话里改过的 low：inspect 的启动参数带 `--effort low`，接管之后要设的也是 low。
+  resetLog(current);
+  const lowIntent = {
+    ...intent,
+    execution: {
+      ...execution,
+      arguments: execution.arguments.map((value) => (value === "xhigh" ? "low" : value)),
+    },
+  };
+  const carried = runHelper(current, ["launch", "--window", PRODUCT_WINDOW_ID, "--wait", "1"], {
+    input: inspectWith(lowIntent, "low"),
+    env: { WAKEFLOW_STUB_HOOKS: current.hooks },
+  });
+  equal(carried.status, 0, JSON.stringify(carried.json));
+  deepEqual(carried.json.afterTakeover, { permissionMode: "default", effort: "low" });
+  const background = callLog(current).find((entry) => entry[0] === "claude" && entry[1] === "--bg");
+  equal(background?.[(background?.indexOf("--effort") ?? -2) + 1], "low");
   const bare = launch(current, intent);
-  deepEqual(bare.json.afterTakeover, { permissionMode: "auto" });
-  const execution = intent.execution as { arguments: string[] };
+  deepEqual(bare.json.afterTakeover, { permissionMode: "auto", effort: "xhigh" });
   const withoutMode = launch(current, {
     ...intent,
     execution: { ...execution, arguments: execution.arguments.slice(2) },
   });
-  deepEqual(withoutMode.json.afterTakeover, { permissionMode: null });
+  deepEqual(withoutMode.json.afterTakeover, { permissionMode: null, effort: "xhigh" });
+  const withoutEither = launch(current, {
+    ...intent,
+    execution: { ...execution, arguments: execution.arguments.slice(4) },
+  });
+  deepEqual(withoutEither.json.afterTakeover, { permissionMode: null, effort: null });
 });
 
 test("launch refuses malformed or forbidden intents before touching any host command, and the prompt-position self-check holds", async (t) => {

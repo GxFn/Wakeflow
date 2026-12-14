@@ -318,11 +318,15 @@ export async function stopAt(delivery: PodDelivery, minute: number) {
 }
 
 export const RELAUNCH = ["helper:close", "helper:launch", "registration:replace", "helper:mark"];
-/** 桌面的重开（1.4.12 E3c）：没有关掉那一步——关掉是使用者同意之后的归档，在判断请使用者的那一站之前。 */
+/**
+ * 桌面的重开（1.4.12 E3c）：没有关掉那一步——关掉是使用者同意之后的归档，在判断请使用者的那一站之前。接管之后设
+ * 模式、强度（1.4.13 X40）与标题。
+ */
 export const DESKTOP_RELAUNCH = [
   "helper:launch",
   "registration:replace",
   "host-tool:set_session_permission_mode",
+  "host-tool:set_session_effort",
   "host-tool:set_session_title",
 ];
 
@@ -417,6 +421,7 @@ export async function relaunchAndPrepare(
           "helper:close",
           "helper:mark",
           "host-tool:set_session_permission_mode",
+          "host-tool:set_session_effort",
           "host-tool:set_session_title",
         ].includes(step),
         step,

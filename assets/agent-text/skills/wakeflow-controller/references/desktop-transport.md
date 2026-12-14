@@ -88,12 +88,12 @@ missing, in one sentence, and wait for their word:
   you never set another session to `bypassPermissions`, and you tell the user
   so. The app may show one approval card for that; the user approves it once
   and the folder remembers it. A session left on another mode stops for
-  permission prompts and holds cross-session messages for approval. Nothing
-  sets reasoning effort after the takeover, and the app does not keep the
-  one the background session started with: the session runs at the app's
-  own effort until the user sets it in that window. Never tell the user a
-  session has the configured effort: it has what `get_session` reports for
-  it, and where that reports none, the app's own.
+  permission prompts and holds cross-session messages for approval. The app
+  does not keep the reasoning effort the background session started with, so
+  after the mode you set the effort the inspect step carries, once, with
+  `set_session_effort` (Step 1), then the title. Say the effort a session
+  runs at only from what `get_session` reports for it, also when that matches
+  what you set; where it reports none, say the app reported none.
 
 ## The helper and its seven subcommands
 
@@ -142,8 +142,8 @@ worktree pod's product window the git worktree facts) with `observationFile`,
 the reference you pass as the registration's `observation`, `created: launched`,
 `hook: { sessionStart: "observed" }`, `window` (title and cwd relative to the
 workspace root), `background` (the short id, the first turn's state, whether the stop
-succeeded), `writeDeny` (rule counts), `afterTakeover.permissionMode` (the mode to set once the app
-took the session over, from the inspect result piped in) and `worktreePrepared`. A refusal after the
+succeeded), `writeDeny` (rule counts), `afterTakeover.permissionMode` and `afterTakeover.effort` (the mode and
+the effort to set once the app took the session over, from the inspect result piped in) and `worktreePrepared`. A refusal after the
 checkout was prepared still carries `worktreePrepared` and `worktreeBranch`.
 A refusal while the helper waits for the first turn carries `background` with whether it stopped
 that session; one after that stop (`desktop-resume-refused`, `desktop-session-start-missing`)

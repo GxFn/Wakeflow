@@ -780,6 +780,7 @@
                 "unarchive_session",
                 "send_message",
                 "set_session_permission_mode",
+                "set_session_effort",
                 "set_session_title"
               ]
             },
@@ -787,11 +788,11 @@
               "type": "array",
               "maxItems": 4,
               "items": {
-                "enum": ["session", "title", "permission-mode", "continue-text"]
+                "enum": ["session", "title", "permission-mode", "effort", "continue-text"]
               }
             },
             "value": {
-              "description": "The value to set, where the step sets one (the permission mode this inspect resolved).",
+              "description": "The value to set, where the step sets one (the permission mode or the reasoning effort this inspect resolved).",
               "type": "string",
               "minLength": 1,
               "maxLength": 64

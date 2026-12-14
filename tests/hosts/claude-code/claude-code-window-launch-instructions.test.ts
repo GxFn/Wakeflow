@@ -33,7 +33,7 @@ import { createMinimalWakeflowConfig } from "../../configuration/wakeflow-config
  * 只有启动参数真变了的窗口摘要才变（open-items D11）。
  * 1.4.11（H18、L36）：同一个函数解析启动取值——会话的权限模式按计划第 3 节的表与配置的取较紧的（每一种观察到的
  * 取值对每一种配置、两种传输逐格钉住），桌面上表的结果是 bypassPermissions 时设 auto；推理强度带使用者改的、宿主
- * 集合里的取值（桌面这一版照配置）；模型照配置；参数用解析出的取值，登记用的配置取值不变。
+ * 集合里的取值（桌面 1.4.13 起也带，X40）；模型照配置；参数用解析出的取值，登记用的配置取值不变。
  */
 
 const REPOSITORY_ID = parseWakeflowDurableIdOfKind(
@@ -730,7 +730,7 @@ test("权限模式（1.4.11）：每一种观察到的取值对每一种配置�
   });
 });
 
-test("推理强度（1.4.11）：使用者改的、宿主集合里的取值带上（tmux），集合外的不带；桌面这一版照配置、来源 transport；模型恒为配置的", () => {
+test("推理强度（1.4.11；桌面 1.4.13 X40）：使用者改的、宿主集合里的取值在两种传输上都带上（桌面接管之后由设强度的那一步设它），集合外的不带；模型恒为配置的", () => {
   const cases: readonly (readonly [string | null, boolean, string, Source])[] = [
     [null, false, "high", "configured"],
     ["high", false, "high", "configured"],
@@ -738,7 +738,8 @@ test("推理强度（1.4.11）：使用者改的、宿主集合里的取值带�
     ["max", false, "max", "session"],
     ["ultra", false, "high", "not-kept"],
     [null, true, "high", "configured"],
-    ["low", true, "high", "transport"],
+    ["high", true, "high", "configured"],
+    ["low", true, "low", "session"],
     ["ultra", true, "high", "not-kept"],
   ];
   for (const [observed, desktop, used, source] of cases) {

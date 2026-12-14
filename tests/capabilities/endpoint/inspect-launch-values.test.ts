@@ -31,7 +31,9 @@ useDisposableDurability();
  * 就再看一次，仍是手动（挑错 B1）；段内改过的推理强度走同一条路。会话回到配置的取值之后，下一次换绑不再带过去的
  * 名字。带上的名字不让 status 显示漂移，配置真变了时漂移只点名配置的取值。配置
  * `acceptEdits` 对会话的 `auto` 是收紧；段内改过的推理强度带进参数；1.4.10 形状的绑定（没有这两个名字）照旧。
- * 桌面：设权限模式的那一步带解析出的取值，配置的 bypassPermissions 在那里是 auto；没有设强度的步骤。
+ * 桌面：设权限模式的那一步带解析出的取值，配置的 bypassPermissions 在那里是 auto；设强度的那一步（1.4.13 X40）带
+ * 解析出的强度，会话里改过的带过去。1.4.13 第 S 批（H22、H20 ③）：tmux 新开的窗口在第一轮之前改的强度，以启动时传的
+ * 为起点认得出，一路带到重开与下一次没有一轮的重开。
  */
 
 const INSTALLED = parseSha256Digest(`sha256:${"d".repeat(64)}`);
@@ -90,7 +92,7 @@ async function start(
   workspace: JudgmentWorkspace,
   sessionId: string,
   at: string,
-  source: "startup" | "clear",
+  source: "startup" | "clear" | "resume",
   hostProcessId: number,
   digest: Sha256Digest = INSTALLED,
 ) {
@@ -374,7 +376,51 @@ test("tmux：1.4.10 形状的绑定（没有带过去的名字、没有观察）
   equal(flag(changed.launchIntent.execution, "--permission-mode"), "acceptEdits");
 });
 
-test("桌面：设权限模式的那一步带解析出的取值——配置的 bypassPermissions 设 auto（来源 transport），会话的手动带过去；没有设强度的步骤", {
+test("tmux，第一轮之前改的强度（1.4.13 第 S 批，H22、H20 ③）：传 high 启动、使用者在第一轮之前改成 low、做完一轮——inspect 带上 low，重开的换绑列出它并写进绑定，下一次没有一轮的重开仍带它；新会话的第一轮报的就是传的 low，仍带它", {
+  timeout: 90_000,
+}, async (t) => {
+  const workspace = await createJudgmentWorkspace(t, RUNTIME, {
+    "claude-code": { launch: { reasoningEffortByRole: { design: "high" } } },
+  });
+  const windowId = judgmentWindow(workspace, "main", "design").windowId;
+  await start(workspace, S1, "2026-12-01T09:00:00.000Z", "startup", 100);
+  await registerJudgmentWindow(
+    workspace,
+    RUNTIME,
+    windowId,
+    { kind: "claude-session", value: S1 },
+    tmuxAt(1),
+  );
+  equal(bindingFile(workspace, windowId).effort, "high", "the launch passed the configured high");
+  // 使用者在第一轮之前把强度改成 low，然后做完一轮：记录里只有一条 low。
+  await turn(workspace, S1, 300, "auto", "low");
+  const changed = await inspectWindow(workspace, RUNTIME, windowId);
+  const carriedLow = { configured: "high", observed: "low", used: "low", source: "session" };
+  deepEqual(plain(changed.launchValues?.effort), carriedLow);
+  equal(flag(changed.launchIntent.execution, "--effort"), "low");
+
+  // 重开：换绑结果点名带上的 low，绑定记下它。
+  await start(workspace, S2, "2026-12-01T10:01:30.000Z", "startup", 200);
+  const relaunched = await replace(workspace, windowId, S2, tmuxAt(2), "2026-12-01T10:02:00.000Z");
+  deepEqual(plain(relaunched.launchValuesNotConfigured), { effort: carriedLow });
+  equal(bindingFile(workspace, windowId).sessionEffort, "low");
+
+  // 新会话还没有一轮就再重开：仍带 low，仍点名。
+  const again = await inspectWindow(workspace, RUNTIME, windowId);
+  deepEqual(plain(again.launchValues?.effort), carriedLow);
+  equal(flag(again.launchIntent.execution, "--effort"), "low");
+  await start(workspace, S3, "2026-12-01T10:02:30.000Z", "startup", 300);
+  const second = await replace(workspace, windowId, S3, tmuxAt(3), "2026-12-01T10:03:00.000Z");
+  deepEqual(plain(second.launchValuesNotConfigured), { effort: carriedLow });
+  equal(bindingFile(workspace, windowId).sessionEffort, "low");
+
+  // S3 的第一轮报的就是传的 low：不是变化，仍取带过去的 low。
+  await turn(workspace, S3, 3800, "auto", "low");
+  const settled = await inspectWindow(workspace, RUNTIME, windowId);
+  deepEqual(plain(settled.launchValues?.effort), carriedLow);
+});
+
+test("桌面：设权限模式与强度的两步带解析出的取值——配置的 bypassPermissions 设 auto（来源 transport），会话的手动与改过的强度带过去（1.4.13 X40：不再报 transport）", {
   timeout: 90_000,
 }, async (t) => {
   const workspace = await createJudgmentWorkspace(t, RUNTIME, {
@@ -406,12 +452,23 @@ test("桌面：设权限模式的那一步带解析出的取值——配置的 b
     source: "transport",
   });
   equal(flag(unregistered.launchIntent.execution, "--permission-mode"), "auto");
-  equal(
-    unregistered.judgment.steps.some((step) => JSON.stringify(step).includes("effort")),
-    false,
-  );
+  const effortSteps = (steps: readonly unknown[]) =>
+    plain(
+      steps.filter(
+        (step) =>
+          (step as { kind: string; tool?: string }).kind === "host-tool" &&
+          (step as { tool?: string }).tool === "set_session_effort",
+      ),
+    );
+  // 接管不留 `--bg` 那一轮的强度：登记之后设一次这次解析出的，与启动参数是同一个取值。
+  deepEqual(effortSteps(unregistered.judgment.steps), [
+    { kind: "host-tool", tool: "set_session_effort", needs: ["session", "effort"], value: "xhigh" },
+  ]);
+  equal(flag(unregistered.launchIntent.execution, "--effort"), "xhigh");
 
+  // 桌面的形状（修正轮，复审 5）：`--bg` 那一轮是后台进程里的 startup，接管是另一个进程里的 resume，登记在它之后。
   await start(workspace, S1, "2026-12-01T09:00:00.000Z", "startup", 100);
+  await start(workspace, S1, "2026-12-01T09:00:20.000Z", "resume", 101);
   const registered = await WINDOW_BINDING_TOOL.run(
     RUNTIME,
     {
@@ -437,8 +494,19 @@ test("桌面：设权限模式的那一步带解析出的取值——配置的 b
       source: "transport",
     },
   });
-  await turn(workspace, S1, 300, "default", "xhigh");
-  // 为这个窗口查过、查无此会话：重开并换绑，设的是会话的手动。
+  // 设强度的那一步没做成，接管之后第一轮报的是 app 自己的 medium：传的 xhigh 只是后台那一段的起点，接管的 resume
+  // 切开了段，所以这一条不算使用者改的，照配置。
+  await turn(workspace, S1, 300, "default", "medium");
+  const settled = await inspectWindow(workspace, RUNTIME, windowId);
+  deepEqual(plain(settled.launchValues?.effort), {
+    configured: "xhigh",
+    observed: null,
+    used: "xhigh",
+    source: "configured",
+  });
+  // 使用者在 app 里把这个会话的强度改成 low，走一轮：同一段里两次报告不同，认得出。
+  await turn(workspace, S1, 600, "default", "low");
+  // 为这个窗口查过、查无此会话：重开并换绑，设的是会话的手动与 low。
   const gone = await WINDOW_BINDING_TOOL.run(
     RUNTIME,
     {
@@ -460,4 +528,14 @@ test("桌面：设权限模式的那一步带解析出的取值——配置的 b
     },
   ]);
   equal(gone.launchValues?.permissionMode?.source, "session");
+  deepEqual(effortSteps(gone.judgment.steps), [
+    { kind: "host-tool", tool: "set_session_effort", needs: ["session", "effort"], value: "low" },
+  ]);
+  deepEqual(plain(gone.launchValues?.effort), {
+    configured: "xhigh",
+    observed: "low",
+    used: "low",
+    source: "session",
+  });
+  equal(flag(gone.launchIntent.execution, "--effort"), "low");
 });

@@ -360,8 +360,11 @@ const READS: readonly Read[] = [
   // 沿清空接替链取记录：链上有绑定的会话，也有没被认下的前任与认下之前的接替（没有绑定的时段）。
   R("session choices: mode", CHOICES, CLAUDE, ["bound", "unbound"], "any", ["permissionMode"]),
   R("session choices: effort", CHOICES, CLAUDE, ["bound", "unbound"], "stop", ["effort"]),
-  // status 报会话的模型与权限模式：最近一条带了它的记录（模型只看开始记录），没有就报 null。
+  // status 报会话的模型与权限模式：最近一条带了它的记录（模型看开始与停止记录），没有就报 null。
   R("status session facts", [STATUS], BOTH, ["bound"], "any", [], ["model", "permissionMode"]),
+  // 一轮结束时报告的模型（1.4.13 第 S 批，H19）：Claude Code 的 Stop 带它，观察器只为绑定的会话写停止记录。Codex 的
+  // Stop 不带模型，那一侧由上面 `any` 那条容忍。
+  R("status session facts: model at a turn's end", [STATUS], CLAUDE, ["bound"], "stop", ["model"]),
   // 父进程起过的每一个会话的开始记录，先取再按绑定筛。
   R(
     "caller window",

@@ -136,8 +136,8 @@ Procedure, every time:
    for a role belongs in the selection's `hosts` block, keyed by host and
    role: `hosts.<host>.launch.modelByRole.<role or default>`, and
    `reasoningEffortByRole` likewise (on Claude Code under desktop sessions
-   the effort does not outlive the app's takeover of a session; say so when
-   the user sets one). Claude Code windows launch in Claude
+   the app drops the effort a launch passes, so you set it on each session
+   you launch, once, after the app takes it over). Claude Code windows launch in Claude
    Code's `auto` permission mode by default; one value,
    `hosts.claude-code.launch.permissionMode`, sets it for every window
    Wakeflow launches. A window keeps the permission mode its session had when

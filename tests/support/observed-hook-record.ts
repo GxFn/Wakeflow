@@ -39,7 +39,7 @@ const PERMIT = renderPromptPermitIdLine("target-delivery_11111111-1111-4111-8111
  * 每个宿主每种 hook 事件交来的输入（`COMMON_KEYS` 之外）。这是宿主的事实，不是对输出的期望：照仓库记下的说法——内核
  * 字段注释、观察器测试与调研 L13（Codex 的 SessionEnd 原因总是 `other`、SessionStart 带 `model`；Codex 不报
  * `source`、权限模式与推理强度，o2 调研把 Codex 的 `resume` 标为没现场核实过；Claude Code 的 SessionStart 示例不带
- * 权限模式）。值是一个例子；数组是宿主只会送的那几个值，第一个是产生性合同驱动用的。宿主的输入量出来不同时改这里，
+ * 权限模式；Claude Code 2.1.346 做完的一轮的 Stop 带 `model`，1.4.13 host-facts 第 7 行）。值是一个例子；数组是宿主只会送的那几个值，第一个是产生性合同驱动用的。宿主的输入量出来不同时改这里，
  * 合同随之说出哪条读失去了写的一方，夹具随之拒绝那条记录。
  */
 export const HOST_PAYLOADS: Readonly<
@@ -53,6 +53,7 @@ export const HOST_PAYLOADS: Readonly<
       prompt_id: "p-1",
       permission_mode: "default",
       effort: { level: "high" },
+      model: "claude-opus-5",
       stop_hook_active: false,
     },
     Notification: { notification_type: "permission_prompt", message: "Allow?" },

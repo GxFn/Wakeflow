@@ -138,7 +138,7 @@ interface HookPayload {
   readonly notificationType: string | null;
   /** 通用输入字段 `permission_mode`（open-items X8）；不是每个事件都带。 */
   readonly permissionMode: string | null;
-  /** `model`：SessionStart 带的当前模型标识，可缺省（X28）。 */
+  /** `model`：SessionStart（X28）与 Stop（1.4.13，H19）带的当前模型标识，可缺省。 */
   readonly model: string | null;
   /** `source`：SessionStart 的来源（startup、resume、clear、compact、fork），可缺省（B14）。 */
   readonly startSource: string | null;
@@ -397,8 +397,12 @@ function recordInput(
         : null,
     // 模式是会话事实，按宿主交回的原样降级；不带它的宿主（Codex）与事件自然是 null。
     permissionMode: degradeToKernel(required, "permissionMode", payload.permissionMode),
-    // 模型只在会话启动时有意义：别的事件即使带了同名字段也不记（X28）。
-    model: event === "session-start" ? degradeToKernel(required, "model", payload.model) : null,
+    // 模型记在会话启动（X28）与一轮结束时（1.4.13 第 S 批，H19：Stop 只为已绑定的会话写），同一套内核标签文法；
+    // 别的事件即使带了同名字段也不记。
+    model:
+      event === "session-start" || event === "stop"
+        ? degradeToKernel(required, "model", payload.model)
+        : null,
     // 启动来源只属于 SessionStart：它决定这条记录算不算一次运行时的重新装载（B14）。
     startSource:
       event === "session-start"

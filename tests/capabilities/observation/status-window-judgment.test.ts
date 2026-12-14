@@ -1,8 +1,10 @@
 import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 
+import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
 import { STATUS_TOOL, VERIFY_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { parseSha256Digest, type Sha256Digest } from "../../../src/foundation/crypto/sha256.js";
+import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { renderClaudeCodeWindowLaunchValues } from "../../../src/hosts/claude-code/claude-code-window-launch-instructions.js";
 import type { WakeflowHostRuntime } from "../../../src/workspace/host/wakeflow-host.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
@@ -10,6 +12,7 @@ import { CLAUDE_CODE_TEST_HOST_RUNTIME, withCurrentHost } from "../../support/ho
 import {
   addFeatureCheckout,
   createJudgmentWorkspace,
+  inspectWindow,
   JUDGMENT_CLOCK,
   type JudgmentWorkspace,
   judgmentWindow,
@@ -34,6 +37,9 @@ useDisposableDurability();
  *
  * 1.4.12 批 E2a：路线的属主与工具跟随判断的动作（G20：分支还在的检出没了是请使用者）；不在场的窗口版本旧了也不算
  * 过期、不出汇总项，不持有认领时排在 Demand 前沿之后（L12 E1）。
+ *
+ * 1.4.13 第 S 批（H19）：窗口 `session.model.observed` 是绑定会话最近一次报告的模型（会话开始或一轮结束时），与配置
+ * 的并排，不比较、不产生下一步；换绑之后不借前一个会话的。
  */
 
 const INSTALLED = parseSha256Digest(`sha256:${"d".repeat(64)}`);
@@ -337,4 +343,123 @@ test("(a) 启动取值漂移不再让一个其余都安静的窗口留在摘要�
     true,
     "the drifted window is counted as quiet",
   );
+});
+
+test("H19（1.4.13 第 S 批）：session.model.observed 是绑定会话最近一次报告的模型——开始、一轮结束时换了的、不带模型的恢复、再带模型的开始，按记录次序取最后一个；与配置的别名并排、不产生下一步；认下清空之后的新会话没报过就是 null", {
+  timeout: 90_000,
+}, async (t) => {
+  const workspace = await createJudgmentWorkspace(t, CLAUDE, {
+    "claude-code": { launch: { modelByRole: { design: "opus" } } },
+  });
+  const design = judgmentWindow(workspace, "main", "design");
+  const S1 = "e1e1e1e1-1111-4111-8111-111111111111";
+  const S2 = "e2e2e2e2-2222-4222-8222-222222222222";
+  const tmux = {
+    tmux: { socketName: null, sessionName: "wakeflow", windowId: "@91", paneId: "%91" },
+  };
+  const record = (
+    input: Omit<Parameters<typeof writeJudgmentRecord>[1], "hostId" | "sessionId" | "cwd">,
+  ) =>
+    writeJudgmentRecord(workspace, {
+      hostId: "claude-code",
+      sessionId: S1,
+      cwd: design.root,
+      ...input,
+    });
+  const observedModel = async () => {
+    const { status } = await statusOf(workspace);
+    const window = status.windows.find((entry) => entry.windowId === design.windowId);
+    // 结果是准入后的无原型对象：转成普通对象再比较。
+    return JSON.parse(
+      JSON.stringify((window?.session as { model: unknown } | null)?.model ?? null),
+    );
+  };
+  await record({
+    event: "session-start",
+    at: "2026-12-01T09:00:00.000Z",
+    startSource: "startup",
+    hostProcessId: PROCESS,
+    model: "claude-opus-5",
+    artifactManifestDigest: INSTALLED,
+    artifactVersion: "1.4.10",
+  });
+  await registerJudgmentWindow(
+    workspace,
+    CLAUDE,
+    design.windowId,
+    { kind: "claude-session", value: S1 },
+    tmux,
+  );
+  deepEqual(await observedModel(), { configured: "opus", observed: "claude-opus-5" });
+  // 使用者在窗口里换了模型、做完一轮：Stop 报的是新模型。
+  await record({ event: "user-prompt-submit", at: "2026-12-01T09:05:00.000Z", prompt: "Go on." });
+  await record({ event: "stop", at: "2026-12-01T09:05:30.000Z", model: "claude-sonnet-5" });
+  deepEqual(await observedModel(), { configured: "opus", observed: "claude-sonnet-5" });
+  // 不带模型的恢复与不带模型的 Stop（更早的宿主）：空报告不抹掉先前的值。
+  await record({
+    event: "session-start",
+    at: "2026-12-01T09:10:00.000Z",
+    startSource: "resume",
+    hostProcessId: PROCESS + 1,
+    artifactManifestDigest: INSTALLED,
+    artifactVersion: "1.4.10",
+  });
+  await record({ event: "stop", at: "2026-12-01T09:12:00.000Z", effort: "high" });
+  deepEqual(await observedModel(), { configured: "opus", observed: "claude-sonnet-5" });
+  // 之后又一次带模型的开始：按记录次序它是最后一个。
+  await record({
+    event: "session-start",
+    at: "2026-12-01T09:20:00.000Z",
+    startSource: "resume",
+    hostProcessId: PROCESS + 2,
+    model: "claude-opus-5",
+    artifactManifestDigest: INSTALLED,
+    artifactVersion: "1.4.10",
+  });
+  deepEqual(await observedModel(), { configured: "opus", observed: "claude-opus-5" });
+  // 模型与配置的不同不产生下一步，摘要档不为它列出这个窗口。
+  const { rows } = await statusOf(workspace);
+  deepEqual(windowRows(rows, design.windowId), []);
+  await record({ event: "stop", at: "2026-12-01T09:25:00.000Z", model: "claude-sonnet-5" });
+  equal((await statusOf(workspace, CLAUDE, "summary")).listed.includes(design.windowId), false);
+
+  // 清空、认下接替的会话：新会话的开始不带模型（宿主在 /clear 之后不送），换绑之后不借 S1 的。
+  await record({
+    event: "session-end",
+    at: "2026-12-01T09:30:00.000Z",
+    endReason: "clear",
+    hostProcessId: PROCESS + 2,
+  });
+  await writeJudgmentRecord(workspace, {
+    hostId: "claude-code",
+    event: "session-start",
+    sessionId: S2,
+    cwd: design.root,
+    at: "2026-12-01T09:30:01.000Z",
+    startSource: "clear",
+    hostProcessId: PROCESS + 2,
+    artifactManifestDigest: INSTALLED,
+    artifactVersion: "1.4.10",
+  });
+  const cleared = await inspectWindow(workspace, CLAUDE, design.windowId);
+  if (cleared.binding.status !== "registered") throw new Error("Expected a binding.");
+  const adopted = await WINDOW_BINDING_TOOL.run(
+    CLAUDE,
+    {
+      root: workspace.root,
+      operation: "replace",
+      windowId: design.windowId,
+      observation: {
+        handle: { kind: "claude-session", value: S2 },
+        launchIntentDigest: cleared.launchIntent.intentDigest,
+        observedAt: "2026-12-01T10:01:00.000Z",
+        ...tmux,
+      },
+      expectedBindingId: cleared.binding.bindingId,
+      expectedBindingDigest: cleared.binding.bindingDigest,
+    },
+    { clock: () => parseUtcInstant("2026-12-01T10:01:00.000Z") },
+  );
+  equal(adopted.kind, "WakeflowWindowBindingMutation");
+  deepEqual(await observedModel(), { configured: "opus", observed: null });
 });

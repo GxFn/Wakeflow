@@ -147,6 +147,7 @@ async function walk(transport: Transport, landing: Landing): Promise<void> {
             "helper:launch",
             "registration:replace",
             "host-tool:set_session_permission_mode",
+            "host-tool:set_session_effort",
             "host-tool:set_session_title",
             "tool:wakeflow_prepare_delivery",
           ]

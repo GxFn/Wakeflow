@@ -114,6 +114,11 @@ export function sessionStartLoadsRuntime(startSource: string | null): boolean {
   return startSource === null || !IN_PROCESS_START_SOURCES.includes(startSource);
 }
 
+/** 这条 SessionStart 是不是一个新的宿主进程起了一个新会话（`startup`）：不是恢复、清空或压缩，也不是缺省。 */
+export function sessionStartIsNewProcess(startSource: string | null): boolean {
+  return startSource === NEW_PROCESS_START_SOURCE;
+}
+
 interface StartMark {
   readonly key: string;
   readonly hostProcessId: number | null;

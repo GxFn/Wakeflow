@@ -153,7 +153,9 @@ export interface HostHookObservation {
   /**
    * 宿主 hook 输入的 `model`（open-items X28）：SessionStart 带的当前模型标识（例如 `claude-opus-5`）。它让"配置
    * 的模型是否就是会话实际用的模型"有记录可核对——桌面接管之后尤其如此。宿主可以不带（`/clear` 之后、从对话
-   * 恢复的会话）；没带、别的事件、不报它的宿主（Codex）与早于本字段的记录读成 null。只是标签，不维护取值表。
+   * 恢复的会话）。1.4.13（第 S 批，H19）起已绑定会话的 Stop 也记它：一轮结束时会话报告的模型，同一套标签文法。
+   * 没带、别的事件、不报它的宿主与早于这两处的记录读成 null（Codex 的输入样本只在开始时带它）。只是标签，不维护
+   * 取值表。
    */
   readonly model: string | null;
   /**

@@ -35,7 +35,7 @@ useDisposableDurability();
  * `archived: true`；app 的工具由夹具代替。
  */
 
-test("放掉认领再重开，投递落地了（已接受）：每一步之后再判断；换绑之后、设模式与标题之后只差重新准备，inspect、status 与带 demandId 的 status 点名同一步，准备收下", {
+test("放掉认领再重开，投递落地了（已接受）：每一步之后再判断；换绑之后、设模式、强度与标题之后只差重新准备（不补设强度），inspect、status 与带 demandId 的 status 点名同一步，准备收下", {
   timeout: 90_000,
 }, async (t) => {
   const { delivery, revision } = await delivered(t, "desktop", true);
@@ -44,16 +44,16 @@ test("放掉认领再重开，投递落地了（已接受）：每一步之后�
   deepEqual(asked.routes, ASK_ROUTE);
   const { cuts, releasedRoutes, rebound } = await releaseWalk(delivery, revision);
   deepEqual(cuts, [
-    ["registration:release-claim", "absent-not-resumable", "launch-and-bind", null, 4],
+    ["registration:release-claim", "absent-not-resumable", "launch-and-bind", null, 5],
     // 开出来之后、换绑之前：重建的检出让归档的旧会话看着能恢复，判断是把它找回来，不是换绑（不是 H40；
     // 维护者在 X 节登记：那样窗口旁边会多一个没人登记的新会话）。
     ["helper:launch", "absent-resumable", "recover-session", null, 1],
   ]);
   // 放掉之后 status 只凭记录：status 看不见归档，仍是请使用者同意关掉那一站，路线引向带观察的 inspect。
   deepEqual(releasedRoutes, ASK_ROUTE);
-  // 换绑之后、设模式与标题之后，不带 demandId 的列表头一条是这个窗口的准备，旧投递的导入不再列出：这个 Demand 不出一条（1.4.13 N，H59 ①）。
+  // 换绑之后、设模式、强度与标题之后，不带 demandId 的列表头一条是这个窗口的准备，旧投递的导入不再列出：这个 Demand 不出一条（1.4.13 N，H59 ①）。
   const prepare = [WINDOW_LAUNCH, "controller", "wakeflow_prepare_delivery", delivery.windowId];
-  deepEqual(rebound, Array(3).fill({ head: prepare, demandRows: [] }));
+  deepEqual(rebound, Array(4).fill({ head: prepare, demandRows: [] }));
 });
 
 test("放掉认领再重开，投递已准备而没落地：先请使用者同意关掉（checkout-missing-window-open），归档之后放掉、重开；换绑之后只差重新准备，带 demandId 的 status 不再点名旧投递的结局", {
@@ -65,7 +65,7 @@ test("放掉认领再重开，投递已准备而没落地：先请使用者同�
   deepEqual(asked.routes, ASK_ROUTE);
   const { cuts, releasedRoutes } = await releaseWalk(delivery, revision);
   deepEqual(cuts, [
-    ["registration:release-claim", "absent-not-resumable", "launch-and-bind", null, 4],
+    ["registration:release-claim", "absent-not-resumable", "launch-and-bind", null, 5],
     ["helper:launch", "absent-resumable", "recover-session", null, 1],
   ]);
   deepEqual(releasedRoutes, ASK_ROUTE);

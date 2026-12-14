@@ -92,19 +92,27 @@ test("共享的窗口参考按两个宿主说同一件事：inspect 的判断给
       // tmux 现场一轮（1.4.10）：认下之后从未对话过的窗口在插件更新时被重开，使用者设的手动权限模式回到了配置的
       // 取值（open-items L36）。1.4.11 起重开在配置的限度内保留会话的权限模式与推理强度（inspect 的 `launchValues`）；
       // 来源不是 configured 的每一项、与仍不保留的手设模型，都在投递之前说出来（挑错 B3；评审 M1：按来源说，不按
-      // `used` 与 `configured` 是否不同——收紧、不带与桌面上的强度用的都是配置的取值），两个宿主都读得通。
-      "starts a fresh session, and a model the user set there by hand is not kept",
+      // `used` 与 `configured` 是否不同——收紧与不带用的都是配置的取值；1.4.13 起桌面开窗的步骤带解析出的模式与强度），
+      // 两个宿主都读得通。
+      // 1.4.13 第 S 批（H19）：重开传的是配置的模型，不是"用"。
+      "starts a fresh session and passes the configured model, so a model the user set there by hand is not kept",
       // 1.4.12 E3b：要说的取值由登记与换绑的结果带出来（只在重开时），不只写在参考里。
       "After a relaunch the `register` or `replace` result lists in `launchValuesNotConfigured` every value whose `source` is not `configured`",
       "`tightened` or `not-kept` (the session's value is not kept; the configured one is used)",
+      // 1.4.13 第 S 批修正轮（复审 1）：`session` 不只是更紧的模式，也可以是宿主支持的强度。
+      "`session` (the session's value is kept: a tighter permission mode, or an effort the host supports)",
       // 1.4.11 tmux 一轮（批 B8）：回去的办法对说出的每一项都给，不只是模型。恢复不应用这些取值：tmux 上恢复与原地重启
       // 不带模型与权限模式，桌面上恢复（发一条消息或 unarchive）三项都不带；所以只在重开之后说出（B8 评审 M1、S1）。
-      "Before anything is delivered to that window, name it, each of them and that a hand-set model is not kept, in one sentence; for each, the way back: change it in that window, and one turn there makes it count",
+      // 复审 1：回去的办法是改了之后做完一轮；第一条报告没有可比的那几种段里，强度要在第一轮做完之后改。
+      "Before anything is delivered to that window, name it, each of them and that a hand-set model is not kept, in one sentence; for each, the way back: change it in that window and finish a turn there; a model is selected again there.",
       "A relaunch applies them. A resume does not: on Claude Code under tmux a resume or an in-place restart passes neither model nor permission mode, so the session keeps its own and only the effort applies; under desktop sessions a resume passes none of the three.",
       // 1.4.11 desktop 一轮（批 B9）：桌面上重开带的推理强度活不过 app 的接管——接管的会话按 app 自己的强度跑（启动时
       // 要的是 high，投递那一回合的停止记录是 medium；登记簿 X40），Controller 却照配置对使用者说"强度是 high"。
-      "A relaunch on Claude Code under desktop sessions does not apply the effort either: the app runs the taken-over session at the app's own effort, so there you also say that the configured effort is not applied and that the user sets it in that window.",
-      "a change made after its last turn, in a cleared session before it was adopted, or to the effort before the first turn after a restart is not seen",
+      // 1.4.13 第 S 批（X40）：步骤在模式之后、标题之前设一次；在用的强度只照 `get_session` 说。
+      "Under desktop sessions the app drops the launch's effort when it takes the session over, so you set it once after the permission mode and before the title (`references/desktop-flow.md`); say the effort a session runs at only from what `get_session` returns.",
+      // 1.4.13 第 S 批（H22、H20 ③）：第一轮之前改的强度认得出的情形与认不出的情形，按传输与段的来源说。
+      "a change made after its last turn or in a cleared session before it was adopted is not seen.",
+      "An effort changed before a session's first finished turn is seen only on Claude Code under tmux after a launch or a relaunch; after a resume, an in-place restart or a desktop takeover it is seen once two turns there report different levels, so there the way back for an effort is to change it after a first finished turn.",
       "Where `launchValues` is null, the fresh session starts at the configured values",
       // 同一轮：只凭 status 两次对使用者说"8 个窗口全部正常"，其中一个换了对话、一个的服务已断开。
       "It reads records, not screens",

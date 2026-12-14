@@ -75,6 +75,17 @@ export function wakeflowWindowCarriedSessionChoices(
   });
 }
 
+/**
+ * 这个绑定的会话启动时传给宿主的推理强度（1.4.13 第 S 批，open-items H22、H20 ③）：登记与换绑写下的正是启动参数用的
+ * 那份解析——带上的会话取值在 `sessionEffort`，否则用的就是配置的 `effort`（名字与会话取值同名即同一设置）。没有
+ * `launch` 的绑定、不记强度的宿主为 null：不知道传了什么。
+ */
+export function wakeflowWindowPassedEffort(
+  values: Readonly<Record<string, string | null>> | null | undefined,
+): string | null {
+  return values?.[WAKEFLOW_WINDOW_CARRIED_SESSION_VALUE_NAMES.effort] ?? values?.effort ?? null;
+}
+
 /** 这一次解析里被带上的会话取值，写进绑定取值表的那几项：只有 `source: session` 的。 */
 export function wakeflowWindowCarriedSessionValues(
   resolved: Readonly<WakeflowWindowResolvedLaunchValues> | null,

@@ -1461,7 +1461,8 @@ function currentLaunchOf(
 /**
  * 宿主在 hook 记录里报告的会话事实，与这个窗口现在配置的启动取值并排给出（open-items X28、X4、H17）。模型与权限
  * 模式都只并排、不比较：启动之后这两样是使用者在那个会话里可以随时改的，不同不是故障（使用者 2026-12-01）。配置里
- * 的模型还可以写别名（`opus`），宿主报的是完整标识，本来也不能机械比较。宿主没报过的那一项是 null。没有绑定为 null。
+ * 的模型还可以写别名（`opus`），宿主报的是完整标识，本来也不能机械比较。观察到的模型是会话最近一次报告的（会话
+ * 开始或一轮结束时，1.4.13 H19），不证明此刻在用；宿主没报过的那一项是 null。没有绑定为 null。
  */
 function sessionFactsOf(
   context: SliceContext,
@@ -1475,7 +1476,7 @@ function sessionFactsOf(
     ?.latestBySession.get(binding.handleValue);
   const configured = currentLaunchOf(context, binding, windowId, intents)?.execution?.values ?? {};
   return {
-    model: { configured: configured.model ?? null, observed: latest?.sessionStartModel ?? null },
+    model: { configured: configured.model ?? null, observed: latest?.lastReportedModel ?? null },
     permissionMode: {
       configured: configured.permissionMode ?? null,
       observed: latest?.permissionMode ?? null,

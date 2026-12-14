@@ -24,8 +24,8 @@ import { fixturePrefixedId } from "../../support/typed-fixture-values.js";
  *   种类不对、没有定位是没有覆盖这个窗口。桌面只有 app 的会话清单能说不在场（归档、不在清单），进程视图与不带来源的
  *   观察里没有那一行什么也证明不了（挑错 F2）。Codex 一律说不出。
  * - `renderSteps`：动作在这种传输上的步骤。每一个动作在 tmux 与桌面上都有答案（可以是空的），Codex 一律没有。
- *   桌面上设权限模式的那一步带这一次解析出的取值（1.4.11）：不再一律是 `auto`，也从不是 bypassPermissions；没有
- *   推理强度的步骤。tmux 的步骤不带取值（参数在 inspect 的执行说明里）。
+ *   桌面开窗的步骤带这一次解析出的权限模式与推理强度（1.4.11；强度 1.4.13 X40），次序是模式、强度、标题：模式不再
+ *   一律是 `auto`，也从不是 bypassPermissions。tmux 的步骤不带取值（参数在 inspect 的执行说明里）。
  */
 
 const WINDOW = "window_55555555-5555-4555-8555-555555555555";
@@ -351,6 +351,7 @@ test("桌面的步骤（1.4.10）：助手有 launch、清空之后的 rebind �
     `helper launch ${W} <inspect`,
     "register:replace <helper-output",
     "app:set_session_permission_mode(session,permission-mode)",
+    "app:set_session_effort(session,effort)",
     "app:set_session_title(session,title)",
   ];
   const expected: Readonly<Record<(typeof WAKEFLOW_WINDOW_ACTIONS)[number], readonly Brief[]>> = {
@@ -397,7 +398,7 @@ test("桌面的步骤（1.4.10）：助手有 launch、清空之后的 rebind �
   );
 });
 
-test("桌面设权限模式的那一步带解析出的取值（1.4.11）：会话的手动带过去、配置的 bypassPermissions 设 auto；没有设强度的步骤；没有解析结果时不带取值；tmux 的步骤不带", () => {
+test("桌面设权限模式与强度的两步带解析出的取值（1.4.11；强度 1.4.13 X40），次序是模式、强度、标题：会话的手动带过去、配置的 bypassPermissions 设 auto，会话的 low 带过去；设强度只在开窗口的那一串里；没有解析结果时不带取值；tmux 没有设强度的步骤，步骤也不带取值", () => {
   const resolved = (used: string, source: "session" | "transport") =>
     Object.freeze({
       permissionMode: Object.freeze({
@@ -409,8 +410,8 @@ test("桌面设权限模式的那一步带解析出的取值（1.4.11）：会�
       effort: Object.freeze({
         configured: "xhigh",
         observed: "low",
-        used: "xhigh",
-        source: "transport" as const,
+        used: "low",
+        source: "session" as const,
       }),
     });
   const permissionStep = (launchValues: ReturnType<typeof resolved> | null, bound: boolean) =>
@@ -428,17 +429,18 @@ test("桌面设权限模式的那一步带解析出的取值（1.4.11）：会�
       needs: ["session", "permission-mode"],
       value: "default",
     },
+    { kind: "host-tool", tool: "set_session_effort", needs: ["session", "effort"], value: "low" },
     { kind: "host-tool", tool: "set_session_title", needs: ["session", "title"] },
   ]);
   deepEqual(
     permissionStep(resolved("auto", "transport"), false).map((step) =>
       step.kind === "host-tool" ? (step.value ?? null) : null,
     ),
-    ["auto", null],
+    ["auto", "low", null],
   );
   deepEqual(
     permissionStep(null, true).map((step) => (step.kind === "host-tool" ? step.value : "?")),
-    [undefined, undefined],
+    [undefined, undefined, undefined],
   );
   // 重开之前先释放认领的那一串也是同一个开窗口的步骤。
   const releasing = DESKTOP.renderSteps({
@@ -450,10 +452,16 @@ test("桌面设权限模式的那一步带解析出的取值（1.4.11）：会�
   });
   deepEqual(
     releasing.flatMap((step) =>
-      step.kind === "host-tool" && step.tool === "set_session_permission_mode" ? [step.value] : [],
+      step.kind === "host-tool" && step.tool !== "set_session_title" ? [step.value] : [],
     ),
-    ["acceptEdits"],
+    ["acceptEdits", "low"],
   );
+  const launches = new Set([
+    "launch-and-bind",
+    "release-claim-and-launch",
+    "withdraw-delivery-and-launch",
+  ]);
+  const setters = new Set(["set_session_permission_mode", "set_session_effort"]);
   for (const action of WAKEFLOW_WINDOW_ACTIONS) {
     const steps = [
       ...DESKTOP.renderSteps({
@@ -471,9 +479,13 @@ test("桌面设权限模式的那一步带解析出的取值（1.4.11）：会�
         launchValues: resolved("default", "session"),
       }),
     ];
+    const efforts = steps.filter(
+      (step) => step.kind === "host-tool" && step.tool === "set_session_effort",
+    );
+    // 设强度：桌面开窗口的那一串里恰好一次，别的动作（恢复、认下、让它继续）与 tmux 都没有。
+    equal(efforts.length, launches.has(action) ? 1 : 0, action);
     for (const step of steps) {
-      equal(step.kind === "host-tool" && /effort/u.test(step.tool), false, action);
-      if (step.kind === "host-tool" && step.tool !== "set_session_permission_mode")
+      if (step.kind === "host-tool" && !setters.has(step.tool))
         equal("value" in step, false, `${action} ${step.tool}`);
     }
   }

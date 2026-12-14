@@ -1161,7 +1161,7 @@
           ]
         },
         "session": {
-          "description": "What the host reported about the bound session in its hook records, beside what this window is configured to launch with; null without a binding. model.observed is the model id on the session's latest session-start record that carried one, and model.configured may be an alias. permissionMode.observed is the mode on the session's latest hook record that carried one. Both pairs are shown side by side and not compared: after launch the model and the mode are the user's to change in that session.",
+          "description": "What the host reported about the bound session in its hook records, beside what this window is configured to launch with; null without a binding. model.configured may be an alias. permissionMode.observed is the mode on the session's latest hook record that carried one. Both pairs are shown side by side and not compared: after launch the model and the mode are the user's to change in that session.",
           "oneOf": [
             {
               "type": "null"
@@ -1189,6 +1189,7 @@
                       ]
                     },
                     "observed": {
+                      "description": "The model the bound session last reported, at session start or at the end of a completed turn; null when it reported none. A report, not proof of what the session runs now.",
                       "oneOf": [
                         {
                           "type": "null"

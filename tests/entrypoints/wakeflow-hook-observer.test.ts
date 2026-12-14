@@ -910,7 +910,7 @@ test("权限模式（open-items X8）原样落进记录，不合内核文法的�
   }
 });
 
-test("模型标识（open-items X28）：SessionStart 带的 model 落进 session-start 记录，别的事件即使带了也不记，不合文法的只把该字段降级为 null", async (t) => {
+test("模型标识（open-items X28）：SessionStart 带的 model 落进 session-start 记录，提交提示即使带了也不记，不合文法的只把该字段降级为 null", async (t) => {
   const fixture = createFixture(t);
   const sessionId = SESSION_IDS["claude-code"];
   const start = await observe(
@@ -951,6 +951,72 @@ test("模型标识（open-items X28）：SessionStart 带的 model 落进 sessio
   const degraded = (await readBack(other.workspace, "claude-code")).records;
   equal(degraded.length > 0, true, "the session-start records were still written");
   for (const record of degraded) equal(record.model, null);
+});
+
+test("Stop 的模型（1.4.13 第 S 批，H19）：已绑定会话的 stop 记录与模式、强度一起留下报告的模型，同一套内核标签文法；没有绑定的 stop 不写；旧宿主不带模型为 null；提交提示仍不记", async (t) => {
+  const fixture = createFixture(t);
+  const sessionId = SESSION_IDS["claude-code"];
+  const stopWith = (turn: string, extra: Readonly<Record<string, unknown>>) =>
+    observe(
+      "claude-code",
+      hookPayload("Stop", sessionId, fixture.workspace, fixture.transcriptPath, {
+        turn_id: turn,
+        ...extra,
+      }),
+    );
+  equal(
+    (
+      await observe(
+        "claude-code",
+        hookPayload("SessionStart", sessionId, fixture.workspace, fixture.transcriptPath, {
+          model: "claude-opus-5",
+        }),
+      )
+    ).code,
+    null,
+  );
+  // 还没有绑定：stop 不写（会话的起止之外只写已绑定的会话），带不带模型都一样。
+  equal((await stopWith("turn-0", { model: "claude-sonnet-5" })).code, null);
+  equal(
+    (await readBack(fixture.workspace, "claude-code")).records.some(
+      (record) => record.event === "stop",
+    ),
+    false,
+  );
+  writeBinding(fixture.workspace, "claude-code", sessionId);
+  const prompt = await observe(
+    "claude-code",
+    hookPayload("UserPromptSubmit", sessionId, fixture.workspace, fixture.transcriptPath, {
+      prompt: "hello",
+      turn_id: "turn-a",
+      model: "claude-sonnet-5",
+    }),
+  );
+  equal(prompt.code, null);
+  const cloudModel = "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude";
+  const stops = [
+    ["turn-a", { model: "claude-sonnet-5", permission_mode: "default", effort: { level: "low" } }],
+    // 早于 2.1.345 的宿主：Stop 不带模型。
+    ["turn-b", { permission_mode: "auto", effort: { level: "high" } }],
+    // 会话开始时读得了的标签，一轮结束时也读得了：没有第二套文法。
+    ["turn-c", { model: cloudModel }],
+    ["turn-d", { model: "two words" }],
+  ] as const;
+  for (const [turn, extra] of stops) equal((await stopWith(turn, extra)).code, null);
+  const facts = Object.fromEntries(
+    (await readBack(fixture.workspace, "claude-code")).records.map((record) => [
+      `${record.event}:${record.turnId ?? ""}`,
+      [record.model, record.permissionMode, record.effort],
+    ]),
+  );
+  deepEqual(facts, {
+    "session-start:": ["claude-opus-5", null, null],
+    "user-prompt-submit:turn-a": [null, null, null],
+    "stop:turn-a": ["claude-sonnet-5", "default", "low"],
+    "stop:turn-b": [null, "auto", "high"],
+    "stop:turn-c": [cloudModel, null, null],
+    "stop:turn-d": [null, null, null],
+  });
 });
 
 test("推理强度（1.4.11，H18）：Stop 带的 effort.level 落进 stop 记录，别的事件即使带了也不记；不合文法或不是对象的只把该字段降级为 null", async (t) => {

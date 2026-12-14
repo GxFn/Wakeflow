@@ -5,7 +5,7 @@ import {
   type ClearedSessionLinks,
   clearedSessionRecordKey,
 } from "./cleared-session-link.js";
-import { sessionStartLoadsRuntime } from "./window-session-facts.js";
+import { sessionStartIsNewProcess, sessionStartLoadsRuntime } from "./window-session-facts.js";
 
 /**
  * Wakeflow Application / Observation：窗口的会话最后有什么、是不是使用者的（1.4.11，open-items H18、L36；B2 设计
@@ -22,12 +22,16 @@ import { sessionStartLoadsRuntime } from "./window-session-facts.js";
  *   变化发生在一个进程段之内"。链上带强度的记录（只有 Stop 带）按记录次序排好，用装载运行时的 SessionStart
  *   （来源 `startup`、`resume` 或缺省）切段：(1) 最近一次变化在段内，使用者的取值是最后的那个；(2) 否则绑定里
  *   带过去的那个（上一次登记或换绑时带上的）；(3) 否则不是使用者的，照现在的配置（null）。配置改了，没人改过的
- *   窗口在下一次段开始时就跟上。
+ *   窗口在下一次段开始时就跟上。绑定会话自己新启动（来源 `startup`）的那一段另有起点（1.4.13 第 S 批，H22、
+ *   H20 ③）：这次启动传的强度，Wakeflow 登记或换绑时已写进绑定（带过去的，没有时是配置的）。那一段第一条带强度的
+ *   Stop 与它不同，就是段内的变化；起点只用一次，不存任何新字节。
  *
  * 限度（写进文字与登记簿）：最后一轮之后（空闲时）改的看不见，下一轮的记录才有；清空之后、认下之前在新会话里
- * 做的不留记录，那段时间里改紧的模式会漏掉（结果不比配置松，但可能比使用者最后设的松）；一个段开始之后、第一轮
- * 之前改的强度看不出变化，当成 Wakeflow 带的；记录过了 30 天保留期、绑定里又没有带过去的，照配置；被 Escape
- * 打断的一轮不写 Stop。
+ * 做的不留记录，那段时间里改紧的模式会漏掉（结果不比配置松，但可能比使用者最后设的松）；恢复或原地重启开出的段
+ * （来源 `resume`）、认下的清空链（绑定会话以 `clear` 开始）与不知道传了什么的绑定，段开始之后、第一轮之前改的
+ * 强度看不出变化，当成 Wakeflow 带的——desktop 上绑定会话的 `startup` 是后台那一段，绑定之后的第一条 Stop 在接管的
+ * `resume` 之后，所以 desktop 也是这样；宿主若把传的强度换成另一档，第一条报告会被当成使用者改的（只量过 Opus）；
+ * 记录过了 30 天保留期、绑定里又没有带过去的，照配置；被 Escape 打断的一轮不写 Stop。
  *
  * 纯数据，没有 I/O。
  */
@@ -69,39 +73,92 @@ function lastPermissionMode(
   return last;
 }
 
+/** 绑定会话与这一次启动传给宿主的推理强度（1.4.13 第 S 批）：它自己新启动的那一段的起点。 */
+interface WindowSessionLaunch {
+  readonly sessionId: string;
+  readonly effort: string;
+}
+
+/** 绑定会话自己新启动（`startup`）的第一条 SessionStart 与这次启动传的强度；不知道传了什么或没有这一条为 null。 */
+function launchStartOf(
+  ordered: readonly Readonly<WindowSessionChoiceRecord>[],
+  launched: Readonly<WindowSessionLaunch> | null,
+): Readonly<{ record: Readonly<WindowSessionChoiceRecord>; effort: string }> | null {
+  if (launched === null) return null;
+  const record = ordered.find(
+    (entry) =>
+      entry.event === "session-start" &&
+      entry.sessionId === launched.sessionId &&
+      sessionStartIsNewProcess(entry.startSource),
+  );
+  return record === undefined ? null : { record, effort: launched.effort };
+}
+
+/** 一条带强度的报告：取值、所在的进程段，与它是那一段第一条、那一段以启动传的强度为起点时的起点。 */
+interface EffortReport {
+  readonly value: string;
+  readonly segment: number;
+  readonly baseline: string | null;
+}
+
+/**
+ * 按次序列出带强度的报告。段由装载运行时的 SessionStart 切开；清空与压缩开始的会话在同一个进程里，不切段。绑定
+ * 会话自己来源为 `startup` 的那一条 SessionStart 开出的段以这次启动传的强度为起点（1.4.13 第 S 批），只给那一段
+ * 第一条带强度的报告；那一段里没有带强度的 Stop，起点就作废。
+ */
+function effortReportsOf(
+  ordered: readonly Readonly<WindowSessionChoiceRecord>[],
+  launched: Readonly<WindowSessionLaunch> | null,
+): readonly Readonly<EffortReport>[] {
+  const start = launchStartOf(ordered, launched);
+  const reports: EffortReport[] = [];
+  let segment = 0;
+  let baseline: string | null = null;
+  for (const record of ordered) {
+    const value = record.effort ?? null;
+    if (record.event === "session-start") {
+      if (!sessionStartLoadsRuntime(record.startSource)) continue;
+      segment += 1;
+      baseline = record === start?.record ? start.effort : null;
+    } else if (value !== null) {
+      reports.push({ value, segment, baseline });
+      baseline = null;
+    }
+  }
+  return reports;
+}
+
 /**
  * 使用者改的推理强度：最近一次变化发生在一个进程段之内时为最后的取值，否则为 null（交给绑定里带过去的或配置）。
- * 段由装载运行时的 SessionStart 切开；清空与压缩开始的会话在同一个进程里，不切段。
+ * 一段的第一条报告与那一段的起点不同，就是段内的变化；没有起点或与起点相同，就照两次报告之差的规则。
  */
 function effortChangedInSegment(
   ordered: readonly Readonly<WindowSessionChoiceRecord>[],
+  launched: Readonly<WindowSessionLaunch> | null,
 ): string | null {
-  let segment = 0;
-  let previous: Readonly<{ value: string; segment: number }> | null = null;
+  let previous: Readonly<EffortReport> | null = null;
   let lastChangeInSegment = false;
-  for (const record of ordered) {
-    if (record.event === "session-start") {
-      if (sessionStartLoadsRuntime(record.startSource)) segment += 1;
-      continue;
+  for (const report of effortReportsOf(ordered, launched)) {
+    if (report.baseline !== null && report.baseline !== report.value) {
+      lastChangeInSegment = true;
+    } else if (previous !== null && previous.value !== report.value) {
+      lastChangeInSegment = previous.segment === report.segment;
     }
-    const value = record.effort ?? null;
-    if (value === null) continue;
-    if (previous !== null && previous.value !== value) {
-      lastChangeInSegment = previous.segment === segment;
-    }
-    previous = { value, segment };
+    previous = report;
   }
   return lastChangeInSegment && previous !== null ? previous.value : null;
 }
 
 /**
  * 窗口的会话最后有的取值：`records` 是接替链上各会话的记录（次序不限，SessionStart 要在里面：它们切段），
- * `carried` 是绑定里带过去的（`wakeflowWindowCarriedSessionChoices`）。
+ * `carried` 是绑定里带过去的（`wakeflowWindowCarriedSessionChoices`），`launched` 是绑定会话与这次启动传的强度
+ * （`wakeflowWindowPassedEffort`）；不知道传了什么为 null。
  */
 export function windowSessionChoicesOf(
   input: Readonly<{
     records: readonly Readonly<WindowSessionChoiceRecord>[];
     carried: Readonly<WakeflowWindowSessionChoices>;
+    launched: Readonly<WindowSessionLaunch> | null;
   }>,
 ): Readonly<WakeflowWindowSessionChoices> {
   const ordered = [...input.records].sort((left, right) => {
@@ -111,6 +168,6 @@ export function windowSessionChoicesOf(
   });
   return Object.freeze({
     permissionMode: lastPermissionMode(ordered) ?? input.carried.permissionMode,
-    effort: effortChangedInSegment(ordered) ?? input.carried.effort,
+    effort: effortChangedInSegment(ordered, input.launched) ?? input.carried.effort,
   });
 }

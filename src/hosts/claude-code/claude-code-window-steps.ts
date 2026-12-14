@@ -17,9 +17,9 @@ import type {
  *
  * - tmux：助手调用与记下它们结果的登记操作（`relocate`、`replace`、`release-claim`）交错，开窗口或换窗格之后
  *   `mark`。重开一个已登记的窗口先 `close`（窗格已经不在时它不动任何东西，报 unknown）。
- * - 桌面：助手有 `launch`、清空之后的 `rebind` 与让它继续的 `nudge`（1.4.10，X37）；恢复归档、发一句话、设权限模式
- *   与标题是 app 自己的工具，设权限模式的那一步带要设的取值（1.4.11）。桌面没有原地重启，也没有量过回到被清空的
- *   对话的办法，判断在这种传输上不给这两个动作，这里也就没有步骤。
+ * - 桌面：助手有 `launch`、清空之后的 `rebind` 与让它继续的 `nudge`（1.4.10，X37）；恢复归档、发一句话、设权限模式、
+ *   推理强度与标题是 app 自己的工具，设取值的那两步带要设的取值（1.4.11；强度 1.4.13 X40）。桌面没有原地重启，也没有
+ *   量过回到被清空的对话的办法，判断在这种传输上不给这两个动作，这里也就没有步骤。
  * - 手里有认领又要重开：先凭交给 inspect 的存活观察释放认领，重开并换绑之后重新准备投递。不记旧投递的结局（1.4.12
  *   E1a，L07 DE1、H36）：已落地的再记被拒绝，窗口没了又没有落地记录的落没落地无从断定；换过绑的窗口上准备会换掉
  *   那份信封，旧围栏随之作废。
@@ -172,9 +172,10 @@ const desktopContinue: StepRenderer = (input) =>
   Object.freeze([helper("nudge", windowArguments(input), null), SEND_CONTINUE]);
 
 /**
- * 开一个新会话、登记或换绑，再设权限模式与标题（app 接管时会套用文件夹记住的模式）。要设的模式是这一次解析出的
- * （1.4.11）：会话改过的在配置的限度内保留，配置的 bypassPermissions 在这里是 auto。推理强度这一版不设（接管之后
- * `--effort` 还在不在没有量过，登记簿 X 节）。
+ * 开一个新会话、登记或换绑，再设权限模式、推理强度与标题（app 接管时会套用文件夹记住的模式）。要设的模式是这一次
+ * 解析出的（1.4.11）：会话改过的在配置的限度内保留，配置的 bypassPermissions 在这里是 auto。强度也是这一次解析出的
+ * （1.4.13 X40）：接管不留 `--bg` 那一轮的 `--effort`（1.4.12 的 desktop 一轮量到会话掉到 app 的强度），所以只对
+ * 这个刚开出来的会话设一次；恢复、认下与应用自己重启进程都不设。tmux 随启动参数带它，没有这一步。
  */
 const desktopLaunch: StepRenderer = (input) =>
   Object.freeze([
@@ -185,6 +186,7 @@ const desktopLaunch: StepRenderer = (input) =>
       ["session", "permission-mode"],
       input.launchValues?.permissionMode?.used ?? null,
     ),
+    hostTool("set_session_effort", ["session", "effort"], input.launchValues?.effort?.used ?? null),
     hostTool("set_session_title", ["session", "title"]),
   ]);
 

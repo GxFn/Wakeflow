@@ -243,10 +243,11 @@ export interface ObservedHostHooks {
        */
       readonly conversed: boolean;
       /**
-       * 该会话最近一条带模型的 session-start 记录里的模型标识（open-items X28）：宿主在 `/clear` 之后的
-       * 启动记录里可以不带它，所以取"最近一条带了的"；从未带过为 null。
+       * 该会话最近一次报告的模型（open-items X28；1.4.13 第 S 批，H19）：带模型的 session-start 或 stop 记录里
+       * 按记录次序最后的那一个。宿主在 `/clear` 之后的启动、从对话恢复的启动里可以不带它，空报告不抹掉先前的值；
+       * 从未带过为 null。只是报告，不证明会话此刻在用它。
        */
-      readonly sessionStartModel: string | null;
+      readonly lastReportedModel: string | null;
       /** 该会话最近一条带权限模式的记录里的模式（open-items X4）；宿主从未报过为 null。 */
       readonly permissionMode: string | null;
     }>
@@ -622,7 +623,7 @@ async function observeHostHooks(
         readonly sessionStartObserverManifestDigest: Sha256Digest | null;
         readonly sessionStartArtifactVersion: string | null;
         readonly conversed: boolean;
-        readonly sessionStartModel: string | null;
+        readonly lastReportedModel: string | null;
         readonly permissionMode: string | null;
       }>
     >();
@@ -648,7 +649,7 @@ async function observeHostHooks(
         }
         sessions.add(record);
         const key = `${record.recordedAt}-${record.event}-${record.recordId}`;
-        if (record.event === "session-start") {
+        if (record.event === "session-start" || record.event === "stop") {
           keepLatestFact(modelKeys, models, record.sessionId, key, record.model);
         }
         keepLatestFact(modeKeys, modes, record.sessionId, key, record.permissionMode);
@@ -662,7 +663,7 @@ async function observeHostHooks(
             sessionStartObserverManifestDigest: null,
             sessionStartArtifactVersion: null,
             conversed: false,
-            sessionStartModel: null,
+            lastReportedModel: null,
             permissionMode: null,
           });
         }
@@ -678,7 +679,7 @@ async function observeHostHooks(
         sessionStartObserverManifestDigest: runtime?.manifestDigest ?? null,
         sessionStartArtifactVersion: runtime?.version ?? null,
         conversed: index.conversed(sessionId),
-        sessionStartModel: models.get(sessionId) ?? null,
+        lastReportedModel: models.get(sessionId) ?? null,
         permissionMode: modes.get(sessionId) ?? null,
       });
     }

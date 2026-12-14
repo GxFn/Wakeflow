@@ -7,13 +7,14 @@ import {
   type WakeflowWindowLaunchValueSource,
   wakeflowWindowCarriedSessionChoices,
   wakeflowWindowCarriedSessionValues,
+  wakeflowWindowPassedEffort,
 } from "../../src/workspace/wakeflow-window-session-values.js";
 
 /**
  * 级别 0（纯逻辑）：Wakeflow 带过去的会话取值在绑定取值表里的两个名字（1.4.11，B2 挑错 B1）。读：1.4.10 写下的
  * 绑定没有它们、没有 `launch` 的绑定也一样，两项都是 null；写：只有被带上的（`source: session`）才写，用的是配置
  * 取值的（configured、tightened、not-kept）与传输自己定的（transport）都不写。名字合绑定取值表的文法，status 认得
- * 出它们不是配置的启动取值。
+ * 出它们不是配置的启动取值。1.4.13 第 S 批：这次启动传的推理强度从同一张表读出——带过去的，没有时是配置的。
  */
 
 function value(used: string, source: WakeflowWindowLaunchValueSource) {
@@ -41,6 +42,17 @@ test("读：1.4.10 的绑定（没有这两个名字）、没有 launch 的绑�
       sessionEffort: "low",
     }),
     { permissionMode: "default", effort: "low" },
+  );
+});
+
+test("这次启动传的强度：带过去的 sessionEffort，没有时是配置的 effort；没有 launch 或不记强度为 null", () => {
+  const configuredOnly = { transport: "tmux", effort: "high", permissionMode: "auto" };
+  equal(wakeflowWindowPassedEffort(configuredOnly), "high");
+  equal(wakeflowWindowPassedEffort({ ...configuredOnly, sessionEffort: "low" }), "low");
+  equal(wakeflowWindowPassedEffort(undefined), null);
+  equal(
+    wakeflowWindowPassedEffort({ transport: "project-thread", model: null, effort: null }),
+    null,
   );
 });
 

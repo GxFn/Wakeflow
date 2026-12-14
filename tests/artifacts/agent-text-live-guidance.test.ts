@@ -592,10 +592,12 @@ test("Q4：窗口缺省以 auto 权限模式启动；没有 auto 的账号经维
       "the Controller tells you which window is asking",
       "set `hosts.claude-code.launch.permissionMode` to `acceptEdits` through maintenance",
       "a window that already runs in a tighter mode keeps it until you change it there",
-      // 推理强度只在 tmux 上随重开保留（1.4.11，登记簿 X40）；重开时说出的是来源不是 configured 的每一项。
+      // 推理强度随重开保留（1.4.11 在 tmux 上；重开时说出的是来源不是 configured 的每一项）。
       "under the tmux transport its mode and reasoning effort also come back when it is resumed",
-      // 1.4.11 desktop 一轮（批 B9）量到了：启动时要的强度活不过 app 的接管（要的是 high，跑的是 medium）。
-      "under desktop sessions it is not: the app runs a relaunched session at its own effort until you set it in that window",
+      // 1.4.11 desktop 一轮（批 B9）量到了：启动时要的强度活不过 app 的接管（要的是 high，跑的是 medium）；1.4.13 第 S 批
+      // （X40）起 Controller 在接管之后请 app 给它开出的会话设一次。不许诺保留、不说设过的一直有效；接管之后第一轮做完
+      // 之前改的强度看不出来（修正轮，复审 2）。
+      "Under desktop sessions the app drops the effort a launch passes, so after it takes a new session over the Controller asks the app once to set the effort chosen for that launch; an effort you change there before the session's first finished turn is not seen.",
       "the Controller tells you each value it kept from that window, tightened to the config or could not keep",
     ],
     "Claude README",
@@ -607,7 +609,7 @@ test("Q4：窗口缺省以 auto 权限模式启动；没有 auto 的账号经维
       "一次性的问题",
       "`hosts.claude-code.launch.permissionMode` 设为 `acceptEdits`",
       "已经跑在更紧的模式下的窗口一直保持它，直到你在那个窗口里改",
-      "桌面会话传输下不保留：重开的会话按 app 自己的强度跑，要在那个窗口里设",
+      "桌面会话传输下 app 接管会话时会丢掉启动传的强度，所以 Controller 在接管之后请 app 给它开出的每个会话设一次这次启动选定的强度；你在那个会话做完第一轮之前改的强度，Wakeflow 看不出来。",
       "会说出哪些取值是从那个窗口保留的、被收紧到配置的或没能保留的",
     ],
     "Claude README.zh-CN",
@@ -863,6 +865,9 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "or the `afterTakeover.permissionMode` the launch printed where no step launched it, the inspect's `launchValues.permissionMode.used` when a helper from before the update printed none",
       "the user approves its card once per folder",
       "a configured `bypassPermissions` is set as `auto` there, which you tell the user in plain words",
+      // 1.4.13 第 S 批（X40）：接管之后在模式与标题之间设一次强度；没有步骤时取印出的，再不然取同一次 inspect 的。
+      "then its reasoning effort with the desktop `set_session_effort` tool to the `value` of the effort step, or the `afterTakeover.effort` the launch printed where no step launched it, else the same inspect's `launchValues.effort.used`",
+      "this is done once, for a session you just launched and registered, never after a restore or an adoption",
       "and its title with the desktop `set_session_title` tool",
       "The observation of one window for inspect's `liveness` comes from the desktop `get_session` tool",
       "the helper's `sessions` (the process view) show that a session is present, never that it is gone",
@@ -895,6 +900,7 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "After their yes run `trust --window <windowId> --user-agreed` once per `trustRoot`",
       "Never pass `--user-agreed` without their word",
       "set its permission mode with the desktop `set_session_permission_mode` tool to the `value` its inspect step carries",
+      "its reasoning effort with the desktop `set_session_effort` tool to the `value` its effort step carries, and its title",
       "`auto` where it says `bypassPermissions` - tell the user so",
       "never try to work around a classifier refusal - start a new session in the workspace root (with `start_session` when the host offers it, otherwise ask the user to open one)",
       "file the sessions into one sidebar group named after the program with the desktop `create_group` and `move_sessions` tools",
@@ -1120,12 +1126,18 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "and its `state` when the tool reports one (`needs_input` may also cover a question waiting in that session's side chat)",
       "The helper's `sessions` is only the process view",
       // 1.4.11（H18、L36）：设的是 inspect 步骤带的取值——配置的模式或重开的会话保留下来的更紧的模式；配置的
-      // bypassPermissions 在桌面上设 auto 并告诉使用者；没有设推理强度的步骤。
+      // bypassPermissions 在桌面上设 auto 并告诉使用者。1.4.13 第 S 批（X40）：之后设一次强度，再设标题。
       "Right after each registration call the desktop `set_session_permission_mode` tool with the window's `desktop.sessionId` and the `value` its inspect step carries",
       "a configured `bypassPermissions` is set as `auto` here, which you tell the user in plain words",
       "right after registration you set the mode the inspect step carries (Step 1)",
       "on this transport you never set another session to `bypassPermissions`",
-      "Nothing sets reasoning effort after the takeover",
+      "after the mode you set the effort the inspect step carries, once, with `set_session_effort` (Step 1), then the title",
+      // X40：只对刚开出来、刚登记的会话做一次，交给使用者之前；恢复、认下、应用自己重启与重放的登记都不设；被打断的不补；
+      // 应用没执行就说，不挡投递。
+      "Next call the desktop `set_session_effort` tool with the same id and the `value` of the effort step - where no step launched it, the `afterTakeover.effort` that `launch` printed, else that inspect result's `launchValues.effort.used`",
+      "Do it once, here, before the window is the user's: never after a restore, an adoption, the app's own restart or a `replayed` registration, and never later - a launch cut off before this call is not made up for.",
+      "When the app does not perform it, say so and go on; it holds up no delivery.",
+      "Say the effort a session runs at only from what `get_session` returns; naming the launch values that are not the configured ones is a separate sentence",
       // 1.4.11 desktop 一轮（批 B9）：使用者要求给一个正常的窗口换新会话时，判断是 none、没有步骤，也就没有那个
       // `value`；Controller 退回去设了配置的 auto，使用者选的手动模式没有保留（inspect 的 `launchValues` 写的是
       // 保留）。没有步骤时取 `launchValues.permissionMode.used`，更紧的模式不被配置的取值顶掉。接管之后的强度量到了：
@@ -1135,7 +1147,7 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       // 复审 S4：更新之前的助手不印 `afterTakeover`；那时取 inspect 结果的 `launchValues.permissionMode.used`（保留
       // 更紧的模式，H21），不是配置的模式。
       "when `launch` printed no `afterTakeover` (a helper from before the update), the inspect result's `launchValues.permissionMode.used`. That value is the configured mode",
-      "`afterTakeover.permissionMode` (the mode to set once the app took the session over, from the inspect result piped in)",
+      "`afterTakeover.permissionMode` and `afterTakeover.effort` (the mode and the effort to set once the app took the session over, from the inspect result piped in)",
       // 1.4.12 E3c（L04 G1）：宿主工具出错或被拒不是"没有这个会话"——错误在宿主工具的结果里，Wakeflow 看不到，
       // 只有文字能说：不传 liveness，否则一次失败的调用被分成 absent，接着重开第二个会话、提前释放。
       "the tool errors or the host refuses it: no `liveness` at all, never `sessions: []` - without a session list nothing can call the session gone.",
@@ -1152,11 +1164,13 @@ test("ADR-0025：两种传输并列——取值表各写 tmux 与桌面两段，
       "The one exception is a window inspect judges `checkout-missing` with `ask-user` (`checkout-missing-window-open` or `checkout-missing-holding-work`): its checkout is already gone, so once the user agreed you archive it, inspect it with its observation and do the steps, which relaunch it.",
       "set it as it stands, never the configured mode in its place and never a mode you work out yourself",
       // 评审 S1：持有认领的窗口也是"正常的窗口"，`replace` 会被 `claim-held` 拒绝——先归档再启动就收不了场。
-      "A fresh session the user asks for in a window that is fine and holds no claim (inspect's `claim`) takes the same four after they agree and you have archived the old one (`archive_session`)",
+      "A fresh session the user asks for in a window that is fine and holds no claim (inspect's `claim`) takes the same five after they agree and you have archived the old one (`archive_session`); no step carries the mode or the effort then",
       "While the window holds a claim, `replace` is refused `claim-held`: tell the user it has work in progress and archive nothing.",
-      "the app does not keep the one the background session started with: the session runs at the app's own effort until the user sets it in that window",
-      // 评审 S2：Controller 读不到停止记录里的强度；它能读的是 app 的 `get_session`（没设过时不报这一项）。
-      "Never tell the user a session has the configured effort: it has what `get_session` reports for it, and where that reports none, the app's own.",
+      "The app does not keep the reasoning effort the background session started with",
+      // 评审 S2：Controller 读不到停止记录里的强度；它能读的是 app 的 `get_session`（没设过时不报这一项）。1.4.13 X40
+      // 修正轮（复审 3）：与设的相同时也照 `get_session` 说；status 里没有强度。
+      "Say the effort a session runs at only from what `get_session` reports for it, also when that matches what you set; where it reports none, say the app reported none.",
+      "`wakeflow_status` keeps the configured and the reported model and permission mode side by side under the window's `session`; it holds no effort.",
       // 使用者 2026-12-01：使用者在窗口里主动改的东西（模型、权限模式）不影响任何事，只更新记录，非必要不提醒。
       // 启动时设一次；之后的不同是使用者的选择，不设回去，也不单独汇报；窗口真的停下来要权限时才是"需要注意"。
       "after step 3 of Step 1 those are the user's to change in that session",

@@ -150,6 +150,7 @@ import {
   type WakeflowWindowSessionChoices,
   wakeflowWindowCarriedSessionChoices,
   wakeflowWindowCarriedSessionValues,
+  wakeflowWindowPassedEffort,
 } from "../../workspace/wakeflow-window-session-values.js";
 import { compileWakeflowWindowRuntimeRegisteredProjectionEntry } from "../../workspace/window-runtime/wakeflow-window-runtime-registered-projection.js";
 import {
@@ -679,16 +680,22 @@ interface LoadNeeds {
   readonly choices: boolean;
 }
 
-/** 绑定会话最后有的取值：接替链的记录加绑定里带过去的；没有绑定或不解析时为 null。 */
+/**
+ * 绑定会话最后有的取值：接替链的记录加绑定里带过去的，与这次启动传的推理强度（1.4.13 第 S 批：绑定会话自己新启动
+ * 的那一段以它为起点）；没有绑定或不解析时为 null。inspect 与 replace 都经这里，读的是同一份。
+ */
 function sessionChoicesOf(
   binding: Readonly<WakeflowWindowHostBinding> | null,
   sessions: HookSessions,
   needs: Readonly<LoadNeeds>,
 ): Readonly<WakeflowWindowSessionChoices> | null {
   if (binding === null || !needs.choices) return null;
+  const passedEffort = wakeflowWindowPassedEffort(binding.launch?.values);
   return windowSessionChoicesOf({
     records: sessions.chainRecords,
     carried: wakeflowWindowCarriedSessionChoices(binding.launch?.values),
+    launched:
+      passedEffort === null ? null : { sessionId: binding.handle.value, effort: passedEffort },
   });
 }
 

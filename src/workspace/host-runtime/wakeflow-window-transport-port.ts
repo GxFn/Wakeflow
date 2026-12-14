@@ -98,8 +98,13 @@ export type WakeflowWindowPresenceObservation =
   | Readonly<{ kind: "unknown" }>
   | Readonly<{ kind: "unobservable" }>;
 
-/** 宿主工具的一步要什么：窗口的会话、它的标题、要设的权限模式、继续的那一句话。 */
-export type WakeflowWindowStepNeed = "session" | "title" | "permission-mode" | "continue-text";
+/** 宿主工具的一步要什么：窗口的会话、它的标题、要设的权限模式、要设的推理强度（1.4.13）、继续的那一句话。 */
+export type WakeflowWindowStepNeed =
+  | "session"
+  | "title"
+  | "permission-mode"
+  | "effort"
+  | "continue-text";
 
 /**
  * 在这种传输上做一个动作的一步（1.4.10 设计 4.3"把步骤给出来"）：
@@ -110,7 +115,7 @@ export type WakeflowWindowStepNeed = "session" | "title" | "permission-mode" | "
  *   （`inspect-liveness`）。
  * - `tool`：别的 Wakeflow 工具（记下投递的结局、重新准备投递）。
  * - `host-tool`：宿主应用自己的工具，`needs` 说它要什么；要设一个取值的那一步带 `value`（1.4.11：这一次解析出的
- *   启动取值，例如要设的权限模式）。
+ *   启动取值，要设的权限模式或推理强度）。
  * - `ask-user`：没有可运行的，只有要问使用者的原因。
  */
 export type WakeflowWindowStep =

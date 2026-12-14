@@ -269,7 +269,7 @@ async function observeHostHooks(root, hostId, current, observedAt, signal) {
             }
             sessions.add(record);
             const key = `${record.recordedAt}-${record.event}-${record.recordId}`;
-            if (record.event === "session-start") {
+            if (record.event === "session-start" || record.event === "stop") {
                 keepLatestFact(modelKeys, models, record.sessionId, key, record.model);
             }
             keepLatestFact(modeKeys, modes, record.sessionId, key, record.permissionMode);
@@ -283,7 +283,7 @@ async function observeHostHooks(root, hostId, current, observedAt, signal) {
                     sessionStartObserverManifestDigest: null,
                     sessionStartArtifactVersion: null,
                     conversed: false,
-                    sessionStartModel: null,
+                    lastReportedModel: null,
                     permissionMode: null,
                 });
             }
@@ -297,7 +297,7 @@ async function observeHostHooks(root, hostId, current, observedAt, signal) {
                 sessionStartObserverManifestDigest: runtime?.manifestDigest ?? null,
                 sessionStartArtifactVersion: runtime?.version ?? null,
                 conversed: index.conversed(sessionId),
-                sessionStartModel: models.get(sessionId) ?? null,
+                lastReportedModel: models.get(sessionId) ?? null,
                 permissionMode: modes.get(sessionId) ?? null,
             });
         }

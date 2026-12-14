@@ -177,27 +177,31 @@ only where the action is `ask-user`. It may be this window: a fresh session
 here after a clear meets its own window as `cleared` first; adopt it, then
 go on from `next`. After an adoption a window whose process started under an
 older plugin still reads `stale`. A `launch-and-bind` on a window that is
-still open starts a fresh session, and a model the user set there by hand is
-not kept. Where inspect reports `launchValues`, they say what the session
-had and what the launch uses. A relaunch applies them. A resume does not:
-on Claude Code under tmux a resume or an in-place restart passes neither
-model nor permission mode, so the session keeps its own and only the effort
-applies; under desktop sessions a resume passes none of the three. A relaunch
-on Claude Code under desktop sessions does not apply the effort either: the
-app runs the taken-over session at the app's own effort, so there you also
-say that the configured effort is not applied and that the user sets it in
-that window. After a
+still open starts a fresh session and passes the configured model, so a
+model the user set there by hand is not kept. Where inspect reports
+`launchValues`, they say what the session had and what the launch uses. A
+relaunch applies them. A resume does not: on Claude Code under tmux a resume
+or an in-place restart passes neither model nor permission mode, so the
+session keeps its own and only the effort applies; under desktop sessions a
+resume passes none of the three. Under desktop sessions the app drops the
+launch's effort when it takes the session over, so you set it once after the
+permission mode and before the title (`references/desktop-flow.md`); say the
+effort a session runs at only from what `get_session` returns. After a
 relaunch the `register` or `replace` result lists in
 `launchValuesNotConfigured` every value whose `source` is not `configured` -
-`session` (the session's tighter value is
-kept), `tightened` or `not-kept` (the session's value is not kept; the
-configured one is used), `transport` (this transport sets another value).
-Before anything is delivered to that window, name it, each of them and that
-a hand-set model is not kept, in one sentence; for each, the way back: change it in
-that window, and one turn there makes it count. What the session had comes
-from its hook records, so a
-change made after its last turn, in a cleared session before it was adopted,
-or to the effort before the first turn after a restart is not seen, and a
+`session` (the session's value is kept: a tighter permission mode, or an
+effort the host supports), `tightened` or `not-kept` (the session's value is
+not kept; the configured one is used), `transport` (this transport sets
+another value). Before anything is delivered to that window, name it, each of
+them and that a hand-set model is not kept, in one sentence; for each, the way
+back: change it in that window and finish a turn there; a model is selected
+again there. What the session had comes from its hook records, so a change
+made after its last turn or in a cleared session before it was adopted is not
+seen. An effort changed before a session's first finished turn is seen only on
+Claude Code under tmux after a launch or a relaunch; after a resume, an
+in-place restart or a desktop takeover it is seen once two turns there report
+different levels, so there the way back for an effort is to change it after a
+first finished turn. A
 choice whose records aged out (30 days) is kept only where an earlier
 relaunch carried it. Where `launchValues` is null,
 the fresh session starts at the configured values; say so the same way.
@@ -277,7 +281,8 @@ A registered window's `launchIntent` says whether it still runs with the launch
 parameters recorded at its handshake: `current`, or `drifted` with `changes`
 naming each value that differs (an empty list: its root, pod, title or the host
 profile moved; `comparison: "config"` is an older binding compared by the whole
-config digest). `session` shows the model and permission mode the host reported.
+config digest). `session` shows the model the session last reported (at its
+start or at the end of a turn) and the permission mode the host reported.
 Only a replacing handshake renews the record; no gate fails on it, no action follows from it: never rebind for it, and do not report it unless the user asks.
 A `window-session-cleared` replace renews it too, though the process keeps the parameters it started with.
 

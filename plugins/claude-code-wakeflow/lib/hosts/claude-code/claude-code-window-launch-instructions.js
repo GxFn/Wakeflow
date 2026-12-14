@@ -117,18 +117,17 @@ function resolvePermissionMode(configured, observed, desktop) {
     return resolvedValue(configured, observed, used, source);
 }
 /**
- * 使用者改的推理强度在宿主的集合里才带。桌面这一版不带（1.4.11 的决定）：接管之后 `--effort` 还在不在没有量过，
- * 设强度的 app 工具对不是 Controller 起的会话每次都要问使用者，所以桌面照配置启动，会话的取值报 `transport`。
+ * 使用者改的推理强度在宿主的集合里才带，两种传输一样（1.4.13 第 S 批，X40）：tmux 随 `--effort` 带进进程；桌面的
+ * 接管不留启动参数里的强度（1.4.12 的 desktop 一轮量到），Controller 在接管之后用 app 的工具设一次这里的 `used`
+ * （步骤 `set_session_effort`，或助手 `launch` 打印的 `afterTakeover.effort`）。
  */
-function resolveEffort(configured, observed, desktop) {
+function resolveEffort(configured, observed) {
     if (observed === null || observed === configured) {
         return resolvedValue(configured, observed, configured, "configured");
     }
     if (!EFFORT_LEVELS.includes(observed)) {
         return resolvedValue(configured, observed, configured, "not-kept");
     }
-    if (desktop)
-        return resolvedValue(configured, observed, configured, "transport");
     return resolvedValue(configured, observed, observed, "session");
 }
 /**
@@ -159,7 +158,7 @@ function resolveClaudeCodeLaunch(input, session) {
         values,
         resolved: Object.freeze({
             model: resolvedValue(modelName, null, modelName, "configured"),
-            effort: resolveEffort(effort, session?.effort ?? null, desktop),
+            effort: resolveEffort(effort, session?.effort ?? null),
             permissionMode: resolvePermissionMode(permissionMode, session?.permissionMode ?? null, desktop),
         }),
     };
@@ -213,7 +212,7 @@ function renderTmuxSessionLaunch(input, template) {
 function renderDesktopSessionLaunch(input, template) {
     const { model, intent, profile, attachedWorktrees: attached } = input;
     const { modelName } = launchPreferences(model, intent.role, template);
-    // `--bg` 那一轮用解析出的权限模式（不会是 bypassPermissions）与配置的强度；接管之后由 Controller 照步骤设模式。
+    // `--bg` 那一轮用解析出的权限模式（不会是 bypassPermissions）与强度；接管之后由 Controller 照步骤设模式与强度。
     const { effort, permissionMode } = usedLaunchValues(input);
     return {
         kind: "claude-code-desktop",
@@ -244,8 +243,8 @@ function renderDesktopSessionLaunch(input, template) {
 export const renderClaudeCodeWindowLaunchValues = (input) => resolveClaudeCodeLaunch(input, null).values;
 /**
  * 启动取值的解析（1.4.11，open-items H18、L36）：权限模式取会话的与配置的里较紧的（计划第 3 节的表；`plan`、
- * `dontAsk`、认不出的不带），桌面上不设 bypassPermissions；推理强度带使用者改的、宿主集合里的取值（桌面这一版
- * 照配置）；模型照配置。
+ * `dontAsk`、认不出的不带），桌面上不设 bypassPermissions；推理强度带使用者改的、宿主集合里的取值（两种传输都带，
+ * 1.4.13 X40）；模型照配置。
  */
 export const resolveClaudeCodeWindowLaunchValues = (input) => resolveClaudeCodeLaunch(input, input.session).resolved;
 /**

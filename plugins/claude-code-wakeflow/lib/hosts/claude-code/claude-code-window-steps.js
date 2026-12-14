@@ -97,14 +97,16 @@ const SEND_CONTINUE = hostTool("send_message", ["session", "continue-text"]);
  */
 const desktopContinue = (input) => Object.freeze([helper("nudge", windowArguments(input), null), SEND_CONTINUE]);
 /**
- * 开一个新会话、登记或换绑，再设权限模式与标题（app 接管时会套用文件夹记住的模式）。要设的模式是这一次解析出的
- * （1.4.11）：会话改过的在配置的限度内保留，配置的 bypassPermissions 在这里是 auto。推理强度这一版不设（接管之后
- * `--effort` 还在不在没有量过，登记簿 X 节）。
+ * 开一个新会话、登记或换绑，再设权限模式、推理强度与标题（app 接管时会套用文件夹记住的模式）。要设的模式是这一次
+ * 解析出的（1.4.11）：会话改过的在配置的限度内保留，配置的 bypassPermissions 在这里是 auto。强度也是这一次解析出的
+ * （1.4.13 X40）：接管不留 `--bg` 那一轮的 `--effort`（1.4.12 的 desktop 一轮量到会话掉到 app 的强度），所以只对
+ * 这个刚开出来的会话设一次；恢复、认下与应用自己重启进程都不设。tmux 随启动参数带它，没有这一步。
  */
 const desktopLaunch = (input) => Object.freeze([
     helper("launch", windowArguments(input), "inspect-result"),
     registration(input.bound ? "replace" : "register", "helper-output"),
     hostTool("set_session_permission_mode", ["session", "permission-mode"], input.launchValues?.permissionMode?.used ?? null),
+    hostTool("set_session_effort", ["session", "effort"], input.launchValues?.effort?.used ?? null),
     hostTool("set_session_title", ["session", "title"]),
 ]);
 const DESKTOP_STEPS = Object.freeze({

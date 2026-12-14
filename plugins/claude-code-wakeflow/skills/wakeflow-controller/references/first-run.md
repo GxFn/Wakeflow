@@ -58,8 +58,8 @@ user decides; you do not pick silently.
    the window transport: propose the one this session's surroundings support -
    `desktop` when it has the desktop app's session tools, `tmux` otherwise -
    say what each means (tmux panes, or sessions in the desktop app's Code
-   tab, where a configured reasoning effort does not outlive the app's
-   takeover of a session), and let the user pick; one transport per workspace. The empty object
+   tab, where you set each new session's reasoning effort once the app has
+   taken it over), and let the user pick; one transport per workspace. The empty object
    inherits the tested profile; mention it once and move on unless the user
    has a preference.
 

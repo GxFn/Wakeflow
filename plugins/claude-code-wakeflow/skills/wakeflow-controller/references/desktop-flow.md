@@ -54,7 +54,18 @@ not depend on the transport stays in `references/windows-and-pods.md` and
    one approval card; the user approves it once per folder and the folder
    remembers it. When the tool refuses or the user declines the card, do not
    retry: name the window and the mode it should have, ask the user to set it
-   in that session, and go on - it works in the folder's mode until then. Then, when the sidebar
+   in that session, and go on - it works in the folder's mode until then.
+   Next call the desktop `set_session_effort` tool with the same id and the
+   `value` of the effort step - where no step launched it, the
+   `afterTakeover.effort` that `launch` printed, else that inspect result's
+   `launchValues.effort.used`: the app drops the effort the launch passed when
+   it takes the session over. Do it once, here, before the window is the
+   user's: never after a restore, an adoption, the app's own restart or a
+   `replayed` registration, and never later - a launch cut off before this
+   call is not made up for. When the app does not perform it, say so and go
+   on; it holds up no delivery. Say the effort a session runs at only from
+   what `get_session` returns; naming the launch values that are not the
+   configured ones is a separate sentence (`references/windows-and-pods.md`). Then, when the sidebar
    title differs from the intent's (`window.name` in the launch result), set
    it with the desktop `set_session_title` tool; the title is decoration that
    keeps the sidebar readable, never evidence. When the app asks to confirm a
@@ -121,12 +132,13 @@ settings rules maintenance writes are unchanged, and a product repository's `.cl
    until the user answers there (a mode other than `auto` is the usual
    cause). That is not a failed send: the message lands when they answer.
    Tell the user which window is asking.
-5. A window may run in another permission mode, or on another model, than its
-   launch set: after step 3 of Step 1 those are the user's to change in that
-   session. Nothing follows from it - the delivery landed and the window
+5. A window may run in another permission mode or effort, or on another
+   model, than its launch set: after step 3 of Step 1 those are the user's to
+   change in that session. Nothing follows from it - the delivery landed and the window
    works. Do not set it back and do not report it on its own;
-   `wakeflow_status` keeps the configured and the observed value side by side
-   under the window's `session`. If the window then stops at a permission
+   `wakeflow_status` keeps the configured and the reported model and
+   permission mode side by side under the window's `session`; it holds no
+   effort. If the window then stops at a permission
    prompt, the host says so (`attention: needed`) and item 4 applies.
 
 The tmux helper's `deliver` and `panes` do not exist here. When a delivery
@@ -158,12 +170,13 @@ this transport:
 
 - `unarchive_session` restores an archived session; its binding stays, and a
   delivery it refused is re-armed and sent again.
-- `launch`, then `replace`, then `set_session_permission_mode` with the
-  step's `value` and `set_session_title`, replaces a session that no longer
-  exists. A fresh session the user asks for in a window that is fine and
-  holds no claim (inspect's `claim`) takes the same four after they agree
-  and you have archived the old one (`archive_session`); no step carries the
-  mode then (Step 1, item 3), and the values are named as after any relaunch
+- `launch`, then `replace`, then `set_session_permission_mode` and
+  `set_session_effort` with their steps' `value` and `set_session_title`,
+  replaces a session that no longer exists. A fresh session the user asks
+  for in a window that is fine and holds no claim (inspect's `claim`) takes
+  the same five after they agree and you have archived the old one
+  (`archive_session`); no step carries the mode or the effort then (Step 1,
+  item 3), and the values are named as after any relaunch
   (`references/windows-and-pods.md`). While the window holds a claim,
   `replace` is refused `claim-held`: tell the user it has work in progress
   and archive nothing.
@@ -231,7 +244,7 @@ callback's `user-prompt-submit` record in the Controller session.
   An archived one is restored with `unarchive_session` and its desktop id;
   when the host refuses that call, ask the user to restore it from the
   archived list. One that no longer exists is **replaced** by a fresh launch,
-  with the permission mode its step carries and its title set as in Step 1. A **decommission**
+  with the permission mode and the effort its steps carry and its title set as in Step 1. A **decommission**
   records, as `preClose` and `postClose`, the observation of that window
   taken before and after the archive: before, its live row; after, the row
   with `archived: true`, or no row when the session was deleted. A list not

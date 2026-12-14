@@ -117,13 +117,13 @@
   "agentText": [
     {
       "path": "README.md",
-      "bytes": 21446,
-      "sha256": "sha256:9032ba863a95638857c154eaf0dc31cb136025fb4c2a3928ae3b847a3b9dbab7"
+      "bytes": 21584,
+      "sha256": "sha256:7434f449d015591a993e83336837b282a8086fdf97acf56daf42677e5a0e04d8"
     },
     {
       "path": "README.zh-CN.md",
-      "bytes": 19787,
-      "sha256": "sha256:5f847bfcaa949ec2906631619b30f29aa6cd57e6de2f3a0cf111311796c1fb4d"
+      "bytes": 19936,
+      "sha256": "sha256:d51b233c54ec003fef5508e722b5811ce03249eef4ba34795c6941953411fd0b"
     },
     {
       "path": "commands/init.md",
@@ -157,13 +157,13 @@
     },
     {
       "path": "skills/wakeflow-controller/references/desktop-flow.md",
-      "bytes": 21469,
-      "sha256": "sha256:73ac67042e03f32cd19a2d01162bb8c84930780488270a4d37981a2addb690b5"
+      "bytes": 22397,
+      "sha256": "sha256:7248373f1dc21da3c0cfce409063f685ea05f27cd706d6904be3cc4d52aed560"
     },
     {
       "path": "skills/wakeflow-controller/references/desktop-transport.md",
-      "bytes": 18750,
-      "sha256": "sha256:4664593acf9832e657965b58fad7584ab7929f5aee89fabda95ce78abbb12620"
+      "bytes": 18814,
+      "sha256": "sha256:749cab0fa69c7909b417bde93e23b3679deabeb22f6058cf5ade1c2c81f3fc7e"
     },
     {
       "path": "skills/wakeflow-controller/references/evidence.md",
@@ -172,8 +172,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/first-run.md",
-      "bytes": 9577,
-      "sha256": "sha256:df0f4319a4a0d2640c480b314e385ed4dd7561fc6a5198c7ce015778ab8b5994"
+      "bytes": 9573,
+      "sha256": "sha256:e270b8d28b5efd7a63e6cfa12bc64008abbdd8dba7d816ba706c2ca838428e25"
     },
     {
       "path": "skills/wakeflow-controller/references/planning-and-delivery.md",
@@ -192,13 +192,13 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 52685,
-      "sha256": "sha256:def099dc66afddcc16c655a0a8e8d23b1ce8ebb4e911c7fd2582c748ebac656e"
+      "bytes": 53632,
+      "sha256": "sha256:1ad1a925ddd24a0f3f56c48229bbc1d42dc810f86c3fcb22b76454a0f34ff351"
     },
     {
       "path": "skills/wakeflow-controller/references/workspace-maintenance.md",
-      "bytes": 18458,
-      "sha256": "sha256:9dc7c41ca1eccfa01b0e92f02bd2398cd3a0984103ba21883cabcf82a4d4a7c3"
+      "bytes": 18485,
+      "sha256": "sha256:7bdfac1a85e6fb3c0c29f2bc63655b33797ba8f25afef77bba37b7a7f88b4ee3"
     },
     {
       "path": "skills/wakeflow-design/SKILL.md",
@@ -265,15 +265,15 @@
     },
     {
       "path": "README.md",
-      "bytes": 21446,
-      "sha256": "sha256:9032ba863a95638857c154eaf0dc31cb136025fb4c2a3928ae3b847a3b9dbab7",
+      "bytes": 21584,
+      "sha256": "sha256:7434f449d015591a993e83336837b282a8086fdf97acf56daf42677e5a0e04d8",
       "mode": "0644",
       "scope": "agent-text"
     },
     {
       "path": "README.zh-CN.md",
-      "bytes": 19787,
-      "sha256": "sha256:5f847bfcaa949ec2906631619b30f29aa6cd57e6de2f3a0cf111311796c1fb4d",
+      "bytes": 19936,
+      "sha256": "sha256:d51b233c54ec003fef5508e722b5811ce03249eef4ba34795c6941953411fd0b",
       "mode": "0644",
       "scope": "agent-text"
     },
@@ -440,15 +440,15 @@
     },
     {
       "path": "lib/application/observation/window-session-choices.js",
-      "bytes": 2686,
-      "sha256": "sha256:82321af6fe4b06dbfbe8d228ed9fbed7c7ea37904872b69d22ecb10d89554a00",
+      "bytes": 4338,
+      "sha256": "sha256:abb64755acfbdd6db0afde70362292ff193b5be4af35bbb793b35209fc5a7277",
       "mode": "0644",
       "scope": "shared"
     },
     {
       "path": "lib/application/observation/window-session-facts.js",
-      "bytes": 6933,
-      "sha256": "sha256:63483d772eedb0e451af4ef80aa61faa818bdf8122a42524c1fe9d7f636c411e",
+      "bytes": 7195,
+      "sha256": "sha256:f837a2291ddb7260c48155fcf5cd11d7cfdf2170c9a80266ccea2eb802c205af",
       "mode": "0644",
       "scope": "shared"
     },
@@ -461,8 +461,8 @@
     },
     {
       "path": "lib/application/observation/workspace-observation.js",
-      "bytes": 38833,
-      "sha256": "sha256:6d4974b715e1864231e22f9633917458226ea54cf1059b46fe0fa2ea142c5e41",
+      "bytes": 38860,
+      "sha256": "sha256:29d1bff5389fe8ca7a4112357d41b7b5f8410c2e740e512ba4f6f076e747443f",
       "mode": "0644",
       "scope": "shared"
     },
@@ -580,8 +580,8 @@
     },
     {
       "path": "lib/capabilities/endpoint/service.js",
-      "bytes": 66898,
-      "sha256": "sha256:437a101d2f3fb25193ca1176c182719569a219d1f2bbdedefc575259d269750f",
+      "bytes": 67290,
+      "sha256": "sha256:3f8e3a452e09e00becdeb07dc79bf89cc437646a004d5910cc5c8b64de8bdcb2",
       "mode": "0644",
       "scope": "shared"
     },
@@ -636,8 +636,8 @@
     },
     {
       "path": "lib/capabilities/observation/service.js",
-      "bytes": 98193,
-      "sha256": "sha256:df83dce8db92eeedeb75d7ff561a97888e5fb1332c3170c30a0e08d0a9f26d6c",
+      "bytes": 98321,
+      "sha256": "sha256:f0e86fd0390e50c9a68bc87ae7863fde71cd5f6eb3d8e09b69af79ed137a7378",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1091,8 +1091,8 @@
     },
     {
       "path": "lib/contracts/generated/entrypoints/wakeflow-status-result.generated.js",
-      "bytes": 41326,
-      "sha256": "sha256:8266cbdccc7422153871162e6658381d90399922339f594e5e7244b90c206f65",
+      "bytes": 41421,
+      "sha256": "sha256:4a9eaa736e572e7746775181d2a7b29817a7faf3601440d375d038cd4e9b33cd",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1175,8 +1175,8 @@
     },
     {
       "path": "lib/contracts/generated/entrypoints/wakeflow-window-host-binding-registration-result.generated.js",
-      "bytes": 17470,
-      "sha256": "sha256:d861594daff9c2a9df618bdb0732d6e530aec956708690c793b4ec4aee3cb370",
+      "bytes": 17528,
+      "sha256": "sha256:7c20f74d75f20a800097ceeb955deee4a706f5e906ca821bb49b6dfa7b6beb05",
       "mode": "0644",
       "scope": "shared"
     },
@@ -1728,8 +1728,8 @@
     },
     {
       "path": "lib/entrypoints/wakeflow-hook-observer.js",
-      "bytes": 19358,
-      "sha256": "sha256:1ce890896e441d6a3f86938f1cd29e44b59d1e5128cc70e00bc05159c051c855",
+      "bytes": 19513,
+      "sha256": "sha256:f937c0e010e413f25f040e14a6d2a8b1f61bd83c0c3aa9f27a960e903f996d7c",
       "mode": "0644",
       "scope": "shared"
     },
@@ -3380,15 +3380,15 @@
     },
     {
       "path": "lib/hosts/claude-code/claude-code-window-launch-instructions.js",
-      "bytes": 15323,
-      "sha256": "sha256:2ff3c97b0731e3ec832467f0412cfd4e89272d77ace54707a650ae1b3c3d67f6",
+      "bytes": 15306,
+      "sha256": "sha256:17ccfa88bcec6a0f24a182aa36a61bd422e44ee755a4b2d19cb337c630161772",
       "mode": "0644",
       "scope": "current-host"
     },
     {
       "path": "lib/hosts/claude-code/claude-code-window-steps.js",
-      "bytes": 7187,
-      "sha256": "sha256:0514bbcef02b4e79833e9607acd85fac826d5ec25d3c84033b8a842bc19eccbb",
+      "bytes": 7519,
+      "sha256": "sha256:eef9145932977cb55d32c1568d2e846e383d032804b4ae4d428232d79b8940c6",
       "mode": "0644",
       "scope": "current-host"
     },
@@ -3408,8 +3408,8 @@
     },
     {
       "path": "lib/hosts/claude-code/generated/claude-code-desktop-helper.generated.js",
-      "bytes": 132254,
-      "sha256": "sha256:98fe98eded3592898759517e7baed79b59b28ddb8302aecd402d0280bc393737",
+      "bytes": 132719,
+      "sha256": "sha256:b51c4aa75a7da412e2912918122fe49d2a6e62f2e05fb5fbbc406793b681383c",
       "mode": "0644",
       "scope": "current-host"
     },
@@ -3982,8 +3982,8 @@
     },
     {
       "path": "lib/workspace/wakeflow-window-session-values.js",
-      "bytes": 2700,
-      "sha256": "sha256:baec4d47aa0329c188a94fa57c61e32a9f7106ba83248eb6fc5b2bc865e6c382",
+      "bytes": 3262,
+      "sha256": "sha256:0ac54f527c2e5241564846983b1f5da9d9a2e841c992dfd1689d3e54358d30af",
       "mode": "0644",
       "scope": "shared"
     },
@@ -7860,15 +7860,15 @@
     },
     {
       "path": "skills/wakeflow-controller/references/desktop-flow.md",
-      "bytes": 21469,
-      "sha256": "sha256:73ac67042e03f32cd19a2d01162bb8c84930780488270a4d37981a2addb690b5",
+      "bytes": 22397,
+      "sha256": "sha256:7248373f1dc21da3c0cfce409063f685ea05f27cd706d6904be3cc4d52aed560",
       "mode": "0644",
       "scope": "agent-text"
     },
     {
       "path": "skills/wakeflow-controller/references/desktop-transport.md",
-      "bytes": 18750,
-      "sha256": "sha256:4664593acf9832e657965b58fad7584ab7929f5aee89fabda95ce78abbb12620",
+      "bytes": 18814,
+      "sha256": "sha256:749cab0fa69c7909b417bde93e23b3679deabeb22f6058cf5ade1c2c81f3fc7e",
       "mode": "0644",
       "scope": "agent-text"
     },
@@ -7881,8 +7881,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/first-run.md",
-      "bytes": 9577,
-      "sha256": "sha256:df0f4319a4a0d2640c480b314e385ed4dd7561fc6a5198c7ce015778ab8b5994",
+      "bytes": 9573,
+      "sha256": "sha256:e270b8d28b5efd7a63e6cfa12bc64008abbdd8dba7d816ba706c2ca838428e25",
       "mode": "0644",
       "scope": "agent-text"
     },
@@ -7909,15 +7909,15 @@
     },
     {
       "path": "skills/wakeflow-controller/references/windows-and-pods.md",
-      "bytes": 52685,
-      "sha256": "sha256:def099dc66afddcc16c655a0a8e8d23b1ce8ebb4e911c7fd2582c748ebac656e",
+      "bytes": 53632,
+      "sha256": "sha256:1ad1a925ddd24a0f3f56c48229bbc1d42dc810f86c3fcb22b76454a0f34ff351",
       "mode": "0644",
       "scope": "agent-text"
     },
     {
       "path": "skills/wakeflow-controller/references/workspace-maintenance.md",
-      "bytes": 18458,
-      "sha256": "sha256:9dc7c41ca1eccfa01b0e92f02bd2398cd3a0984103ba21883cabcf82a4d4a7c3",
+      "bytes": 18485,
+      "sha256": "sha256:7bdfac1a85e6fb3c0c29f2bc63655b33797ba8f25afef77bba37b7a7f88b4ee3",
       "mode": "0644",
       "scope": "agent-text"
     },

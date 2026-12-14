@@ -16,6 +16,10 @@ const NEW_PROCESS_START_SOURCE = "startup";
 export function sessionStartLoadsRuntime(startSource) {
     return startSource === null || !IN_PROCESS_START_SOURCES.includes(startSource);
 }
+/** 这条 SessionStart 是不是一个新的宿主进程起了一个新会话（`startup`）：不是恢复、清空或压缩，也不是缺省。 */
+export function sessionStartIsNewProcess(startSource) {
+    return startSource === NEW_PROCESS_START_SOURCE;
+}
 /** Claude Code 空闲提示的通知类型：窗口没有在等人（I14）。 */
 const IDLE_PROMPT_NOTIFICATION = "idle_prompt";
 const NO_ATTENTION = Object.freeze({

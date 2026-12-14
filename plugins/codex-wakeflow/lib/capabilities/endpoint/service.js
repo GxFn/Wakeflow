@@ -40,7 +40,7 @@ import { parseWakeflowWindowHostHandle, } from "../../workspace/window-runtime/w
 import { compileWakeflowWindowLaunchIntents, computeWakeflowWindowLaunchExecutionDigest, } from "../../workspace/window-runtime/wakeflow-window-launch-intent.js";
 import { compileWakeflowWindowRuntimeDesiredTopology, } from "../../workspace/window-runtime/wakeflow-window-runtime-desired-topology.js";
 import { wakeflowWindowHostBindingRef, wakeflowWindowHostBindingRootRef, } from "../../workspace/wakeflow-window-runtime-paths.js";
-import { wakeflowWindowCarriedSessionChoices, wakeflowWindowCarriedSessionValues, } from "../../workspace/wakeflow-window-session-values.js";
+import { wakeflowWindowCarriedSessionChoices, wakeflowWindowCarriedSessionValues, wakeflowWindowPassedEffort, } from "../../workspace/wakeflow-window-session-values.js";
 import { compileWakeflowWindowRuntimeRegisteredProjectionEntry } from "../../workspace/window-runtime/wakeflow-window-runtime-registered-projection.js";
 import { compileWakeflowWindowRuntimeUnregisteredProjectionSet, } from "../../workspace/window-runtime/wakeflow-window-runtime-unregistered-projection.js";
 import { WAKEFLOW_WINDOW_HOST_BINDING_PUBLIC_SCHEMA_VERSION, WINDOW_BINDING_CONTRACT, } from "./contract.js";
@@ -310,13 +310,18 @@ async function claimOrphanOf(context, claim, binding) {
         holderListed: await holderDemandListed(context, claim.holder.demandId),
     });
 }
-/** 绑定会话最后有的取值：接替链的记录加绑定里带过去的；没有绑定或不解析时为 null。 */
+/**
+ * 绑定会话最后有的取值：接替链的记录加绑定里带过去的，与这次启动传的推理强度（1.4.13 第 S 批：绑定会话自己新启动
+ * 的那一段以它为起点）；没有绑定或不解析时为 null。inspect 与 replace 都经这里，读的是同一份。
+ */
 function sessionChoicesOf(binding, sessions, needs) {
     if (binding === null || !needs.choices)
         return null;
+    const passedEffort = wakeflowWindowPassedEffort(binding.launch?.values);
     return windowSessionChoicesOf({
         records: sessions.chainRecords,
         carried: wakeflowWindowCarriedSessionChoices(binding.launch?.values),
+        launched: passedEffort === null ? null : { sessionId: binding.handle.value, effort: passedEffort },
     });
 }
 async function loadState(context, observation, needs) {

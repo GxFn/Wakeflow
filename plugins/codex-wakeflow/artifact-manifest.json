@@ -135,8 +135,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/planning-and-delivery.md",
-      "bytes": 27196,
-      "sha256": "sha256:7afea9d4438c864f232be52f3b4f75449c5748c6e6d817c2980ba7b727f72783"
+      "bytes": 29182,
+      "sha256": "sha256:2ccd64c1be038eb0397dc27e45a4d4cafca6fab54504be3f5d7b9fdf91b179fb"
     },
     {
       "path": "skills/wakeflow-controller/references/refusals.md",
@@ -165,8 +165,8 @@
     },
     {
       "path": "skills/wakeflow-design/references/requirement-package.md",
-      "bytes": 21374,
-      "sha256": "sha256:7c295a88176688664906d2b7e402733c3ce4b37dcdf993debc7589aaf5f0bebb"
+      "bytes": 23625,
+      "sha256": "sha256:68d066ce23a9b969bed4f36489ec9fe6c79afc0c48ffa8f69b1ffec3dc34d313"
     },
     {
       "path": "skills/wakeflow-target/SKILL.md",
@@ -175,18 +175,28 @@
     },
     {
       "path": "skills/wakeflow-target/references/craft.md",
-      "bytes": 11506,
-      "sha256": "sha256:77973f6cefa528ef40f0be423c2d59520a37113cbc94ef99dca8c6d739078169"
+      "bytes": 11682,
+      "sha256": "sha256:300fcae2b51b471bfd2076fb18045528340d1cf547e07893811b8e8d551af36f"
     },
     {
       "path": "skills/wakeflow-test/SKILL.md",
-      "bytes": 11268,
-      "sha256": "sha256:00578f77379f15960db36d9bee884a1ce78e0ce878f4f7cba213c33effb0c562"
+      "bytes": 11885,
+      "sha256": "sha256:f7ef0d2419e40a13ef02aa038d91bed074b0f0a39ed124ca561da5237418fcff"
+    },
+    {
+      "path": "skills/wakeflow-test/references/differential-check.md",
+      "bytes": 8999,
+      "sha256": "sha256:e8c44c12308fee5e6ca433e90c878fba27152286f54e7e84e561ab2e8e73b46e"
+    },
+    {
+      "path": "skills/wakeflow-test/references/measured-check.md",
+      "bytes": 4018,
+      "sha256": "sha256:1294c901a20a00a315cb3a35e06d2baa236082d99b412710cd241102915b37ce"
     },
     {
       "path": "skills/wakeflow-test/references/test-execution.md",
-      "bytes": 14865,
-      "sha256": "sha256:f9fd9b741ca2aea27e1cab33fc26c3f0cc0655ab122cc66296ea6ec2d88353d3"
+      "bytes": 16059,
+      "sha256": "sha256:4bd31d67d0b50f403ee5888306ba34314385004c0a829342be2594b13b590dff"
     }
   ],
   "files": [
@@ -7556,8 +7566,8 @@
     },
     {
       "path": "skills/wakeflow-controller/references/planning-and-delivery.md",
-      "bytes": 27196,
-      "sha256": "sha256:7afea9d4438c864f232be52f3b4f75449c5748c6e6d817c2980ba7b727f72783",
+      "bytes": 29182,
+      "sha256": "sha256:2ccd64c1be038eb0397dc27e45a4d4cafca6fab54504be3f5d7b9fdf91b179fb",
       "mode": "0644",
       "scope": "agent-text"
     },
@@ -7598,8 +7608,8 @@
     },
     {
       "path": "skills/wakeflow-design/references/requirement-package.md",
-      "bytes": 21374,
-      "sha256": "sha256:7c295a88176688664906d2b7e402733c3ce4b37dcdf993debc7589aaf5f0bebb",
+      "bytes": 23625,
+      "sha256": "sha256:68d066ce23a9b969bed4f36489ec9fe6c79afc0c48ffa8f69b1ffec3dc34d313",
       "mode": "0644",
       "scope": "agent-text"
     },
@@ -7612,22 +7622,36 @@
     },
     {
       "path": "skills/wakeflow-target/references/craft.md",
-      "bytes": 11506,
-      "sha256": "sha256:77973f6cefa528ef40f0be423c2d59520a37113cbc94ef99dca8c6d739078169",
+      "bytes": 11682,
+      "sha256": "sha256:300fcae2b51b471bfd2076fb18045528340d1cf547e07893811b8e8d551af36f",
       "mode": "0644",
       "scope": "agent-text"
     },
     {
       "path": "skills/wakeflow-test/SKILL.md",
-      "bytes": 11268,
-      "sha256": "sha256:00578f77379f15960db36d9bee884a1ce78e0ce878f4f7cba213c33effb0c562",
+      "bytes": 11885,
+      "sha256": "sha256:f7ef0d2419e40a13ef02aa038d91bed074b0f0a39ed124ca561da5237418fcff",
+      "mode": "0644",
+      "scope": "agent-text"
+    },
+    {
+      "path": "skills/wakeflow-test/references/differential-check.md",
+      "bytes": 8999,
+      "sha256": "sha256:e8c44c12308fee5e6ca433e90c878fba27152286f54e7e84e561ab2e8e73b46e",
+      "mode": "0644",
+      "scope": "agent-text"
+    },
+    {
+      "path": "skills/wakeflow-test/references/measured-check.md",
+      "bytes": 4018,
+      "sha256": "sha256:1294c901a20a00a315cb3a35e06d2baa236082d99b412710cd241102915b37ce",
       "mode": "0644",
       "scope": "agent-text"
     },
     {
       "path": "skills/wakeflow-test/references/test-execution.md",
-      "bytes": 14865,
-      "sha256": "sha256:f9fd9b741ca2aea27e1cab33fc26c3f0cc0655ab122cc66296ea6ec2d88353d3",
+      "bytes": 16059,
+      "sha256": "sha256:4bd31d67d0b50f403ee5888306ba34314385004c0a829342be2594b13b590dff",
       "mode": "0644",
       "scope": "agent-text"
     }

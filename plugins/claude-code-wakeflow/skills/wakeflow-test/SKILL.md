@@ -27,7 +27,9 @@ place of `anchorResults`.
    budget and the stop conditions. It is frozen - you execute it, you do not
    revise it.
 4. `references/test-execution.md` for how to run a step, what counts as
-   observing it, and how to classify a failure.
+   observing it, and how to classify a failure; and for a step that names a
+   verification form, that form's reference -
+   `references/differential-check.md` or `references/measured-check.md`.
 5. `wakeflow_status` if you are unsure which Demand, window or landing you are
    testing.
 
@@ -89,13 +91,17 @@ place of `anchorResults`.
   inventory `harnesses/inventory.md` of the harnesses you keep there.
   `controller-checks/` under the same surface is the Controller's. Nothing
   under a product repository, no probe in a
-  product checkout, no secret in a fixture.
+  product checkout, no secret in a fixture. Cloning a product repository into
+  `fixtures/` reads it and changes nothing under it; never add a worktree to
+  one.
 - If a host error cuts your turn, look before you act again: `wakeflow_status`
   for this Demand shows whether your import landed, and an evidence record you
   already applied replays as already-recorded when you apply the same
   selection again. Do not rerun a step because your report of it was lost -
   the fixture file and its evidence record are still there.
-- Workspace and repository `CLAUDE.md` files bind you.
+- Workspace and repository `CLAUDE.md` files bind you. In your own
+  clones of a repository, the repository's file that binds you is the base
+  clone's.
 
 ## Step 9 - Run the contract and import
 
@@ -175,3 +181,7 @@ was recorded with. A step classed `product-defect` never counts, and a pass or
 a different cause in between starts the count again; when in doubt, it is not
 the same cause. Every stop still records every step of the work set, as
 `references/test-execution.md` says under "Attempts and stop conditions".
+Stopping after two steps in a row with the same cause is the default for a
+contract that says nothing about it: when a stop condition the contract froze
+says otherwise for that case - record and go on, say - follow the contract,
+and say so in the risks.

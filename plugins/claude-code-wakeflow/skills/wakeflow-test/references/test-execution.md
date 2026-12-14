@@ -16,6 +16,16 @@ report, never an edit.
 
 ## Before the first step
 
+Read first, before the setup: every skill the contract's allowed skills name
+(an entry `skills/<name>/SKILL.md` names the skill `<name>`), and for each
+step that names a verification form, that form's reference
+(`references/differential-check.md` or `references/measured-check.md`). Load
+each from its file now. One you cannot read - a listed skill that is not
+there, a form's file missing from the installed plugin - is reported with
+every step that uses it as `blocked`, class `environment`: someone outside
+the contract has to provide it. A skill the contract does not list is not
+forbidden; when a step needs one, say so in the risks.
+
 1. Do the setup exactly as the contract names it.
 2. Confirm the landing: the branch and commit the implementation reported are
    the ones you are about to test. Testing a different revision produces a
@@ -45,7 +55,13 @@ report, never an edit.
    it was reset, which commit each repository stands at, whether its
    dependencies are installed and by whom, what else uses the same checkout or
    resource while you run, and what is real and what is a stand-in. They open
-   each step's output file. A fact that keeps a step from running as written -
+   each step's output file. A step that names a verification form adds to them
+   `form: <file name> sha256:<digest of that file as you read it>` - for one
+   you could not read, its name and that it could not be read; one that
+   uses a skill adds
+   `skill: <name> sha256:<digest of its SKILL.md> from <source>`, the source
+   being Wakeflow, plugin, Test surface or workspace - never a path. A fact
+   that keeps a step from running as written -
    no dependencies, and the contract forbids installing them - is reported
    with that step as `blocked`, never worked around: `harness-defect` when the
    contract's own setup forbids what the step needs (its text has to change),
@@ -85,7 +101,8 @@ states (the median of five against the threshold, say). Never run it again to
 turn a miss into a pass, and never report the best run alone: the check fixed
 the runs and the rule before anyone saw a number. When the check states
 neither, say so in the risks, with how many runs you took and how you read
-them.
+them. A step that names the measured check follows
+`references/measured-check.md` instead.
 
 Never infer a step's result. An unrun step is reported as unrun, with the
 reason. There is no situation where inferring a step's result from a
@@ -98,7 +115,9 @@ target's run before its first edit) and yours - and add a line to the risks
 saying that the step does not tell the change apart. It is not a harness
 defect: a passed step can never be named for a replacement. Run the code
 before the change yourself only when the contract says how to bring that
-revision up in the environment and a step names it.
+revision up in the environment and a step names it. A step that names a
+verification form says how: in your own clone, as the form's reference has
+it.
 
 ## Verdicts
 

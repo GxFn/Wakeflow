@@ -280,9 +280,45 @@ real-environment; the staging environment, seed data reset before each attempt.
 count - the check states, before anything is run, what is measured and how,
 how many runs are taken and how the verdict is read from them (for example
 "the median of five runs against 200 ms"), and what the threshold is relative
-to: the target's own measurement in the same session before its first edit,
-or an absolute value. A miss is a miss: it is not washed out by running again
-until a run passes.
+to: an absolute value, or the code before the change. With `controller-only`
+testing, the code before the change is the target's own measurement in the
+same session before its first edit. With real-environment testing, a check
+whose threshold is relative to the code before the change names the measured
+check below, and its base is Test's own runs of the code before the change,
+alternating with the landing's; the target's measurements before and after
+its edits are background, not the base. A miss is a miss: it is not washed
+out by running again until a run passes.
+
+*Verification forms* (real-environment). Test can run a check under one of
+two forms its skill carries: the differential check, which runs the same
+inputs through the code before the change and through the landing and sets
+every difference left against the ones the check allows, and the measured
+check, which takes a number over fixed runs, alternating the two sides when
+the rule is relative. The differential check and a relative measured check
+run both sides in Test's own clones of the repositories, at commits Test
+takes from the implementation results - do not write them; an absolute
+measured check runs where the check says. The form says how to observe; the
+check keeps the rule. To use one, name it in the check and write what it
+needs:
+
+- the differential check: the inputs (a list, a text attachment of this
+  package, or a generator with its seed and count), how one input runs
+  (command, directory, environment variables, time zone, locale), each
+  normalisation rule with the noise it erases, and the allowed differences,
+  each with its `ac-N`, marking those that are required - "none" is an
+  answer for the last two;
+- the measured check: the metric and its unit, the command, the warm-up and
+  measured runs per side, the statistic, the spread limit beyond which the
+  runs do not decide, and the rule - absolute, or relative to the code
+  before the change;
+- for either: whether Test may install dependencies in its own clones and use
+  the network, and, when both sides use one real environment, what is reset
+  between them and between runs.
+
+The summary the user confirms shows this section but not attachments, so a
+check that relies on one says what it holds and how many entries. A
+repository's own verification entry is a pointer in the check -
+`<repository>: <directory>` - which Test reads at the code before the change.
 
 *The environment* (real-environment). Write what Test needs to run the steps
 without guessing: where the steps run, and whether the dependencies are

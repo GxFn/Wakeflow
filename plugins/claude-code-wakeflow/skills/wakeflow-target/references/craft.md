@@ -191,7 +191,9 @@ Write it for someone who did not watch you work and will read your diff:
 - **Outcome** in one line.
 - **What changed and why** - the diagnosis, then the change, then why this
   change and not the larger one you considered.
-- **Branch and commit.**
+- **Branch and commits.** The result's `commits` lists every commit of this
+  task's work that is in the landing, not the tip alone; a rework's result
+  lists the earlier rounds' commits with its own.
 - **Per-anchor answers** with observations.
 - **The baseline and after runs** and their comparison, in `verification`.
 - **Evidence locators.**

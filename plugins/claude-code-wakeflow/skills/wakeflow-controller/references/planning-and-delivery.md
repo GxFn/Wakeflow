@@ -120,6 +120,36 @@ departure with its reason into the `confirmedContext`. Test compares the
 contract with the testing decision and lists every departure it finds in its
 report's `risks`.
 
+A check that names a verification form - the Test skill's differential check
+or measured check - keeps it in its step. Say in the step's `when` which form
+it runs under, with the path of the form's reference
+(`skills/wakeflow-test/references/differential-check.md` or
+`skills/wakeflow-test/references/measured-check.md`), and carry the check's
+rule into `then` unchanged: the differences it allows and requires, or the
+metric, runs, statistic, spread limit and threshold. The form holds no rule
+of its own, and it is not a skill: it never goes into `allowedSkills`. For a
+differential step, and for a measured one whose rule is relative to the code
+before the change, Test runs that code itself, in its own clones, so the
+target's run before its first edit is background. For every step under a
+form, give in a `confirmedContext` entry after the first, for each
+repository, every commit of the work under test - the accepted implementation
+results the package is tested against list them; when a reworked target's
+last result leaves its earlier rounds out, add them from the earlier result -
+and, for each target whose result states it, the revision its baseline run
+was taken at, which Test checks the base against. Such a step needs committed
+work: when a testing decision names a form, plan the implementation packages
+with `commitExpectation` `commit`, and when an accepted result left its work
+uncommitted all the same, plan a continuation package that commits it before
+the test target.
+
+Planning refuses a test package whose prompt could pass the delivery limit,
+as `delivery-prompt-capacity` with the measured length and the limit in
+`details.blocker`. Shorten the wording, not the rule: a step cites the
+confirmed check that holds a long input or difference list instead of
+copying it, and long context goes into `confirmedContext` entries after the
+first - the prompt prints only the first, and Test reads the others in the
+package. When it is still too long, tell the user.
+
 Writing a test step: one question with a named object boundary, checked at
 the lowest layer that can prove that criterion, with an observable signal and
 a stated meaning for pass and for fail. "Run the suite" is not a step. A

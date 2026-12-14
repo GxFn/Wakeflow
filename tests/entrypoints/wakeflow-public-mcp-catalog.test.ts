@@ -77,6 +77,8 @@ const PUBLIC_TOOL_CATALOG = Object.freeze([
   expectedTool("wakeflow_prepare_delivery", "prepare-delivery", ADDITIVE, [
     "takes the window work claim",
     "Sending is the Agent host effect",
+    // 1.4.13 批 N（使用者裁决 2）：换绑之后换新信封的例外。
+    "If the window binding changed after issue, you can also prepare a new envelope",
   ]),
   expectedTool("wakeflow_complete_demand", "demand-completion", DESTRUCTIVE, [
     "seals the archive package",
@@ -140,6 +142,8 @@ const PUBLIC_TOOL_CATALOG = Object.freeze([
   expectedTool("wakeflow_record_test_review_decision", "test-review-decision", ADDITIVE, [
     "step failure classifications gate the decision",
     "remediation authorization",
+    // 1.4.13 批 N（使用者裁决 3）：全过而完成没确认时的再做一遍，照 allowedDecisions。
+    "redo the attempt within budget only when allowedDecisions includes request-another-attempt",
   ]),
   expectedTool("wakeflow_record_evidence", "record-evidence", ADDITIVE, [
     "closed vocabulary",
@@ -209,12 +213,15 @@ const PUBLIC_TOOL_CATALOG = Object.freeze([
 // （使用者 2026-11-18 的裁定；这一步使用者 2026-12-11 同意）。
 // 1.4.12 批 E3d（决定 9，L11 D2）：pod 请求 `idempotencyKey` 的说明多一句，提醒每次创建用新键。
 // 改动后 109,784 B，增加 79 B，仍在 108 KiB 之内（余量 808 B）。
+// 1.4.13 批 N（使用者裁决 2、3）：准备投递的描述多一句换绑之后可以为哪些投递换新信封，测试评审决定的描述把
+// "rerun only for" 改成 "rerun for" 并多一句全过而完成没确认时的再做一遍（请求根的说明不进目录）。改动后 110,112 B，
+// 增加 328 B，仍在 108 KiB 之内（余量 480 B）。
 const WAKEFLOW_PUBLIC_TOOL_LIST_BUDGET_BYTES = 108 * 1024;
 
 // L22：预算只挡住变大，挡不住变了。公开目录规范 JSON 的确切摘要钉在这里：本意不碰 tools/list 的改动（生成器
 // 给类型加品牌）在这里证明它没碰；本意要改它的改动（描述、Schema）同一批把这个摘要一起改掉，并在门日志里写明。
 const WAKEFLOW_PUBLIC_TOOL_LIST_CANONICAL_DIGEST =
-  "sha256:0426f0dfe94f289b9c85f2737f5bae522cea652316d48683da9fd0ceb0c2fb3e";
+  "sha256:fa25e3605c93abde64245bf5718bf532ca996e572b1377de4b605ff5251152ad";
 
 test("官方MCP server只发布二十一个闭合Schema工具", async (t) => {
   const client = await connectWakeflowMcpTestClient(t);
@@ -315,10 +322,11 @@ test("目录的结构事实：名字合规且唯一，请求与结果 Schema 的
 // 1.4.10 批 2 至批 4 改了登记工具的请求 Schema（见上面的预算说明），两个宿主列出的目录与目录投影仍是同一个摘要；
 // 1.4.11 批 B4 改了测试评审决定的请求 Schema 与描述，批 B7b 改了规划与发布两个工具的描述与发布请求的一处
 // 说明，1.4.12 批 E1c 改了测试评审决定请求 `stepIds` 的说明，批 E3a 改了建 Demand 与快速 Demand 的描述和建 Demand
-// 请求 `podId` 的说明，批 E3c 给桌面会话行加了 `state`，批 E3d 补了 pod 请求的键的说明，同样如此。
+// 请求 `podId` 的说明，批 E3c 给桌面会话行加了 `state`，批 E3d 补了 pod 请求的键的说明，1.4.13 批 N 改了准备投递
+// 与测试评审决定的描述，同样如此。
 const LISTED_TOOLS_CANONICAL_DIGEST_BY_HOST = Object.freeze({
-  codex: "sha256:0426f0dfe94f289b9c85f2737f5bae522cea652316d48683da9fd0ceb0c2fb3e",
-  "claude-code": "sha256:0426f0dfe94f289b9c85f2737f5bae522cea652316d48683da9fd0ceb0c2fb3e",
+  codex: "sha256:fa25e3605c93abde64245bf5718bf532ca996e572b1377de4b605ff5251152ad",
+  "claude-code": "sha256:fa25e3605c93abde64245bf5718bf532ca996e572b1377de4b605ff5251152ad",
 });
 const LISTED_TOOL_NAMES_BY_ROLE = Object.freeze({
   design: ["wakeflow_publish_requirement", "wakeflow_inspect_board", "wakeflow_status"],

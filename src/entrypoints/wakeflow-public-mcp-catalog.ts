@@ -24,8 +24,11 @@ import {
 import { PLAN_TARGET_TASK_TOOL } from "../capabilities/tasking/tool.js";
 import { MAINTAIN_WORKSPACE_TOOL } from "../capabilities/workspace/tool.js";
 import type { WakeflowToolName } from "../contracts/vocabulary/wakeflow-tool-names.js";
-import { withFollowUp } from "./wakeflow-public-mcp-follow-up.js";
+import { withFollowUp, withWorkspaceNext } from "./wakeflow-public-mcp-follow-up.js";
 import { QUICK_DEMAND_TOOL } from "./wakeflow-public-mcp-quick-demand.js";
+
+// 归档之后的 `next` 是工作区的下一步（1.4.13 N，H62）：完成与取消各包一次，接受之后接着完成的那一步用同一个。
+const COMPLETE_DEMAND = withWorkspaceNext(COMPLETE_DEMAND_TOOL, STATUS_TOOL);
 
 /**
  * Wakeflow Entrypoint / MCP：公共工具的目录（ADR-0013 决定 B、C；主题 C 批 R）。
@@ -41,8 +44,8 @@ const TOOLS_BY_NAME: { readonly [Name in WakeflowToolName]: WakeflowTool<Name> }
   wakeflow_inspect_board: INSPECT_BOARD_TOOL,
   wakeflow_create_demand: CREATE_DEMAND_TOOL,
   wakeflow_quick_demand: QUICK_DEMAND_TOOL,
-  wakeflow_complete_demand: COMPLETE_DEMAND_TOOL,
-  wakeflow_cancel_demand: CANCEL_DEMAND_TOOL,
+  wakeflow_complete_demand: COMPLETE_DEMAND,
+  wakeflow_cancel_demand: withWorkspaceNext(CANCEL_DEMAND_TOOL, STATUS_TOOL),
   wakeflow_continue_demand: CONTINUE_DEMAND_TOOL,
   wakeflow_record_evidence: RECORD_EVIDENCE_TOOL,
   wakeflow_plan_target_task: PLAN_TARGET_TASK_TOOL,
@@ -55,7 +58,7 @@ const TOOLS_BY_NAME: { readonly [Name in WakeflowToolName]: WakeflowTool<Name> }
   // 就接着完成并归档。
   wakeflow_record_implementation_review_decision: withFollowUp(
     IMPLEMENTATION_REVIEW_DECISION_TOOL,
-    { plan: PLAN_TARGET_TASK_TOOL, complete: COMPLETE_DEMAND_TOOL },
+    { plan: PLAN_TARGET_TASK_TOOL, complete: COMPLETE_DEMAND },
   ),
   wakeflow_record_test_review_decision: TEST_REVIEW_DECISION_TOOL,
   wakeflow_pod: POD_TOOL,

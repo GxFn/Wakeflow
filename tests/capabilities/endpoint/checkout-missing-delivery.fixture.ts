@@ -294,7 +294,10 @@ export async function inspectAt(delivery: PodDelivery, minute: number) {
   return inspected;
 }
 
-/** inspect 的判断与 status 给这个窗口的路线，一起取，一起比。 */
+/**
+ * inspect 的判断与 status 给这个窗口的路线，一起取，一起比；`actions` 是同一次 status 的完整动作列表（前沿、责任方、
+ * 工具、主语），看别的条目（例如 Demand 的那一条）与窗口的路线是否一致（1.4.13 N，H59 ①）。
+ */
 export async function stopAt(delivery: PodDelivery, minute: number) {
   const inspected = await inspectAt(delivery, minute);
   const status = await STATUS_TOOL.run(CLAUDE, { root: delivery.root }, clockAt(minute));
@@ -305,6 +308,12 @@ export async function stopAt(delivery: PodDelivery, minute: number) {
     routes: status.nextActions
       .filter((action) => action.subject === delivery.windowId)
       .map((action) => [action.reason, action.owner, action.tool]),
+    actions: status.nextActions.map((action) => [
+      action.reason,
+      action.owner,
+      action.tool,
+      action.subject,
+    ]),
   };
 }
 

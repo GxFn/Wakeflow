@@ -110,7 +110,7 @@ import {
 } from "./wakeflow-scenario-acceptance.fixture.js";
 
 /**
- * 三十二个场景在同一个一次性工作区上顺序运行：初始化 → 健康工作区对账零步 → 重新配置一条声明差异 →
+ * 级别 3（公共工具，场景链：前序场景即前提）。三十二个场景在同一个一次性工作区上顺序运行：初始化 → 健康工作区对账零步 → 重新配置一条声明差异 →
  * 窗口握手 → 窗口替换 → 需求包 → 创建 Demand →
  * 规划任务 → 投递准备与 indeterminate 结局 → 落地证据后 accepted → 四种来源的受管证据 → 结果导入与评审检查 → 回调落地 →
  * 升级、用户回答与带 resumption 的接受 → 实现接受后规划测试合同、投递测试并由 Controller 审查接受 →
@@ -2764,8 +2764,10 @@ async function scenarioCompleteAndArchive(context: ScenarioContext): Promise<str
   };
   equal(completed.disposition, "completed");
   equal(completed.package.status, "archived");
-  // 1.4.12 批 E2a（L10 C1）：完成归档之后没有 Controller 的下一步，续接从使用者的愿望开始。
-  equal(completed.next.frontier, null);
+  // 1.4.12 批 E2a（L10 C1）：完成归档之后没有这个 Demand 的下一步，续接从使用者的愿望开始。1.4.13 N（H62，使用者
+  // 裁决甲）：结果的 `next` 是工作区的下一步，与不带 Demand 的 status 一样（此前是空的）；场景的服务没有制品身份，
+  // 工作区的下一步就是它。
+  equal(completed.next.frontier, "runtime-artifact-unavailable");
   if (!context.demandId) throw new Error("demand missing");
   equal(
     existsSync(path.join(root, ...scenarioDemandRootRef(context.demandId).split("/"))),
@@ -3001,7 +3003,8 @@ async function completeDemand(context: ScenarioContext): Promise<string> {
     readonly next: { readonly frontier: string | null };
   };
   equal(completed.disposition, "completed");
-  equal(completed.next.frontier, null);
+  // 1.4.13 N（H62，使用者裁决甲）：归档之后结果的 `next` 是工作区的下一步（此前是空的）；场景的服务没有制品身份。
+  equal(completed.next.frontier, "runtime-artifact-unavailable");
   return completed.disposition;
 }
 
@@ -3632,8 +3635,9 @@ async function scenarioResearchDemand(context: ScenarioContext): Promise<string>
     readonly next: { readonly frontier: string | null };
   };
   equal(completed.disposition, "completed");
-  // research 不能续接：归档后的 next 不指向 continue，continue 的预览也说明原因。
-  equal(completed.next.frontier, null);
+  // research 不能续接：归档后的 next 不指向 continue，continue 的预览也说明原因。1.4.13 N（H62，使用者裁决甲）：
+  // 结果的 `next` 是工作区的下一步（此前是空的）；场景的服务没有制品身份，工作区的下一步就是它。
+  equal(completed.next.frontier, "runtime-artifact-unavailable");
   const again = await previewContinuation(context, {
     kind: "optimization",
     summary: "Follow up on the research.",

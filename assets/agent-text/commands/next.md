@@ -32,7 +32,9 @@ pending delivery lands it is the target windows; before a claim it is Design or
 the user); the skill asks for the user's confirmation or decision; a preview
 reports a blocker you cannot resolve; `next` names you with no `suggestedTool` (a result parked on a condition): say what it waits for; a call is refused with a
 `details.nextOwner` other than you (`window-session-switched`: ask the user
-about that window, do not retry the call). A recorded decision or a recorded
+about that window, do not retry the call); a completion or cancellation was applied, by its own call or by a decision's `thenComplete`: report the `next`
+its result names and whose step it is, and do not start it (a window step is done when that window is
+needed; the next requirement starts from the user). A recorded decision or a recorded
 delivery outcome is a step boundary, not a stop: go on from its `next`
 while it names you - the next target to plan or deliver, a review unit that
 landed meanwhile, the completion (apply when nothing blocks). Nor is an escalation: hand its question

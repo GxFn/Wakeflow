@@ -288,6 +288,17 @@ const READS: readonly Read[] = [
   // 会话自己的结束也算完成证据（1.4.12 E1c）：观察器为每个会话写结束，绑定着的（清空、关窗）与换绑之后不再绑定的
   // 旧会话、清空链上还没认下的会话都有；读的会话照旧是上面那几个。
   R("completion evidence: session end", COMPLETION, BOTH, ["bound", "unbound"], "session-end"),
+  // 再做一遍的钟不算接回同一段对话写下的开始记录（1.4.13 N，H60）：接回的是绑定着的会话；Codex 不报来源，没有来源的
+  // 开始照旧挪钟，所以来源只是容忍。
+  R(
+    "completion quiet: resumed start",
+    REVIEW,
+    BOTH,
+    ["bound"],
+    "session-start",
+    [],
+    ["startSource"],
+  ),
   R("prompts after landing", PROMPTS, BOTH, ["bound"], "user-prompt-submit", [
     "promptDigest",
     "promptPermitIds",
@@ -397,7 +408,8 @@ const EXCEPTIONS: Readonly<Record<string, Readonly<{ why: string; stillRead?: ()
       const at = parseUtcInstant("2026-12-05T10:00:00.000Z");
       const record = { recordId: "r", event: "turn-complete", promptDigest: null, recordedAt: at };
       return (
-        deriveTargetCompletion([{ ...record, promptPermitIds: null }], at).status === "confirmed"
+        deriveTargetCompletion([{ ...record, promptPermitIds: null, startSource: null }], at)
+          .status === "confirmed"
       );
     },
   },

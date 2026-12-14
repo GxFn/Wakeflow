@@ -7,13 +7,17 @@ import {
   RECORD_DELIVERY_OUTCOME_TOOL,
 } from "../../../src/capabilities/delivery/tool.js";
 import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
+import { WINDOW_LAUNCH } from "../../../src/capabilities/observation/decide.js";
+import { STATUS_TOOL } from "../../../src/capabilities/observation/tool.js";
 import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { DELIVERY_PROMPT_EARLIER_SESSION } from "../../../src/governance/delivery/delivery-prompt-capacity.js";
 import { isWakeflowError } from "../../../src/kernel/error.js";
 import {
   DELIVERY_AUTHORED,
+  landFixturePrompt,
   loadFixtureDeliveryEnvelope,
   prepareFixtureDelivery,
+  recordFixtureDeliveryOutcome,
   replaceFixtureWindowRoute,
 } from "../../governance/delivery/delivery-workspace.fixture.js";
 import {
@@ -54,7 +58,8 @@ useDisposableDurability();
  * 落没落地无从断定的不该断定）。窗口换过绑之后准备换掉在飞的那份信封：新信封绑新绑定、取新认领与新围栏，旧投递
  * 不再是当前投递（它的结局与导入都是 `delivery-unknown`）；新信封的落地只由新会话的记录证明，它的 prompt 多一节，
  * 说本窗口先前的会话可能收到过同一个任务（准备时就定下，改正轮）。投递规则不认宿主：
- * 测试目标的同一条路用 Codex 的夹具走（已落地的测试投递换绑之后重发同一次尝试，不消耗尝试次数）。
+ * 测试目标的同一条路用 Codex 的夹具走（已落地的测试投递换绑之后重发同一次尝试，不消耗尝试次数）；换绑之后、重新准备
+ * 之前，不带 demandId 的列表不再列旧投递的导入，新投递落地之后又列（1.4.13 N，H59 ①）。
  */
 
 type Transport = ClaudeTransport;
@@ -324,6 +329,27 @@ test("测试目标：已落地的测试投递，持有它的线程归档、窗�
       targetTaskId: fixture.testTargetTaskId,
     };
     const revision = delivered.recorded.event.streamRevision;
+    // 不带 demandId 的列表里这个 Demand 与测试窗口的条目（1.4.13 N，H59 ①）。
+    const listed = async (minute: number) =>
+      (
+        await STATUS_TOOL.run(
+          CODEX_TEST_HOST_RUNTIME,
+          { root: fixture.workspacePath },
+          clockAt(minute),
+        )
+      ).nextActions
+        .filter(
+          (action) =>
+            action.subject === fixture.demandId || action.subject === fixture.testRoute.windowId,
+        )
+        .map((action) => [action.reason, action.owner, action.tool, action.subject]);
+    const awaitingImport = [
+      "test-target-result-import",
+      "test",
+      "wakeflow_import_target_result",
+      fixture.demandId,
+    ];
+    deepEqual(await listed(39), [awaitingImport]);
     // 窗口没换绑：照旧不准备。
     await rejects(
       prepareFixtureDelivery(subject, {
@@ -345,12 +371,16 @@ test("测试目标：已落地的测试投递，持有它的线程归档、窗�
     );
     if (released.kind !== "WakeflowWindowBindingMutation") throw new Error("Expected release.");
     equal(released.disposition, "claim-released");
-    await replaceFixtureWindowRoute(fixture, fixture.testRoute.windowId, {
+    const replacement = await replaceFixtureWindowRoute(fixture, fixture.testRoute.windowId, {
       value: "codex-host-thread:test-delivery-replacement",
       uuid: "b5b5b5b5-b5b5-45b5-85b5-b5b5b5b5b5b5",
       observedAt: parseUtcInstant(at(41)),
       registeredAt: parseUtcInstant(at(42)),
     });
+    // 换绑之后、重新准备之前：列表只说重新准备这个窗口的目标，旧投递的导入不再列出（Codex 上同一条规则）。
+    deepEqual(await listed(42), [
+      [WINDOW_LAUNCH, "controller", "wakeflow_prepare_delivery", fixture.testRoute.windowId],
+    ]);
     const again = await prepareFixtureDelivery(subject, {
       idempotencyKey: "fixture-test-prepare-after-replace",
       expectedStreamRevision: revision,
@@ -369,6 +399,17 @@ test("测试目标：已落地的测试投递，持有它的线程归档、窗�
       importFixtureTestResult(fixture, delivered, { idempotencyKey: "fixture-test-import-old" }),
       refusedAs("delivery-unknown"),
     );
+    // 新信封落进新线程、结局已接受：列表又说等导入，这回是新投递的。
+    const newRoute = { ...fixture.testRoute, ...replacement };
+    await landFixturePrompt(fixture, newRoute, again.permit.prompt, parseUtcInstant(at(43)));
+    const accepted = await recordFixtureDeliveryOutcome(
+      fixture,
+      again,
+      { idempotencyKey: "fixture-test-outcome-after-replace", observedAt: parseUtcInstant(at(44)) },
+      clockAt(44),
+    );
+    equal(accepted.outcome.disposition, "accepted");
+    deepEqual(await listed(45), [awaitingImport]);
   } finally {
     await cleanupTestDeliveryWorkspaceFixture(fixture);
   }

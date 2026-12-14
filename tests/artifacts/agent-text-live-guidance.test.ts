@@ -457,6 +457,18 @@ test("§13.188 首次引导与日常使用分开：first-run 参考只在新工�
       "names `requirement-authoring` with the user as owner",
     ),
   );
+  // 1.4.13 N（H64）：建与关工作树 pod 的 Controller 步骤归主 pod 的 Controller，写在 status 命令里，不在技能正文。
+  ok(
+    flat(source("commands/status.md")).includes(
+      "Attribute Controller steps for creating or closing a worktree pod to the primary pod's Controller",
+    ),
+  );
+  equal(
+    flat(source("skills/wakeflow-controller/SKILL.md")).includes(
+      "Attribute Controller steps for creating or closing a worktree pod",
+    ),
+    false,
+  );
   // X31（§13.258 现场）：插件更新之后，长寿会话上下文里的技能是旧的；桌面上没有就地重启来提示重读，
   // 所以三条命令都写明"status 报出本会话没见过的制品版本时重新加载技能"。
   for (const command of ["commands/next.md", "commands/pod.md", "commands/status.md"]) {
@@ -481,6 +493,12 @@ test("§13.188 首次引导与日常使用分开：first-run 参考只在新工�
   ok(next.includes("Keep going while the owner of `next` is the Controller"));
   ok(next.includes("the owner changes and nothing you own is ready"));
   ok(next.includes("is a step boundary, not a stop"));
+  // 1.4.13 N（H62，使用者裁决甲）：归档之后结果的 `next` 是工作区的下一步；归档仍是停点，汇报它、不去做。
+  ok(
+    next.includes(
+      "a completion or cancellation was applied, by its own call or by a decision's `thenComplete`: report the `next` its result names and whose step it is, and do not start it",
+    ),
+  );
   ok(next.includes("asks for the user's confirmation or decision"));
   equal(next.includes("do that one step, and stop"), false);
   equal(next.includes("you recorded a review decision"), false);

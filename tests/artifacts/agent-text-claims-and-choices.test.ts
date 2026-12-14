@@ -1,5 +1,5 @@
 import { ok } from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -19,7 +19,8 @@ import { renderCodexAgentText } from "../../src/hosts/codex/codex-agent-text-pro
 /**
  * 级别 5（制品与发布）：1.4.9 改对的几处指路在出厂文本里各说一次，并且与代码同一个词——强制释放认领的四种情形与
  * status 给孤儿认领的那条路（路线码从观察切片的常量取）、关闭 pod 时"仍然列着"是什么意思、谁的核验算数、搁置的
- * 需求包怎样汇报，以及使用者在窗口里主动改的东西（模型、权限模式）不汇报、不改回去（使用者 2026-12-01）。
+ * 需求包怎样汇报，以及使用者在窗口里主动改的东西（模型、权限模式）不汇报、不改回去（使用者 2026-12-01）；1.4.13 N：
+ * 建与关工作树 pod 的 Controller 步骤归谁、换绑之后的重新准备、再做一遍的钟不算接回的开始。
  * 纯文件读取加渲染，不跑构建。
  */
 
@@ -28,6 +29,7 @@ const WINDOWS = "skills/wakeflow-controller/references/windows-and-pods.md";
 const REVIEW = "skills/wakeflow-controller/references/review-and-completion.md";
 const REFUSALS = "skills/wakeflow-controller/references/refusals.md";
 const STATUS_COMMAND = "commands/status.md";
+const DELIVERY = "skills/wakeflow-controller/references/planning-and-delivery.md";
 const CONTROLLER_SKILL = "skills/wakeflow-controller/SKILL.md";
 
 function flat(text: string): string {
@@ -130,6 +132,95 @@ test("汇报状态：搁置的需求包带触发条件点名；窗口的模型�
     );
   }
 });
+
+test("1.4.13 N：建与关工作树 pod 的 Controller 步骤归主 pod 的 Controller（status 命令与 Pods 一节）；换绑之后照 inspect 的 next.subject 用新键重新准备，阶段表在 Step 7；再做一遍的钟不算接回的开始", () => {
+  // H64 与 H59 ③：列表说的是整个工作区，不带 demandId 的 `next` 只算认出的调用者（设计说明 M2，评审 N3）。
+  for (const rendered of bothHosts(STATUS_COMMAND)) {
+    ok(
+      rendered.includes(
+        "`nextActions` covers the workspace. Without `demandId`, `next` accounts for the recognized caller. Attribute Controller steps for creating or closing a worktree pod to the primary pod's Controller, even when the pod's windows are listed or your own `next.owner` is `none`.",
+      ),
+    );
+    ok(!rendered.includes("even when your window is listed"));
+  }
+  for (const rendered of bothHosts(WINDOWS)) {
+    ok(
+      rendered.includes(
+        "The primary pod's Controller registers the new pod's windows and handles retirement, checkout disposal and final close. For `pod-window-registration`, match the window to its pod. Setup means a worktree pod in `creating` with no active Demand.",
+      ),
+    );
+  }
+  // H59 ①：通用的阶段表在 Step 7（不在 Quick Demand 下），换绑之后不成立的半句去掉，接上重新准备的四行（M3，评审 N1）。
+  for (const rendered of bothHosts(DELIVERY)) {
+    const stages = rendered.indexOf("A target is preparable when it is planned;");
+    ok(stages > rendered.indexOf("## Step 7 - Preparing a delivery"));
+    ok(stages < rendered.indexOf("## Quick Demand"));
+    ok(
+      rendered.includes(
+        "basis or resends the same test attempt. When inspect returns `prepare-delivery` after a binding change, follow the guidance on the earlier conversation in `references/windows-and-pods.md`. Prepare the target in inspect's `next.subject` with a new key, even if the old delivery landed, stayed indeterminate or still had re-arms left.",
+      ),
+    );
+    ok(
+      !rendered.includes("Anything else is refused because the target already has work in flight"),
+    );
+  }
+  // H60：标着 `resume` 的开始不挪再做一遍的钟（`deriveCompletionQuiet`）；没有来源的开始（Codex、旧记录）照算，所以
+  // 句子只说 `resume`（复审 should-fix）。
+  for (const rendered of bothHosts(REVIEW)) {
+    ok(
+      rendered.includes(
+        "`request-another-attempt` once the unit allows it (under `pending`, ten minutes after the report or the last record in the sessions read for completion, whichever is later; a session start marked `resume` does not count)",
+      ),
+    );
+    ok(!rendered.includes("the start of a resumed conversation does not count"));
+  }
+});
+
+test("1.4.13 N 修正轮（H62，使用者裁决甲）：归档是停点，写在两个宿主都读的技能与评审参考里——决定的 next 只在 Demand 没归档时接着走，thenComplete 归档之后汇报 next、不去做", () => {
+  for (const rendered of bothHosts(REVIEW)) {
+    ok(
+      rendered.includes(
+        "and on from the decision's `next` while it names you and the Demand is not archived.",
+      ),
+    );
+    ok(
+      rendered.includes(
+        "so no status read is needed after it. That `next` is the workspace's step after the archive, as after any completion, cancellation or recovery of one: report it and whose it is, and do not start it, even when it names you)",
+      ),
+    );
+  }
+  // 技能正文两个宿主都读（Codex 的制品不带命令）：Step 11 的末句与 Step 12 的停点。
+  for (const rendered of bothHosts(CONTROLLER_SKILL)) {
+    ok(
+      rendered.includes(
+        "A recorded decision is a step boundary, not a stop: go on from its `next` while it names you and the Demand is not archived.",
+      ),
+    );
+    ok(
+      rendered.includes(
+        "An archive is a stop, also when a decision's `thenComplete` made it: report the `next` its result names and whose step it is, and do not start it.",
+      ),
+    );
+  }
+  // 没有一份渲染出的 Controller 文本还留着不带条件的那句。
+  for (const relative of [CONTROLLER_SKILL, ...controllerReferences(), ...commands()]) {
+    for (const rendered of bothHosts(relative)) {
+      ok(!rendered.includes("go on from its `next` while it names you."), relative);
+    }
+  }
+});
+
+function controllerReferences(): readonly string[] {
+  return readdirSync(path.join(AGENT_TEXT_ROOT, "skills/wakeflow-controller/references"))
+    .filter((name) => name.endsWith(".md"))
+    .map((name) => `skills/wakeflow-controller/references/${name}`);
+}
+
+function commands(): readonly string[] {
+  return readdirSync(path.join(AGENT_TEXT_ROOT, "commands"))
+    .filter((name) => name.endsWith(".md"))
+    .map((name) => `commands/${name}`);
+}
 
 test("tmux 的重启取值：同伴窗口的服务断开时由 Controller 原地重启，不让使用者去重连", () => {
   const resume = flat(CLAUDE_CODE_AGENT_TEXT_PLACEHOLDERS.windowResume.en);

@@ -3,7 +3,7 @@
   "$id": "urn:wakeflow:entrypoints:prepare-delivery-request:v1",
   "x-wakeflow-runtime-export": "WAKEFLOW_PREPARE_DELIVERY_REQUEST_SCHEMA",
   "title": "WakeflowPrepareDeliveryRequestV1",
-  "description": "Append one delivery for a target that may be prepared (planned, rework or another attempt requested, rearm exhausted): take the window work claim, render the prompt and return the one-shot permit.",
+  "description": "Append one delivery for a target that may be prepared (planned, rework or another attempt requested, rearm exhausted): take the window work claim, render the prompt and return the one-shot permit. If the window binding changed after issue, you can also prepare a new envelope for a prepared, accepted, indeterminate or rejected-before-send delivery whose result has yet to be imported.",
   "$comment": "Append shape (ADR-0012 D2): idempotencyKey plus expectedStreamRevision. Implementation and test targets share the tool; Wakeflow derives the work type, the rework or remediation context, and the test attempt from the Demand state.",
   "type": "object",
   "additionalProperties": false,

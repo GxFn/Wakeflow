@@ -46,7 +46,7 @@ import {
 useDisposableDurability();
 
 /**
- * 公共MCP只保留一条跨域真实生命周期链。
+ * 级别 3（公共工具）：公共MCP只保留一条跨域真实生命周期链。
  *
  * 各owner的输入、状态转换、恢复和负例由相邻领域测试拥有；本文件仅证明官方Client
  * 能沿Route连接Execution与Review注册组，且一次性Action、隐私和幂等关系没有在组合层漂移。
@@ -484,7 +484,9 @@ test("Codex MCP完成真实投递准备、结局记录、TargetResult、Controll
     };
     equal(completion.disposition, "completed");
     equal(completion.package.status, "archived");
-    equal(completion.next.frontier, null);
+    // 1.4.13 N（H62，使用者裁决甲）：归档之后结果的 `next` 是工作区的下一步，与不带 Demand 的 status 一样（此前
+    // 是空的）；这个测试服务没有制品身份，工作区的下一步就是它。
+    equal(completion.next.frontier, "runtime-artifact-unavailable");
     equal(textContent(completionCall).includes(fixture.workspacePath), false);
     equal(textContent(completionCall).includes(fixture.route.rawHandle), false);
     equal(

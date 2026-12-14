@@ -405,6 +405,7 @@ async function sessionRecords(
       promptDigest: record.promptDigest,
       promptPermitIds: record.promptPermitIds,
       recordedAt: record.recordedAt,
+      startSource: record.startSource,
     }),
   );
 }

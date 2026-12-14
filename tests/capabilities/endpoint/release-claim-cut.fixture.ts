@@ -28,6 +28,7 @@ import { briefOf } from "./claude-window-delivery.fixture.js";
  * 判断、status 给这个窗口的路线（不带 demandId），与带 demandId 的 status 的 `next`；说出来的那一步由它的工具收下。
  * 换绑之后、重新准备之前的每一站三者说同一步：重新准备那个目标。这一站到准备之间只有宿主的步骤（打标识、设模式与
  * 标题），Wakeflow 的记录不变，所以走到最后的那次准备（照 `next.subject` 的标识）就是每一站点名那一步的准入。
+ * 那几站交回不带 demandId 的完整列表的头一条与 Demand 的条目（1.4.13 N，H59 ①），由用例核对。
  */
 
 const PREPARE_ROUTE = [[WINDOW_LAUNCH, "controller", "wakeflow_prepare_delivery"]];
@@ -109,6 +110,11 @@ export async function awaitingPrepare(
   deepEqual(stop.judgment, ["nominal", "prepare-delivery", null], step);
   deepEqual(stop.steps, ["tool:wakeflow_prepare_delivery"], step);
   deepEqual(stop.routes, PREPARE_ROUTE, step);
+  // 同一次 status 的完整列表（1.4.13 N，H59 ①）：交回它的头一条与 Demand 的条目，由各遍的用例核对。
+  const cut = {
+    head: stop.actions[0],
+    demandRows: stop.actions.filter(([, , , subject]) => subject === delivery.demandId),
+  };
   const expected = prepareNextOf(delivery, revision);
   deepEqual(plain(stop.inspected.next), expected, step);
   deepEqual(plain(await scopedNextAt(delivery, minute)), expected, step);
@@ -122,7 +128,7 @@ export async function awaitingPrepare(
     );
     notDeepEqual(plain(await scopedNextAt(delivery, minute, OTHER_HOST)), expected, step);
   }
-  if (delivery.transport !== "desktop") return;
+  if (delivery.transport !== "desktop") return cut;
   const observed = await WINDOW_BINDING_TOOL.run(
     CLAUDE,
     {
@@ -144,6 +150,7 @@ export async function awaitingPrepare(
     ["nominal", "prepare-delivery", null],
     step,
   );
+  return cut;
 }
 
 /** 重新准备之后：认领在新投递手里，窗口不用动，status 不再点名它；带 demandId 的 `next` 是记下新投递的结局。 */
@@ -176,7 +183,8 @@ const verdictOf = (inspected: Awaited<ReturnType<typeof judgeWith>>["inspected"]
 
 /**
  * 放掉认领再重开的一遍：关掉之后的 inspect 判为先放掉认领再重开，放掉，再照步骤一步一步做。返回换绑之前每一次截断
- * 的判断（带关掉之后那份观察）与放掉之后 status 给这个窗口的路线；换绑之后到重新准备之前每一站都是重新准备那一站。
+ * 的判断（带关掉之后那份观察）与放掉之后 status 给这个窗口的路线；换绑之后到重新准备之前每一站都是重新准备那一站，
+ * `rebound` 是这几站完整列表的头一条与 Demand 的条目。
  */
 export async function releaseWalk(delivery: PodDelivery, revision: number) {
   const liveness = closedLiveness(delivery);
@@ -209,13 +217,14 @@ export async function releaseWalk(delivery: PodDelivery, revision: number) {
   await cut("registration:release-claim");
   const releasedRoutes = (await stopAt(delivery, 8)).routes;
   let replaced = false;
+  const rebound: unknown[] = [];
   await relaunchAndPrepare(delivery, closed, steps.slice(1), 9, async (step) => {
     replaced ||= step === "registration:replace";
     if (step === "tool:wakeflow_prepare_delivery") return await preparedAgain(delivery, 10);
     if (!replaced) return await cut(step);
-    await awaitingPrepare(delivery, revision, 9, step);
+    rebound.push(await awaitingPrepare(delivery, revision, 9, step));
   });
-  return { cuts, releasedRoutes };
+  return { cuts, releasedRoutes, rebound };
 }
 
 /** 准备好投递；`landed` 时 prompt 落进了会话、发送记成已接受。返回准备之后 Demand 的流修订。 */

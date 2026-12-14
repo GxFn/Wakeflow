@@ -2,6 +2,8 @@ import type { WakeflowTool } from "../application/command/tool-definition.js";
 import type { DemandCompletionResult } from "../capabilities/demand/contract.js";
 import type { ImplementationReviewDecisionResult } from "../capabilities/result-review/contract.js";
 import type { TargetTaskPlanningResult } from "../capabilities/tasking/contract.js";
+import type { WakeflowDemandCancellationResultV1 } from "../contracts/generated/entrypoints/wakeflow-demand-cancellation-result.generated.js";
+import type { WakeflowStatusResultV2 } from "../contracts/generated/entrypoints/wakeflow-status-result.generated.js";
 import { computeSha256Digest } from "../foundation/crypto/sha256.js";
 import { encodeUtf8 } from "../foundation/text/utf8.js";
 import type { CommandExecution } from "../kernel/command-shell.js";
@@ -20,6 +22,10 @@ import type { WakeflowHostRuntime } from "../workspace/host/wakeflow-host.js";
  * Controller 用对应的工具接着做即可。切片之间互不引用，所以这个组合放在入口层。谱系规则与完成的各道门
  * 都不变，仍由规划与完成自己把关。每一步都带同一份执行选项，所以过期制品守卫在每次内层变更之前各过一次
  * （裁定 X2）：两步之间制品被换掉时，第二步以 `runtime-artifact-outdated` 被拒并随结果交回。
+ *
+ * 完成与取消也在这里接一步（1.4.13 N，H62，使用者裁决甲）：归档之后 Demand 切片的 `next` 是空的（根已经删了，
+ * 它说不出工作区的事），这一次调用归档了 Demand 时，再用同一份执行选项读一次不带 Demand 的 status，把那次读的
+ * `next`（与这个调用者自己读 `wakeflow_status` 得到的一样）放进结果。那一读被拒时结果原样交回，`next` 仍是空的。
  */
 
 interface FollowUp {
@@ -185,6 +191,43 @@ async function completeNow(
       }),
     });
   }
+}
+
+type ArchiveResult = DemandCompletionResult | Readonly<WakeflowDemandCancellationResultV1>;
+type StatusTool = WakeflowTool<"wakeflow_status", unknown, Readonly<WakeflowStatusResultV2>>;
+
+/**
+ * 完成或取消工具加工作区的下一步：同一个合同，`run` 先跑归档的工具；结果是归档的变更（`apply` 或 `recover`——
+ * 已完成、已取消、已在先前提交、或恢复补完，四种都意味着 Demand 已归档）时，再读不带 Demand 的 status，用它的
+ * `next` 换掉空的那个。预览原样交回，不带 planDigest 直接应用的完成被阻塞时也是（它交回的是带阻塞项的预览）；只有
+ * 被拒的调用在那一读之前就抛出。那一读的已归类拒绝丢下、结果原样交回（变更已经提交，不让它报错）；取消与没人认领的错误照常上抛。
+ */
+export function withWorkspaceNext<
+  Name extends "wakeflow_complete_demand" | "wakeflow_cancel_demand",
+  Result extends ArchiveResult,
+>(
+  tool: WakeflowTool<Name, unknown, Result>,
+  status: StatusTool,
+): WakeflowTool<Name, unknown, Result> {
+  return Object.freeze({
+    ...tool,
+    run: async (
+      host: Readonly<WakeflowHostRuntime>,
+      value: unknown,
+      execution: Readonly<CommandExecution> = {},
+    ): Promise<Readonly<Result>> => {
+      const archived = await tool.run(host, value, execution);
+      if (archived.mode === "preview") return archived;
+      const step = Object.freeze({ host, execution });
+      try {
+        const workspace = await status.run(host, { root: recordOf(value)?.root }, execution);
+        return Object.freeze({ ...archived, next: workspace.next });
+      } catch (error: unknown) {
+        refusalOf(error, step, "$request.root");
+        return archived;
+      }
+    },
+  });
 }
 
 /** 决定工具加续接一步：同一个合同，`run` 先记下决定，再按请求规划下一份或完成。 */

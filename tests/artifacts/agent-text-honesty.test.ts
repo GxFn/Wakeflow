@@ -19,7 +19,7 @@ import {
 } from "../../src/hosts/codex/codex-agent-text-profile.js";
 
 /**
- * agent 面文本的诚实性门（gate-log §13.99 D4、D5、D7）。
+ * 级别 5（制品与发布）：agent 面文本的诚实性门（gate-log §13.99 D4、D5、D7）。
  *
  * 文本是唯一没有编译器的公共面：工具一改名它就静默说谎，重写前 31 个记号里有 22 个点名的
  * 工具已经不存在。本文件把说谎变成红灯——正向白名单、反向覆盖、退役词汇、技能路径闭合、
@@ -80,7 +80,10 @@ const MAXIMUM_SKILL_LINES = 220;
 // 1.4.12 批 E3a（2026-12-08，同一条裁决：用户 2026-11-18，按一步放宽，不为压字数损害语义）：13 KiB → 13,568
 // 字节，一步 256 字节。Controller 技能原来是 13,312 字节（正在上限上）；认领那一步改说预览只在非主 pod 时说出
 // pod（主 pod 与认不出调用者的宿主上预览不带 pod），并补回 `on it`，实测 13,328 字节。
-const MAXIMUM_SKILL_BYTES = 13 * 1024 + 256;
+// 1.4.13 批 N 修正轮（2026-12-14，同一条裁决：按一步放宽）：13,568 → 13,824 字节，一步 256 字节。Controller 技能原来
+// 是 13,419 字节；归档是停点（Step 11 的末句只在 Demand 没归档时接着走、Step 12 的一句连 thenComplete 的归档也停）
+// 必须写在共用的技能里，因为 Codex 的制品不带命令，实测 13,597 字节。
+const MAXIMUM_SKILL_BYTES = 13 * 1024 + 512;
 const MAXIMUM_DESCRIPTION_CHARACTERS = 1024;
 // 1.4.8 第 4 批（2026-11-30，同一条裁决：按一步放宽，不为压行数损害语义）：400 → 450。评审参考在第 4 批
 // 前一半之后是 399 行；后一半加了收尾汇报怎样列出"需要你看的"、那一句收尾的询问、读仓库的 REVIEW.md 与
@@ -97,7 +100,9 @@ const MAXIMUM_DESCRIPTION_CHARACTERS = 1024;
 const MAXIMUM_REFERENCE_LINES = 490;
 // 1.4.9（2026-12-01，同一条裁决：按一步放宽）：40 → 45。状态命令原来正好 40 行；这一版让它点名搁置的需求包与
 // 各自的触发条件，并写明窗口的模型与权限模式与配置不同是使用者的选择、不汇报，实测 43 行。
-const MAXIMUM_COMMAND_LINES = 45;
+// 1.4.13 N（同一条裁决，一步）：45 → 50。状态命令与 `next` 命令都正好 45 行；状态命令写明动作列表说的是整个工作区、
+// 建与关工作树 pod 的 Controller 步骤归主 pod 的 Controller（H64），实测 48 行；`next` 命令的停点加归档之后的 `next`（H62）。
+const MAXIMUM_COMMAND_LINES = 50;
 
 interface SourceFile {
   readonly path: string;
@@ -568,10 +573,13 @@ test("角色工具归属表与技能正文点名的工具逐一相同，且每�
 // 1.4.11 批 B7b（2026-12-06，同一条裁决，与源预算同一批的一步）：15.5 KiB → 16 KiB，2,350 → 2,450 词。补回故障规则
 // 里的前缀、未完成的门那两句、工具服务起不来时看 Node 的那一句，Claude Code 渲染从 15,646 字节、2,331 词到实测
 // 16,141 字节、2,411 词（Codex 14,082 字节、2,151 词）。
-const MAXIMUM_RENDERED_CONTROLLER_SKILL_BYTES = 16 * 1024;
-const MAXIMUM_RENDERED_CONTROLLER_SKILL_WORDS = 2_450;
+// 1.4.13 批 N 修正轮（2026-12-14，同一条裁决，与源预算同一批的一步）：16 KiB → 16.5 KiB，2,450 → 2,500 词。归档是
+// 停点的两句（同上），Claude Code 渲染从 16,382 字节、2,447 词到实测 16,560 字节、2,481 词（Codex 14,386 字节、
+// 2,199 词）。
+const MAXIMUM_RENDERED_CONTROLLER_SKILL_BYTES = 16 * 1024 + 512;
+const MAXIMUM_RENDERED_CONTROLLER_SKILL_WORDS = 2_500;
 
-test("渲染后的 Controller SKILL.md 每宿主不超过 2,450 词与 16 KiB，且不剩占位符（I4：渲染预算）", () => {
+test("渲染后的 Controller SKILL.md 每宿主不超过 2,500 词与 16.5 KiB，且不剩占位符（I4：渲染预算）", () => {
   const source = SOURCES.find((entry) => entry.path === "skills/wakeflow-controller/SKILL.md");
   ok(source !== undefined, "Controller SKILL.md source missing");
   for (const [host, rendered] of [

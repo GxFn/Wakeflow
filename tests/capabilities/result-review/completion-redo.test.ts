@@ -1,6 +1,7 @@
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 import { test } from "node:test";
 import type { TestReviewDecisionRequest } from "../../../src/capabilities/result-review/contract.js";
+import { parseUtcInstant } from "../../../src/foundation/time/utc-instant.js";
 import { replaceFixtureWindowRoute } from "../../governance/delivery/delivery-workspace.fixture.js";
 import {
   cleanupTestDeliveryWorkspaceFixture,
@@ -19,6 +20,7 @@ import {
   passingStep,
 } from "../../governance/review/controller-test-review-decision-service.fixture.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
+import { writeUnproducibleHookRecord } from "../../support/observed-hook-record.js";
 import { allows, at, plain, rejectedWith } from "./service.fixture.js";
 import { attemptRound, decideTest, deliverAt, RERUN_JUDGMENT } from "./test-step-states.fixture.js";
 
@@ -30,7 +32,8 @@ useDisposableDurability();
  * 尝试再做一遍——重跑点名这次尝试的工作集（检查结果的 `attemptScope`），记录的依据是缺的那条完成记录（证据不足、
  * 一条未决的检查）；准备出的提示“只跑”这些步骤、落在新会话里，再导入，新会话的一轮结束确认完成，接受可达。到
  * 尝试上限时只剩上报。`pending` 里要等读的会话在报告之后静够了才准入（读用夹具的时钟，不真等）；再做一遍时
- * 报告漏掉的点名步骤是未决，接受被拒（评审 S1）。投递切片没有改动：重跑的准备照旧。记录都经真实的观察器写下。
+ * 报告漏掉的点名步骤是未决，接受被拒（评审 S1）。投递切片没有改动：重跑的准备照旧。记录都经真实的观察器写下，
+ * 只有接回同一段对话的那条开始记录是手写的（夹具跑在 Codex 上，Codex 不报来源）：它不把那只钟拨回去（1.4.13 N，H60）。
  */
 
 /** 记录的依据是缺的那条完成记录：证据不足，一条未决的检查点名它。 */
@@ -210,6 +213,60 @@ test("每一步都通过、报告的会话没留下一轮结束而窗口被换�
     equal(accepted.status, "committed");
     equal(accepted.target.phase, "test-accepted");
     equal(accepted.target.attemptCount, 3);
+  } finally {
+    await cleanupTestDeliveryWorkspaceFixture(fixture);
+  }
+});
+
+test("每一步都通过、导入之后 0.2 秒 Controller 把同一段对话接回来（开始记录，来源 resume）而完成记录一直没来：再做一遍在报告之后十分钟准入，钟不从接回算起（1.4.13 N，登记 H60，走查第 4 行）", {
+  timeout: 60_000,
+}, async () => {
+  const fixture = await createTestDeliveryWorkspaceFixture({ maxAttempts: 2 });
+  try {
+    const [first, second] = fixture.testStepIds;
+    if (first === undefined || second === undefined) throw new Error("Expected two steps.");
+    const delivered = await deliverAt(fixture, fixture.testTargetTaskId, fixture.testRoute, "13");
+    const imported = await importFixtureTestResult(fixture, delivered, {
+      idempotencyKey: "resume-import-1",
+      reportedAt: at("13:01:00"),
+    });
+    equal(imported.status, "committed");
+    await writeUnproducibleHookRecord(
+      fixture.workspaceRoot,
+      {
+        hostId: "codex",
+        event: "session-start",
+        sessionId: fixture.testRoute.rawHandle,
+        cwd: fixture.testRoute.windowPath,
+        recordedAt: parseUtcInstant("2026-08-29T13:01:00.200Z"),
+        startSource: "resume",
+      },
+      "the review fixture runs on Codex, which reports no start source; Claude Code writes this record when the Controller resumes the same conversation (register H60, the walk's line 4)",
+    );
+    // 报告之后还不到十分钟：照旧等。
+    const early = await inspectFixtureReview(fixture, fixture.testTargetTaskId, {
+      clock: () => at("13:10:30"),
+    });
+    equal(early.reviewUnit.targetCompletion.status, "pending");
+    deepEqual(plain(early.reviewUnit.allowedDecisions), ["escalate"]);
+    // 报告之后恰好十分钟：接回是报告之后唯一的一条记录，它不把钟拨回去；这一刻请求再做一遍被收下。
+    const quiet = await inspectFixtureReview(fixture, fixture.testTargetTaskId, {
+      clock: () => at("13:11:00"),
+    });
+    equal(quiet.reviewUnit.targetCompletion.status, "pending");
+    deepEqual(plain(quiet.reviewUnit.allowedDecisions), ["request-another-attempt", "escalate"]);
+    const redo = await decideTest(
+      {
+        ...fixtureTestDecisionRequest(fixture, quiet, imported.event.streamRevision, "resume-redo"),
+        ...REDO_JUDGMENT,
+        stepIds: [first, second],
+      },
+      "13:11:00",
+      1,
+    );
+    equal(redo.status, "committed");
+    equal(redo.decision.targetCompletion, "pending");
+    equal(redo.target.phase, "test-another-attempt-requested");
   } finally {
     await cleanupTestDeliveryWorkspaceFixture(fixture);
   }

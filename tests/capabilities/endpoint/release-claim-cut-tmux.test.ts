@@ -1,6 +1,7 @@
 import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 
+import { WINDOW_LAUNCH } from "../../../src/capabilities/observation/decide.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import {
   inspectAt,
@@ -58,7 +59,7 @@ test("放掉认领再重开，投递落地了（已接受）：先请使用者�
   const { delivery, revision } = await delivered(t, "tmux", true);
   const asked = await stopAt(delivery, 7);
   deepEqual(asked.judgment, ["checkout-missing", "ask-user", "checkout-missing-holding-work"]);
-  const { cuts, releasedRoutes } = await releaseWalk(delivery, revision);
+  const { cuts, releasedRoutes, rebound } = await releaseWalk(delivery, revision);
   deepEqual(cuts, [
     ["registration:release-claim", "absent-not-resumable", "launch-and-bind", null, 4],
     ["helper:close", "absent-not-resumable", "launch-and-bind", null, 4],
@@ -67,6 +68,9 @@ test("放掉认领再重开，投递落地了（已接受）：先请使用者�
     ["helper:launch", "absent-resumable", "recover-session", null, 3],
   ]);
   deepEqual(releasedRoutes, LAUNCH_ROUTE);
+  // 换绑之后与打标识之后，不带 demandId 的列表头一条是这个窗口的准备，旧投递的导入不再列出：这个 Demand 不出一条（1.4.13 N，H59 ①）。
+  const prepare = [WINDOW_LAUNCH, "controller", "wakeflow_prepare_delivery", delivery.windowId];
+  deepEqual(rebound, Array(2).fill({ head: prepare, demandRows: [] }));
 });
 
 test("撤回再开（withdraw-delivery-and-launch），每一步之后截断：换绑之前照没有认领时重开，带 demandId 的是重签；换绑之后三者都是重新准备，重签拒绝 binding-changed，准备收下", {

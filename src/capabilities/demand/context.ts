@@ -183,8 +183,10 @@ export async function openDemandHandle(
 }
 
 /**
- * 变更后的 `next`：根仍在读路由（只读同源重算）；根已删即已归档，没有 Controller 的下一步（1.4.12 批 E2a，L10 C1）——
- * 续接从使用者的愿望开始，不由 `next` 带着编出来的输入去预览，所以这里也不再读归档与认领状态。
+ * 变更后的 `next`：根仍在读路由（只读同源重算）；根已删即已归档，这个 Demand 没有下一步，切片交回空的（1.4.12 批
+ * E2a，L10 C1）——续接从使用者的愿望开始，不由 `next` 带着编出来的输入去预览，所以这里也不再读归档与认领状态。
+ * 工作区的下一步（例如等着接手的被清空的窗口）切片说不出：完成与取消的公共工具在入口层再读一次不带 Demand 的
+ * status，把它的 `next` 放进结果（`withWorkspaceNext`，1.4.13 N，H62）。
  */
 export async function nextAfterMutation(
   context: DemandSliceContext,

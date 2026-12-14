@@ -1620,6 +1620,35 @@ function projectionView(context: SliceContext) {
   };
 }
 
+/** 等目标导入结果的两个前沿。 */
+const TARGET_RESULT_IMPORT_FRONTIERS: ReadonlySet<string | null> = new Set([
+  "implementation-target-result-import",
+  "test-target-result-import",
+]);
+
+/**
+ * Demand 的 `next` 等的是一个目标的导入，而那个目标的窗口换过绑定、路线里有它的重新准备（`replaced`，1.4.12 E3c）：
+ * 这一步已经过时，列表里只留那份准备（1.4.13 N，登记 H59 ①）。按目标比，不按 Demand：同一个 Demand 别的目标在等
+ * 导入时，`next` 点名的是那个目标，照列。路线只在持有这个窗口绑定的宿主上有准备，别的宿主上照旧列出。
+ */
+function importAwaitsReplacedEnvelope(
+  next: Readonly<NextProjection>,
+  demandId: string,
+  windowRoutes: readonly Readonly<WindowRouteInput>[],
+): boolean {
+  const targetTaskId = next.subject?.targetTaskId;
+  return (
+    TARGET_RESULT_IMPORT_FRONTIERS.has(next.frontier) &&
+    targetTaskId !== undefined &&
+    windowRoutes.some(
+      (route) =>
+        route.condition === "replaced" &&
+        route.prepare?.demandId === demandId &&
+        route.prepare.targetTaskId === targetTaskId,
+    )
+  );
+}
+
 function nextActionInput(
   context: SliceContext,
   runtime: Readonly<RuntimeFacts>,
@@ -1647,7 +1676,10 @@ function nextActionInput(
         podId: demand.loaded.identity.podId,
         placement,
         disposition: demand.route.disposition,
-        frontier: next.frontier,
+        // 前沿置空即不出前沿那一条（`demandFrontierActions`）；这个 Demand 照旧算进调用者的归属（`callerNextFromActions`）。
+        frontier: importAwaitsReplacedEnvelope(next, demand.demandId, routes.routes)
+          ? null
+          : next.frontier,
         owner: next.owner,
         suggestedTool: next.suggestedTool,
       },

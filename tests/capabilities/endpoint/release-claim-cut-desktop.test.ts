@@ -2,6 +2,7 @@ import { deepEqual, equal } from "node:assert/strict";
 import { test } from "node:test";
 
 import { WINDOW_BINDING_TOOL } from "../../../src/capabilities/endpoint/tool.js";
+import { WINDOW_LAUNCH } from "../../../src/capabilities/observation/decide.js";
 import { useDisposableDurability } from "../../support/disposable-durability.js";
 import {
   ASK_ROUTE,
@@ -41,7 +42,7 @@ test("放掉认领再重开，投递落地了（已接受）：每一步之后�
   const asked = await stopAt(delivery, 6);
   deepEqual(asked.judgment, ["checkout-missing", "ask-user", "checkout-missing-holding-work"]);
   deepEqual(asked.routes, ASK_ROUTE);
-  const { cuts, releasedRoutes } = await releaseWalk(delivery, revision);
+  const { cuts, releasedRoutes, rebound } = await releaseWalk(delivery, revision);
   deepEqual(cuts, [
     ["registration:release-claim", "absent-not-resumable", "launch-and-bind", null, 4],
     // 开出来之后、换绑之前：重建的检出让归档的旧会话看着能恢复，判断是把它找回来，不是换绑（不是 H40；
@@ -50,6 +51,9 @@ test("放掉认领再重开，投递落地了（已接受）：每一步之后�
   ]);
   // 放掉之后 status 只凭记录：status 看不见归档，仍是请使用者同意关掉那一站，路线引向带观察的 inspect。
   deepEqual(releasedRoutes, ASK_ROUTE);
+  // 换绑之后、设模式与标题之后，不带 demandId 的列表头一条是这个窗口的准备，旧投递的导入不再列出：这个 Demand 不出一条（1.4.13 N，H59 ①）。
+  const prepare = [WINDOW_LAUNCH, "controller", "wakeflow_prepare_delivery", delivery.windowId];
+  deepEqual(rebound, Array(3).fill({ head: prepare, demandRows: [] }));
 });
 
 test("放掉认领再重开，投递已准备而没落地：先请使用者同意关掉（checkout-missing-window-open），归档之后放掉、重开；换绑之后只差重新准备，带 demandId 的 status 不再点名旧投递的结局", {

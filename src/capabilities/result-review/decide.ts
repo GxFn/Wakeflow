@@ -265,6 +265,8 @@ export interface SessionRecordView {
   /** 记录里的许可标识（ADR-0027）；早于该字段的记录是 null。 */
   readonly promptPermitIds: readonly string[] | null;
   readonly recordedAt: UtcInstant;
+  /** 开始记录的来源（`resume`、`compact` 一类标签）；别的事件、不报它的宿主（Codex）与旧记录是 null。 */
+  readonly startSource: string | null;
 }
 
 /**
@@ -321,6 +323,10 @@ export function deriveTargetCompletion(
  * 读的那些会话在报告之后静够了（1.4.12 E1c）：报告与它之后的最后一条记录离现在至少窗口判断的 `stalled` 那段静
  * （`WINDOW_STALL_QUIET_MILLISECONDS`：长于一轮正常回答的停顿）。每次读与准入时按时钟推出，不存、不设定时器；
  * `pending` 里再做一遍等到这时才准入。
+ *
+ * 来源是 `resume` 的开始记录不算（1.4.13 N，登记 H60）：那是 Controller 把同一段对话接回来，不是窗口在干活——
+ * 窗口真接着干活时一轮总从一条提示记录开始，它与通知照旧把起点往后挪。别的开始记录照旧算：`compact` 说明一轮
+ * 还在跑；没有来源的（Codex 不报，旧记录没有）按原来的口径算，所以 Codex 上的接回照旧重新起算。
  */
 export function deriveCompletionQuiet(
   records: readonly Readonly<SessionRecordView>[],
@@ -329,7 +335,9 @@ export function deriveCompletionQuiet(
 ): boolean {
   const latest = Math.max(
     Date.parse(reportedAt),
-    ...records.map((entry) => Date.parse(entry.recordedAt)),
+    ...records
+      .filter((entry) => !(entry.event === "session-start" && entry.startSource === "resume"))
+      .map((entry) => Date.parse(entry.recordedAt)),
   );
   return Date.parse(now) - latest >= WINDOW_STALL_QUIET_MILLISECONDS;
 }

@@ -42,7 +42,8 @@ import type { TestContractStep } from "../../../src/governance/tasking/task-pack
  * 结束等待的决定带回回答、决定所依的条目必须在需求里；1.4.11 B4 的合同替换——能点名的步骤、产品缺陷优先、选项由
  * Wakeflow 填与两个选项的影响说明；1.4.11 B7b——accept 看范围内的记录而不看标签，out-of-scope 与连续第二次的
  * flaky 也能点名；1.4.12 E1c——步骤全部通过而完成记录没确认时重跑恰为这次尝试的工作集，重跑的检查全部通过时点名
- * 拒绝，会话自己的结束也是完成证据。这里没有 I/O。级别 0（纯逻辑）。
+ * 拒绝，会话自己的结束也是完成证据；1.4.13 N——Controller 接回同一段对话写下的开始记录不挪再做一遍的钟（H60）。
+ * 这里没有 I/O。级别 0（纯逻辑）。
  */
 
 const EVIDENCE_ID = "evidence_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -153,6 +154,7 @@ test("完成证据取结果之后的首条 Stop/turn-complete 记录，回调落
       promptDigest: null,
       promptPermitIds: null,
       recordedAt: parseUtcInstant("2026-08-29T12:09:00.000Z"),
+      startSource: null,
     },
     {
       recordId: "r2",
@@ -160,6 +162,7 @@ test("完成证据取结果之后的首条 Stop/turn-complete 记录，回调落
       promptDigest: null,
       promptPermitIds: null,
       recordedAt: parseUtcInstant("2026-08-29T12:12:00.000Z"),
+      startSource: null,
     },
     {
       recordId: "r1",
@@ -167,6 +170,7 @@ test("完成证据取结果之后的首条 Stop/turn-complete 记录，回调落
       promptDigest: null,
       promptPermitIds: null,
       recordedAt: parseUtcInstant("2026-08-29T12:11:00.000Z"),
+      startSource: null,
     },
     {
       recordId: "r3",
@@ -174,6 +178,7 @@ test("完成证据取结果之后的首条 Stop/turn-complete 记录，回调落
       promptDigest: DIGEST,
       promptPermitIds: null,
       recordedAt: parseUtcInstant("2026-08-29T12:11:30.000Z"),
+      startSource: null,
     },
   ];
   deepEqual(deriveTargetCompletion(records, REPORTED_AT), {
@@ -206,6 +211,7 @@ test("完成证据取结果之后的首条 Stop/turn-complete 记录，回调落
       promptDigest: OTHER_DIGEST,
       promptPermitIds: [CALLBACK_ID],
       recordedAt: parseUtcInstant("2026-08-29T12:11:40.000Z"),
+      startSource: null,
     },
   ];
   deepEqual(
@@ -294,6 +300,7 @@ test("会话自己的结束也是完成证据（1.4.12 E1c）：报告之后的 
     promptDigest: null,
     promptPermitIds: null,
     recordedAt: parseUtcInstant(`2026-08-29T${time}.000Z`),
+    startSource: null,
   });
   const ended = entry("end", "session-end", "12:15:00");
   // 记录视图不带结束原因：清空（reason clear）、关窗、退出都一样确认，原因从不读。
@@ -1094,9 +1101,49 @@ test("pending 里再做一遍等读的会话静够了（窗口判断 stalled 的
     promptDigest: null,
     promptPermitIds: null,
     recordedAt: after(60_000),
+    startSource: null,
   };
   equal(deriveCompletionQuiet([prompt], REPORTED_AT, after(quietTime)), false);
   equal(deriveCompletionQuiet([prompt], REPORTED_AT, after(60_000 + quietTime)), true);
+});
+
+test("Controller 接回同一段对话写下的开始记录（来源 resume）不把再做一遍的钟往后挪；来源 compact 的、没有来源的（Codex、旧记录）开始，提示、通知与结束照旧挪（1.4.13 N，登记 H60）", () => {
+  const after = (milliseconds: number) =>
+    parseUtcInstant(new Date(Date.parse(REPORTED_AT) + milliseconds).toISOString());
+  const quietTime = WINDOW_STALL_QUIET_MILLISECONDS;
+  const record = (event: string, startSource: string | null = null) => ({
+    recordId: `r-${event}-${String(startSource)}`,
+    event,
+    promptDigest: null,
+    promptPermitIds: null,
+    recordedAt: after(200),
+    startSource,
+  });
+  // 走查第 4 行：报告之后 0.2 秒接回，那是报告之后唯一的一条记录；钟仍从报告算。
+  const resumed = record("session-start", "resume");
+  equal(deriveCompletionQuiet([resumed], REPORTED_AT, after(quietTime)), true);
+  equal(deriveCompletionQuiet([resumed], REPORTED_AT, after(quietTime - 1)), false);
+  for (const moving of [
+    record("session-start", "compact"),
+    record("session-start"),
+    record("user-prompt-submit"),
+    record("notification"),
+    record("stop"),
+    record("session-end"),
+  ]) {
+    equal(deriveCompletionQuiet([moving], REPORTED_AT, after(quietTime)), false, moving.recordId);
+    equal(
+      deriveCompletionQuiet([moving], REPORTED_AT, after(200 + quietTime)),
+      true,
+      moving.recordId,
+    );
+    // 接回之后窗口真接着干活：那条记录照旧挪钟，接回的开始记录不抵消它。
+    equal(
+      deriveCompletionQuiet([resumed, moving], REPORTED_AT, after(quietTime)),
+      false,
+      moving.recordId,
+    );
+  }
 });
 
 test("重跑的记录关系逐项点名：检查全部通过是 rerun-checks，判断与阻塞原因是 rerun-assessment 与 rerun-blocking-reasons，不落成记录的关系错误；允许集推导不给它们（1.4.12 E1c）", () => {

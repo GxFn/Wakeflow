@@ -32,7 +32,7 @@ useDisposableDurability();
  * status 点名 `feature-x` 每个未登记窗口的登记，登记一个就少一个，四个都登记、pod 就绪之后 status 回到空闲；两段关闭的
  * 第一段之后点名逐窗口的退役，退役完是处置检出（主语是 pod，`pods[]` 给出命令），检出没了是第二段 close，close 之后
  * 回到空闲。这些步骤归 primary pod 的 Controller：`feature-x` 认出的 Controller 照列而不取作头，主 pod 的 Controller
- * 取作头。回执由登记工具写下，不手摆。
+ * 取作头；退役开始时两者的列表逐条相同（1.4.13 N，H64）。回执由登记工具写下，不手摆。
  */
 
 const POD_REASONS = new Set([
@@ -169,8 +169,14 @@ test("创建到一半的 pod：status 逐窗口点名登记、登记被接纳、
     "controller",
     "wakeflow_register_window_binding",
   ]);
-  deepEqual(head(await status(workspace, featureCaller)), [null, "none", null]);
-  deepEqual(head(await status(workspace, mainCaller)), head(decommissioning));
+  // 退役开始时两个 Controller 读到同一张列表，头一条不同：列表说的是整个工作区，`next` 只算认出的调用者
+  // （1.4.13 N，H64：状态命令把这几步归给主 pod 的 Controller）。
+  const featureClosing = await status(workspace, featureCaller);
+  const mainClosing = await status(workspace, mainCaller);
+  deepEqual(featureClosing.nextActions, mainClosing.nextActions);
+  deepEqual(podSteps(workspace, featureClosing, podId), decommission4);
+  deepEqual(head(featureClosing), [null, "none", null]);
+  deepEqual(head(mainClosing), head(decommissioning));
 
   // 退役被接纳；四个都退役之后是处置检出，主语是 pod，命令在 pods[] 里。
   for (const [windowId, binding] of bindings) {

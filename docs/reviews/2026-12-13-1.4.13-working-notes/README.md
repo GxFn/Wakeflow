@@ -8,4 +8,7 @@
 | [v1-forms-design.md](./v1-forms-design.md) | 第 V1、V2 批设计（初稿，不再改；取舍以 v1-forms-decisions.md 为准）：两种验证形式的正文、核心文字逐句、发布进 Test 目录的做法 | 300 |
 | [v1-forms-critique.md](./v1-forms-critique.md) | 对设计初稿的挑错（Opus，`high`）：挡路 3、应改 10、小 5；建议形式作 Test 技能的参考文件 | 190 |
 | [v1-forms-critique-codex.md](./v1-forms-critique-codex.md) | 对同一份初稿的挑错（GPT-6.3 Astra，`high`，读受限的副本）：挡路 3、应改 9、小 4；建议形式作插件技能 | 152 |
-| [v1-forms-decisions.md](./v1-forms-decisions.md) | 两份批评之后的取舍：等使用者裁决的一项（形式放在哪里）、维护者定的各项、V1 因此是什么、两个模型同题批评的对照 | 125 |
+| [v1-forms-decisions.md](./v1-forms-decisions.md) | 两份批评之后的取舍：等使用者裁决的一项（形式放在哪里）、维护者定的各项、V1 因此是什么、两个模型同题批评的对照；开头注明落地的文字与它不同的三处 | 129 |
+| [n-design.md](./n-design.md) | 第 N 批设计（初稿，不再改；取舍以 n-decisions.md 为准）（GPT-6.3 Astra，`high`，读受限的副本）：H62、H64 与 H59 ③、H59 ①、H60 各自的病因、做法、代价与登记簿更正 | 210 |
+| [n-design-critique.md](./n-design-critique.md) | 对设计初稿的挑错（Opus，`high`，只读）：挡路 2、应改 6、小 5；H62 改由结果带上工作区的下一步，H60 改为接回不再重新起算 | 179 |
+| [n-decisions.md](./n-decisions.md) | 挑错之后的取舍：等使用者裁决的三项（归档后结果的下一步、两处工具说明）、维护者定的各项、第 N 批因此是什么 | 90 |

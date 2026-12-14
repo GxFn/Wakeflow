@@ -176,7 +176,9 @@ do not re-send a callback that has already landed.
 
 The report is the deliverable, so write it for a reviewer who did not watch you
 work: the outcome, the evidence, the per-anchor answers, the boundary you did
-not cross, and the residual risk in one honest paragraph.
+not cross, and the residual risk in one honest paragraph. Reply to the user in
+the workspace language (`config.language` in `wakeflow_status`) until they
+write in another.
 
 ## Stop conditions
 

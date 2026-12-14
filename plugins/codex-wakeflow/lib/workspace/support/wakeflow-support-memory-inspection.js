@@ -205,7 +205,7 @@ export async function inspectWakeflowSupportMemory(workspaceRootValue, supportRo
                 ? []
                 : [
                     encodeUtf8(current.body),
-                    ...historicalWakeflowManagedTextBodies(WAKEFLOW_SUPPORT_MEMORY_BODY_HISTORY, current.body, request.currentConfig, request.profile, request.surfaceId).map((body) => encodeUtf8(body)),
+                    ...historicalWakeflowManagedTextBodies(WAKEFLOW_SUPPORT_MEMORY_BODY_HISTORY, current.body, request.currentConfig, request.profile, request.surfaceId, current.body).map((body) => encodeUtf8(body)),
                 ],
             desiredContent: encodeUtf8(desired.body),
         });

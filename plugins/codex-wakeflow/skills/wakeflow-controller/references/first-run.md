@@ -46,7 +46,10 @@ user decides; you do not pick silently.
    when the user asks for it.
 3. Surfaces: Design and Test are directories Wakeflow owns, inside the
    workspace by default, which needs no reason; a directory the user already
-   keeps can be `external-owned`.
+   keeps can be `external-owned`. For either owner, allow at most one leading
+   `../` and include `instructionManagement` (`owner-managed` or
+   `managed-block`) exactly when ownership is `external-owned`. Write `Design`
+   or `../Design`, without a leading `./` or a trailing slash.
 4. Storage: the ledger root, inside the workspace (`ledger`) unless the user
    wants it beside the workspace.
 5. Presentation: the language of generated text, `en` or `zh-Hans`.

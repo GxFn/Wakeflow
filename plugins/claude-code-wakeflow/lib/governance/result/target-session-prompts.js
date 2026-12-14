@@ -4,7 +4,7 @@ import { parseUtcInstant } from "../../foundation/time/utc-instant.js";
  * Wakeflow Governance / Result：目标会话里的越级 prompt 的观察（open-items H13，1.4 第 4 段）。
  *
  * 使用者直接对产品窗口说话、别的会话发来消息——这些不经 Controller 的指示原来不留任何痕迹。目标导入
- * 结果的那一刻，Wakeflow 自己数一遍：从这份投递的落地记录到导入，目标会话里提交过几条 prompt，其中几条
+ * 结果的那一刻，Wakeflow 自己数一遍：从这份投递的落地记录到报告的时刻，目标会话里提交过几条 prompt，其中几条
  * 带着 Wakeflow 的许可身份（重新武装的投递）、几条是 Controller 推过的续跑短句、其余的就是任务包之外
  * 来的。只记条数与时刻，不记内容、摘要与会话标识。它与目标自己申报的 `outsideInstructions` 并排给评审者：
  * 一个是宿主观察，一个是自述，判断留给 Controller。
@@ -111,8 +111,8 @@ export function unobservedTargetSessionPrompts(reason, until) {
     });
 }
 /**
- * 把落地之后、导入之前的 prompt 记录归成三类。`records` 不含落地那一条；`nudgeDigests` 是这个窗口在
- * 区间里被推过的续跑短句的摘要。
+ * 把 `[from, until]` 之内的 prompt 记录归成三类。调用方先去掉落地那一条；`nudgeDigests` 按窗口取，
+ * 是这个窗口被推过的续跑短句的摘要，不论推送记在什么时候。
  */
 export function classifyTargetSessionPrompts(input) {
     const from = Date.parse(input.from);

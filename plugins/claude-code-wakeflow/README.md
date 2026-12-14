@@ -162,8 +162,8 @@ do it yourself, open each folder in the app or run `claude` in a terminal there 
 the dialog; nothing is trusted without your word - and approve the one card per folder the app may show when the Controller switches a
 window there to its permission mode (`auto` by default; the folder remembers it). Closing or
 restarting a window means archiving its session; under `auto` the app may refuse the
-Controller's request even after you agreed, and then you archive (and restore) that session in
-the sidebar yourself - the Controller tells you which one. Maintenance also
+Controller's request even after you agreed. If so, archive the session the Controller names in the sidebar.
+To restart it, hover over a session list heading, click the group and sort icon, choose View all, then select Archived from the drop-down on the Code tab of Your library and restore the session. Maintenance also
 writes precise allow rules for the published helper and the Wakeflow MCP tools into the
 workspace root's `.claude/settings.json`, and every window the helper launches is started
 with its role's Wakeflow tools allowed and its part of the helper - all of it for the Controller,

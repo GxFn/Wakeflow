@@ -117,7 +117,7 @@ Design、Test 面）与每个产品仓库：引导会话把它们列出来、说
 你同意后由它在桌面 app 里逐个打开，app 随即记下信任（当前版本不再弹窗）；想自己来也可以：在 app 里
 打开该目录或在终端里到该目录运行 `claude`，接受信任对话。没有你的同意，不会信任任何目录。
 Controller 把窗口切到它的权限模式（缺省 `auto`）时，app 可能每个目录弹一次确认卡，确认一次
-即可（目录会记住）。关闭或重启一个窗口要归档它的会话；`auto` 模式下 app 可能在你同意之后仍然拒绝 Controller 的这个请求，这时由你自己在侧栏里归档（并恢复）那个会话，Controller 会说是哪一个。维护还会往工作区根的 `.claude/settings.json` 写只放行所发布助手和
+即可（目录会记住）。关闭或重启一个窗口要归档它的会话；`auto` 模式下 app 可能在你同意之后仍然拒绝 Controller 的这个请求，这时由你自己在侧栏里归档那个会话，Controller 会说是哪一个。要再打开它：把鼠标停在会话列表的一个标题上，点分组与排序的图标，选“View all”，在“Your library”页面的“Code”标签里把下拉选成“Archived”，从那里恢复。维护还会往工作区根的 `.claude/settings.json` 写只放行所发布助手和
 Wakeflow MCP 工具的 allow 规则；助手启动的每个窗口也带着它的角色的 Wakeflow 工具与它那一份助手放行启动——
 Controller 是整个助手，产品窗口和测试窗口只有发回调的子命令（tmux 下 `deliver`、桌面会话下 `landing`），
 Design 没有——所以产品窗口和测试窗口同样不会为它们弹权限。不会写 `Bash(tmux *)` 之类更宽的规则。Controller 之外的窗口启动时还带着

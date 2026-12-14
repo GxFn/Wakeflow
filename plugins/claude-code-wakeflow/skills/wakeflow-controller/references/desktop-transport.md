@@ -41,7 +41,7 @@ user's to close or archive; name them, do not retire them yourself.
   cannot. Wakeflow classifies each bound window; you never judge liveness
   yourself. The helper's `sessions` is only the process view, and a
   `list_sessions` call - twenty rows unless you ask for more, archived ones
-  left out - shows presence only.
+  left out - shows presence only. If the process has already ended, `archive_session` may produce no new `session-end` record.
 - Wakeflow still sends nothing. The helper does the three-step launch, prints
   its process view and waits for landing records; it never sends a prompt,
   never renames, archives or deletes a session, and never runs `claude rm`.
@@ -143,7 +143,7 @@ the reference you pass as the registration's `observation`, `created: launched`,
 workspace root), `background` (the short id, the first turn's state, whether the stop
 succeeded), `writeDeny` (rule counts), `afterTakeover.permissionMode` and `afterTakeover.effort` (the mode and
 the effort to set once the app took the session over, from the inspect result piped in) and `worktreePrepared`. A refusal after the
-checkout was prepared still carries `worktreePrepared` and `worktreeBranch`.
+checkout was prepared still carries `worktreePrepared` and `worktreeBranch`. The app lists a pod checkout as the session's own worktree (`worktreeName` and `worktreePath` in `get_session`); archiving the session did not remove the checkout where this was observed, so the pod's close steps still remove it.
 A refusal while the helper waits for the first turn carries `background` with whether it stopped
 that session; one after that stop (`desktop-resume-refused`, `desktop-session-start-missing`)
 carries the `handle` instead. When `background.stopped` is
@@ -166,9 +166,9 @@ second `not-trusted` means the user has to open that folder themselves.
 Prints the process view: one row per session that has a live process, with
 the session id, `busy` or `idle`, and the cwd, name and pid it reports, at
 most 64 rows (`truncated` says when the list was longer). It is not the
-liveness observation: a desktop session's process ends some time after its
-turn while the session stays in the sidebar, so a session missing here may
-still be present. Use it to see which sessions run right now, for example
+liveness observation: the app can end idle processes in batches (`session-end` with reason `other`)
+while sessions stay in the sidebar and can resume when opened (even without a prompt)
+or on the next message. Use it to see which sessions run right now, for example
 while a launch is in progress; its observation carries
 `source: "process-view"`, and liveness for
 `wakeflow_register_window_binding` comes from the app's session tools ("What

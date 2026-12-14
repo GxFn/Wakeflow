@@ -83,7 +83,9 @@ checkout you work in, so that before and after differ by your change alone.
   between two runs of the same tree is flaky: run it once more and say so.
 
 In the report this goes into `verification`: one entry per run and one for the
-comparison, as plain lines, never pasted output.
+comparison, as plain lines, never pasted output. No leading or trailing
+whitespace and no control characters except line feeds inside the text: when
+you quote tab-separated output, put spaces for the tabs.
 
 ```text
 baseline | <command> | <revision> | <runtime; sibling state> | <n> passed, <n> failed | failing: <names>
